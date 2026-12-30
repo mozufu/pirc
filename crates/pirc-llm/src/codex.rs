@@ -43,8 +43,26 @@ static USAGE_LIMIT_CODE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid pattern")
 });
 
-/// `isRetryableError`.
+/// A plan's usage limit, which no retry gets past. `rate_limit_exceeded`,
+/// which [`USAGE_LIMIT_CODE`] also words as one, is a passing rate limit.
+fn is_usage_limit(text: &str) -> bool {
+    let Ok(body) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    ["code", "type"].iter().any(|field| {
+        body.pointer(&format!("/error/{field}"))
+            .and_then(Value::as_str)
+            .is_some_and(|code| {
+                USAGE_LIMIT_CODE.is_match(code) && !code.eq_ignore_ascii_case("rate_limit_exceeded")
+            })
+    })
+}
+
+/// `isRetryableError`, without the usage limit pi-ai also sends again.
 fn is_retryable(status: u16, text: &str) -> bool {
+    if status == 429 && is_usage_limit(text) {
+        return false;
+    }
     matches!(status, 408 | 409 | 429 | 500..=599) || RETRYABLE.is_match(text)
 }
 
@@ -865,6 +883,70 @@ mod tests {
             .unwrap();
             assert_eq!(result.stop_reason, StopReason::Error);
             assert_eq!(attempts.load(Ordering::SeqCst), expected, "{first}");
+            server.abort();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_reached_usage_limit_is_not_retried_but_a_rate_limit_is() {
+        use axum::{Router, extract::State, http::StatusCode, routing::post};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        async fn respond(
+            State((attempts, body)): State<(Arc<AtomicUsize>, &'static str)>,
+        ) -> (StatusCode, &'static str) {
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                (StatusCode::TOO_MANY_REQUESTS, body)
+            } else {
+                (StatusCode::UNAUTHORIZED, "refused")
+            }
+        }
+        for (body, expected) in [
+            (r#"{"error":{"code":"usage_limit_reached"}}"#, 1),
+            (r#"{"error":{"type":"usage_not_included"}}"#, 1),
+            (r#"{"error":{"code":"rate_limit_exceeded"}}"#, 2),
+            ("Rate limit, slow down", 2),
+        ] {
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = Router::new()
+                .route("/codex/responses", post(respond))
+                .with_state((attempts.clone(), body));
+            let server = tokio::spawn(async move {
+                axum::serve(listener, router).await.unwrap();
+            });
+            let mut endpoint = endpoint();
+            endpoint.base_url = format!("http://{address}");
+            let model = crate::ResolvedModel::new("test", 128);
+            let mut request = StreamRequest::new("host", &endpoint, &model);
+            request.auth = crate::Auth::Key(KEY);
+            let (_cancel, receiver) = tokio::sync::watch::channel(0);
+            let mut run = CodexRun::new(&request);
+            let mut on_delta = |_: &_, _: &_| {};
+            let mut on_usage = |_: &pirc_llm_types::Usage| {};
+            let mut emit = Emitter {
+                cancel: receiver,
+                error: None,
+                on_delta: &mut on_delta,
+                on_usage: &mut on_usage,
+            };
+            let result = run
+                .run(&client(), &request, false, &mut emit)
+                .await
+                .unwrap();
+            assert_eq!(attempts.load(Ordering::SeqCst), expected, "{body}");
+            if expected == 1 {
+                // The words shown are those of before.
+                assert_eq!(
+                    result.error_message.as_deref(),
+                    Some("Model provider request failed (status 429)."),
+                    "{body}"
+                );
+            }
             server.abort();
         }
     }
