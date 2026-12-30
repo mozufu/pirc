@@ -6,6 +6,7 @@ import 'package:pirc_app/src/format.dart';
 import 'fonts.dart';
 import 'harness.dart';
 import 'session_fixture.dart';
+import 'updates_fixture.dart';
 import 'work_fixtures.dart';
 
 /// Golden images of the composer dock with waiting messages, and with
@@ -52,9 +53,23 @@ void queueDockGolden(
         },
       ];
     }
+    final gateway = WorkFixture().install(session.install());
+    // A node that takes back a queued message, so its remove button shows.
+    gateway.json['GET /api/updates'] = (_) => updatesJson(
+      nodes: [
+        {
+          'id': 'm3air',
+          'role': 'node',
+          'version': '0.11.0-alpha.2',
+          'platform': 'linux-x86_64',
+          'schema': 2105,
+          'installKind': 'archive',
+        },
+      ],
+    );
     await pumpApp(
       tester,
-      gateway: WorkFixture().install(session.install()),
+      gateway: gateway,
       saved: Saved(
         prefs: {
           PrefKeys.gatewayUrl: 'https://gateway.test/',

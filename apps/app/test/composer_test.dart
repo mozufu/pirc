@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
+import 'support/updates_fixture.dart';
 import 'support/work_fixtures.dart';
 
 const _binding = {
@@ -70,6 +71,7 @@ class _Composer {
     List<String> queue = const [],
     Map<String, Object?>? lease,
     bool checking = false,
+    int nodeSchema = 2105,
   }) {
     final snapshot = session.snapshot;
     (snapshot['session']! as Map)['binding'] = _binding;
@@ -97,6 +99,18 @@ class _Composer {
     snapshot['queue'] = {'steering': queue, 'followUp': <String>[]};
     session.lease = lease;
     gateway = session.install();
+    gateway.json['GET /api/updates'] = (_) => updatesJson(
+      nodes: [
+        {
+          'id': 'm3air',
+          'role': 'node',
+          'version': '0.11.0-alpha.1',
+          'platform': 'linux-x86_64',
+          'schema': nodeSchema,
+          'installKind': 'archive',
+        },
+      ],
+    );
     gateway.json['GET /api/models'] = (_) => {'models': _models};
     gateway.json['POST /api/sessions/s2/commands'] = (request) =>
         commandReply?.call(request) ??
@@ -347,6 +361,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.payloads.last['message'], 'drop me');
       expect(_fieldText(tester), '');
+    });
+
+    appTest('a node from before the command offers no Remove', (tester) async {
+      final c = _Composer(running: true, queue: ['first'], nodeSchema: 2104);
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 1300,
+        location: '/work?open=s2',
+      );
+      await _openDock(tester, '1 queued message');
+      expect(find.byKey(const ValueKey('queue-clear')), findsOneWidget);
+      expect(find.byKey(const ValueKey('queue-remove-steer-0')), findsNothing);
     });
 
     appTest('an older Gateway offers no Remove', (tester) async {

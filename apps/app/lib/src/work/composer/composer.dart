@@ -17,6 +17,7 @@ import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
+import '../../updates/updates.dart';
 import '../../connection/hints.dart';
 import '../../diagnostics/shown_error.dart';
 import '../../expanded_draft.dart';
@@ -42,6 +43,9 @@ bool checksRunning(SessionState state) =>
     state.run?.verification?.outcome == CheckOutcome.checking;
 
 /// The composer of an open session (`c-composer`), with the dock above it.
+/// The store version of the first node that knows `remove_queued`.
+const _removeQueuedNodeSchema = 2105;
+
 class SessionComposer extends ConsumerStatefulWidget {
   const SessionComposer({
     super.key,
@@ -180,15 +184,37 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     );
   }
 
-  DockActions _dockActions(SessionState state, {required bool enabled}) {
-    final composer = ref.read(composerProvider(widget.sessionId).notifier);
-    final removable =
+  /// Whether the Gateway and the node of this conversation know
+  /// `remove_queued`. A node from before it answers 400. Only a newer node
+  /// reports unsent messages, and the node's store version says the rest.
+  bool _nodeTakesBack(SessionState state) {
+    final offered =
         ref.watch(
           connectionProvider.select(
             (s) => s.connection?.capabilities.queueActions.usable,
           ),
         ) ??
         false;
+    if (!offered) return false;
+    if (state.notSent.isNotEmpty) return true;
+    final execution = state.session.binding?.execution;
+    final workspaceId = execution?.workspaceId ?? state.session.workspaceId;
+    final nodeId = execution?.nodeId ?? workspaceId.split(':').first;
+    final schema = ref.watch(
+      updatesProvider.select(
+        (report) => report.value?.nodes
+            .where((node) => node.id == nodeId)
+            .firstOrNull
+            ?.host
+            .schema,
+      ),
+    );
+    return schema != null && schema >= _removeQueuedNodeSchema;
+  }
+
+  DockActions _dockActions(SessionState state, {required bool enabled}) {
+    final composer = ref.read(composerProvider(widget.sessionId).notifier);
+    final removable = _nodeTakesBack(state);
     return DockActions(
       enabled: enabled,
       // An installed program takes a queued message after its answer.
