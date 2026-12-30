@@ -10,6 +10,7 @@ export 'src/components/buttons.dart';
 export 'src/components/pirc_action_menu.dart';
 export 'src/components/pirc_attention_flash.dart';
 export 'src/components/pirc_form_dialog.dart';
+export 'src/components/pirc_hold_chooser.dart';
 export 'src/components/pirc_invalid_shake.dart';
 export 'src/components/pirc_expansion_tile.dart';
 export 'src/components/pirc_sheet.dart';

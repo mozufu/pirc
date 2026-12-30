@@ -156,6 +156,24 @@ differences: [controls.md](controls.md).
   of the same list while not zoomed. Close, Escape and system Back return to the
   screen with its draft and focus as they were.
 
+### Hold chooser (PircHoldChooser)
+
+- A choice made from a button by holding it and dragging straight up. Used by
+  Send while a Work run is active: Steer is the stop nearest the button, Queue
+  the one above.
+- A 40 wide capsule track (`surface.input`, `line.default` hairline, no shadow)
+  stands above the button, centred on it, with one dot per stop and the stop's
+  label in a pill to its left. Stops are 56 apart, down to 40 where there is no
+  room. The rest of the screen is dimmed with `scrim`; the button shows an X.
+- The stop under the finger: the dot grows from 8 to 18 in `accent.default`, the
+  pill takes an accent border and the label becomes `text.primary`. A light
+  haptic on each change. Only the height picks the stop (within 120 beside the
+  button's centre); releasing on the button or away from the stops cancels.
+- Secondary click, Shift+F10 and the context-menu key open it to stay: tap or
+  arrows and Enter choose; Escape, the X and a tap outside cancel; focus returns.
+- Motion: full grows and fades upward from the button, reduced fades, off is
+  immediate.
+
 ### ModelSheet
 
 - Root: GroupedList two rows "Model" and "Thinking level", right side current

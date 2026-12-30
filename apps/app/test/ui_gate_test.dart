@@ -217,6 +217,14 @@ class _Wrapper {
 /// heading is required, but every listed file must mention the component.
 const _sharedWrappers = <_Wrapper>[
   _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/pirc_hold_chooser.dart',
+    calls: {'OverlayPortal': 1},
+    component: 'PircHoldChooser',
+    legend: ['docs/design/components.md'],
+    gallery: ['packages/pirc_ui/test/support/hold_chooser_gallery.dart'],
+    tests: ['packages/pirc_ui/test/hold_chooser_test.dart'],
+  ),
+  _Wrapper(
     path: 'packages/pirc_ui/lib/src/components/pirc_select_sheet.dart',
     calls: {'PopupRoute': 1},
     component: 'PircSelectSheet',
