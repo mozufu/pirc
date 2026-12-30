@@ -356,11 +356,8 @@ impl Inner {
         url: &str,
         args: &Value,
     ) -> OpResult<Value> {
-        let Some(executable) = self.settings.executable.clone() else {
-            return Err(ApiError::runner_unavailable(
-                "No Chromium found on this node; set PIRC_BROWSER_EXECUTABLE",
-            )
-            .into());
+        let Some(executable) = self.executable() else {
+            return Err(ApiError::runner_unavailable(super::NO_CHROMIUM).into());
         };
         // A Chromium older than this release's minimum is not started (P53),
         // by the same check as a profile's launch.

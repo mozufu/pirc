@@ -223,7 +223,7 @@ impl NodeConfig {
             participant_socket(env.get("PIRC_PARTICIPANT_SOCKET"), &dirs.state_dir)?;
         let browser = BrowserSettings {
             enabled: bool_var(env.get("PIRC_BROWSER"), true),
-            executable: find_browser_executable(env, truthy("PIRC_BROWSER_EXECUTABLE")),
+            executable: browser_executable(env),
             ffmpeg: truthy("PIRC_FFMPEG").unwrap_or("ffmpeg").to_owned(),
             profiles_dir: env
                 .get("PIRC_BROWSER_PROFILES_DIR")
@@ -426,8 +426,14 @@ fn viewport(value: Option<&str>) -> Viewport {
 
 /// `findBrowserExecutable`: the explicit path, else the first Chromium on
 /// `PATH`, else a macOS application bundle.
-fn find_browser_executable(env: &Env, explicit: Option<&str>) -> Option<PathBuf> {
-    if let Some(explicit) = explicit {
+/// The Chromium a node would start now: `PIRC_BROWSER_EXECUTABLE`, whether or
+/// not anything is there, else the first one found. A node asks again when
+/// the one it knows is gone.
+pub fn browser_executable(env: &Env) -> Option<PathBuf> {
+    if let Some(explicit) = env
+        .get("PIRC_BROWSER_EXECUTABLE")
+        .filter(|value| !value.is_empty())
+    {
         return Some(PathBuf::from(explicit));
     }
     for name in [

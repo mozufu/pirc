@@ -61,6 +61,9 @@ use crate::error::{ApiError, ApiResult};
 
 /// Tabs (pages) one session may have open (`TABS_PER_SESSION`).
 const TABS_PER_SESSION: usize = 8;
+pub(super) const NO_CHROMIUM: &str = "No Chromium found on this node; set PIRC_BROWSER_EXECUTABLE";
+/// Looks for the host Chromium ([`pirc_config::node::browser_executable`]).
+type Search = Box<dyn Fn() -> Option<std::path::PathBuf> + Send + Sync>;
 /// Log entries kept per session (`LOG_LIMIT`).
 const LOG_LIMIT: usize = 150;
 /// How often idle sessions are looked for.
@@ -76,19 +79,38 @@ pub struct BrowserManager {
 
 impl BrowserManager {
     pub fn new(config: &NodeConfig, env: &Env) -> Self {
-        Self::with_launcher(
+        let env_of_search = env.clone();
+        Self::build(
             config.browser.clone(),
             pirc_config::env_allowlist::without_secrets(env, &[]),
             Arc::new(ChromiumLauncher),
+            Box::new(move || pirc_config::node::browser_executable(&env_of_search)),
         )
     }
 
     /// With another engine behind [`seam::Launcher`] (tests). `env` is
     /// Chromium's and ffmpeg's whole environment.
+    #[cfg(test)]
     pub(crate) fn with_launcher(
         settings: BrowserSettings,
         env: BTreeMap<String, String>,
         launcher: Arc<dyn Launcher>,
+    ) -> Self {
+        let executable = settings.executable.clone();
+        Self::build(
+            settings,
+            env,
+            launcher,
+            Box::new(move || executable.clone()),
+        )
+    }
+
+    /// `search` looks for the host Chromium again.
+    fn build(
+        settings: BrowserSettings,
+        env: BTreeMap<String, String>,
+        launcher: Arc<dyn Launcher>,
+        search: Search,
     ) -> Self {
         // Reads of an earlier run of the node left behind (it stopped
         // during a read): no read is in flight before this manager exists.
@@ -102,6 +124,8 @@ impl BrowserManager {
                     settings: settings.clone(),
                     guard: OnceLock::new(),
                 }),
+                found: Mutex::new(settings.executable.clone()),
+                search,
                 settings,
                 env,
                 launcher,
@@ -125,16 +149,17 @@ impl BrowserService for BrowserManager {
     }
 
     fn enabled(&self) -> bool {
-        self.inner.settings.enabled && self.inner.settings.executable.is_some()
+        self.inner.settings.enabled && self.inner.executable().is_some()
     }
 
     fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
         Box::pin(async move {
             let minimum = ChromiumVersion::minimum();
-            let report = match &self.inner.settings.executable {
+            // The scheduled report looks for Chromium again.
+            let report = match self.inner.look_for_chromium() {
                 Some(executable) if self.inner.settings.enabled => self
                     .inner
-                    .chromium_verdict(executable)
+                    .chromium_verdict(&executable)
                     .await
                     .report(minimum),
                 _ => pirc_protocol::ChromiumReport {
@@ -658,6 +683,9 @@ impl Drop for Lease {
 }
 
 pub(crate) struct Inner {
+    /// The Chromium last found, and how to look again.
+    found: Mutex<Option<std::path::PathBuf>>,
+    search: Search,
     settings: BrowserSettings,
     /// Chromium's and ffmpeg's environment (`withoutSecrets(process.env)`).
     env: BTreeMap<String, String>,
@@ -719,6 +747,20 @@ impl Inner {
         self.lock().closing_sessions.contains(session)
     }
 
+    /// The Chromium to start: the known one while it is there, else what a
+    /// new look finds.
+    fn executable(&self) -> Option<std::path::PathBuf> {
+        // A statement of its own: the look takes the lock again.
+        let known = lock(&self.found).clone().filter(|known| known.is_file());
+        known.or_else(|| self.look_for_chromium())
+    }
+
+    fn look_for_chromium(&self) -> Option<std::path::PathBuf> {
+        let found = (self.search)();
+        lock(&self.found).clone_from(&found);
+        found
+    }
+
     /// `require()`.
     fn require(&self) -> ApiResult<()> {
         if !self.settings.enabled {
@@ -726,10 +768,8 @@ impl Inner {
                 "The browser is disabled on this node (PIRC_BROWSER)",
             ));
         }
-        if self.settings.executable.is_none() {
-            return Err(ApiError::runner_unavailable(
-                "No Chromium found on this node; set PIRC_BROWSER_EXECUTABLE",
-            ));
+        if self.executable().is_none() {
+            return Err(ApiError::runner_unavailable(NO_CHROMIUM));
         }
         if self.lock().closing {
             return Err(ApiError::runner_unavailable("The node is shutting down"));
@@ -847,13 +887,16 @@ impl Inner {
         profile: std::path::PathBuf,
         done: watch::Sender<Option<Result<ContextRef, String>>>,
     ) {
-        let Some(executable) = self.settings.executable.clone() else {
-            return;
-        };
+        let executable = self.executable();
         // A Chromium older than this release's minimum is not started (P53).
-        let result = match self.chromium_refusal(&executable).await {
-            Some(reason) => Err(reason),
-            None => {
+        let refusal = match &executable {
+            Some(executable) => self.chromium_refusal(executable).await,
+            None => Some(NO_CHROMIUM.to_owned()),
+        };
+        let result = match (refusal, executable) {
+            (Some(reason), _) => Err(reason),
+            (None, None) => Err(NO_CHROMIUM.to_owned()),
+            (None, Some(executable)) => {
                 let launching = self.launcher.launch(
                     &executable,
                     &profile,

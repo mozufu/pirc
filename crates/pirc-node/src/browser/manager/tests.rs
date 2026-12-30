@@ -2902,3 +2902,54 @@ async fn a_revoked_record_start_does_not_create_files_after_a_page_wait() {
     fixture.manager.close_session("source").await.unwrap();
     fixture.manager.shutdown().await;
 }
+
+/// A Chromium that moved after the node started is found again, without a
+/// restart.
+#[tokio::test]
+async fn a_chromium_that_moved_is_found_again() {
+    fn fake(path: &std::path::Path, banner: &str) {
+        use std::io::Write as _;
+        // Written by `sh`, so no write descriptor of this process is open
+        // when it runs.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!("#!/bin/sh\necho '{banner}'\n").as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+    std::fs::create_dir(&old).unwrap();
+    std::fs::create_dir(&new).unwrap();
+    fake(&old.join("chromium"), "Chromium 140.0.7339.80");
+    let path = format!("{}:{}", old.display(), new.display());
+    let state = dir.path().join("state").display().to_string();
+    let env = pirc_config::Env::new(
+        [
+            ("PATH", path.as_str()),
+            ("PIRC_NODE_ID", "browser-test"),
+            ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
+            ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
+            ("PIRC_STATE_DIR", state.as_str()),
+            ("PIRC_ALLOWED_USERS", "alice"),
+        ],
+        dir.path(),
+    );
+    let config = pirc_config::node::NodeConfig::load(&env, pirc_protocol::NodeRole::Node).unwrap();
+    let manager = BrowserManager::new(&config, &env);
+    let version = async || manager.chromium().await.unwrap().version;
+    assert_eq!(version().await.as_deref(), Some("140.0.7339.80"));
+
+    std::fs::remove_file(old.join("chromium")).unwrap();
+    fake(&new.join("chromium"), "Chromium 141.0.7390.54");
+    assert_eq!(version().await.as_deref(), Some("141.0.7390.54"));
+}
