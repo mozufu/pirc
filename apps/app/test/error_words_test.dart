@@ -55,9 +55,12 @@ void main() {
     expect(codes.length, greaterThan(200));
     expect(codes, containsAll(['update_refused', 'host_write_pending']));
     const none = 'no words';
+    // The code of a proposal card is not a refusal: the card words it.
+    final cards = File('lib/src/proposal_words.dart').readAsStringSync();
     expect([
       for (final code in codes.toList()..sort())
-        if (zh.errorByCode(code, none) == none) code,
+        if (zh.errorByCode(code, none) == none && !cards.contains("'$code'"))
+          code,
     ], isEmpty);
     expect(en.errorByCode('not_found', 'No pot'), 'No pot');
   });
