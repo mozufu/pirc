@@ -1765,6 +1765,84 @@ async fn a_pots_requests_are_recorded_under_the_chain_they_belong_to() {
     assert!(cost > 0);
 }
 
+/// A request that runs past the stale window while its answer still streams
+/// keeps its reservation held, so it is counted once when it ends. A
+/// reservation no running request has (the Gateway restarted) is charged.
+#[test]
+fn a_long_running_request_is_counted_once_and_an_abandoned_one_is_charged() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    let pot = pot_session(&app, "remote-pot", 50_000_000, 50_000_000);
+    let root = {
+        let db = app.db.lock();
+        let root = crate::pots::roots::start(
+            &db,
+            "alice",
+            &pot,
+            crate::pots::roots::Origin::UserMessage,
+            "message",
+            None,
+            "UTC",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO pot_wakes(id,pot_id,owner_user,source,causal_root,content,state,created_at)
+             VALUES('wake',?1,'alice','user',?2,'go','delivered',1)",
+            rusqlite::params![pot, root.id],
+        )
+        .unwrap();
+        root.id
+    };
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let long = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    assert_eq!(long.root_id.as_deref(), Some(root.as_str()));
+    let mut abandoned = reservation("resv-abandoned", "alice", &pot, long.windows, 7, 7);
+    abandoned.root_id = Some(root.clone());
+    hold(&app, &abandoned);
+    app.db
+        .lock()
+        .execute(
+            "UPDATE budget_reservations SET created_at=created_at-?1",
+            [16 * 60_000],
+        )
+        .unwrap();
+    // Any other admission looks for stale reservations.
+    let other = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let state = |id: &str| -> String {
+        app.db
+            .lock()
+            .query_row(
+                "SELECT state FROM budget_reservations WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(state(&long.id), "held");
+    assert_eq!(state(&abandoned.id), "charged");
+
+    let message = answer(1_000, 100);
+    record(&app, "node", "remote-pot", &request, &message);
+    admission::finish(&app, &long, &message);
+    assert_eq!(state(&long.id), "settled");
+    let db = app.db.lock();
+    let status = budget::status(&db, "alice", &pot, long.windows).unwrap();
+    assert_eq!(status["money"]["usedMicros"], 15_000);
+    assert_eq!(status["money"]["reservedMicros"], 7 + other.money_micros);
+    let (spent, held): (i64, i64) = db
+        .query_row(
+            "SELECT spent_money_micros,reserved_money_micros FROM causal_roots WHERE id=?1",
+            [&root],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((spent, held), (7 + 15_000, other.money_micros));
+}
+
 #[test]
 fn a_devices_today_is_the_day_at_its_own_offset() {
     let (app, _dir) = app();

@@ -396,17 +396,19 @@ pub fn release(
     }
 }
 
-/// A held reservation whose request can no longer be alive keeps its upper
-/// bound as an unknown charge, on the root too. Called inside admission's
-/// transaction before a new request is considered.
-pub fn expire_stale(conn: &Connection, older_than: i64) -> rusqlite::Result<()> {
+/// A held reservation whose request is gone (older than `older_than` and not
+/// in the `running` JSON array of ids) keeps its upper bound as an unknown
+/// charge, on the root too. Called inside admission's transaction before a new
+/// request is considered.
+pub fn expire_stale(conn: &Connection, older_than: i64, running: &str) -> rusqlite::Result<()> {
     let stale: Vec<(String, String, i64, i64)> = conn
         .prepare(
             "SELECT rr.reservation_id,rr.root_id,rr.money_micros,rr.tokens
              FROM root_reservations rr JOIN budget_reservations br ON br.id=rr.reservation_id
-             WHERE br.state='held' AND br.created_at<?1",
+             WHERE br.state='held' AND br.created_at<?1
+               AND br.id NOT IN (SELECT value FROM json_each(?2))",
         )?
-        .query_map([older_than], |r| {
+        .query_map(params![older_than, running], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?
         .collect::<Result<_, _>>()?;

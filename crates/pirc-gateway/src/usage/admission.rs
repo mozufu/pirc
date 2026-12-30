@@ -8,6 +8,9 @@
 //! actual usage; a request whose outcome or charge is unknown keeps its upper
 //! bound counted instead.
 
+use std::collections::BTreeSet;
+use std::sync::{LazyLock, Mutex};
+
 use pirc_protocol::{AssistantMessage, InferenceRequest, ModelApi, StopReason, Usage};
 use pirc_providers::{ModelCost, TokenRates};
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -18,10 +21,20 @@ use crate::pots::budget::{self, Exhaustion, Scope, Unit, Windows};
 use crate::usage::{self, Pricing};
 use crate::util::{new_id, now_ms};
 
-/// A held reservation. Held requests older than this have no living inference
-/// task (a request times out after ten minutes), so they count as unknown
-/// charges rather than blocking a cap forever.
+/// A held reservation this old that no running request has ([`RUNNING`]) was
+/// left by one that is gone, so it counts as an unknown charge rather than
+/// blocking a cap forever.
 const STALE_MS: i64 = 15 * 60_000;
+
+/// The reservations of the requests this process admitted and has not yet
+/// settled or cancelled. A request whose stream still progresses may run past
+/// any fixed age. Empty after a restart, so what an earlier process held ages
+/// out.
+static RUNNING: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
+
+fn running() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    RUNNING.lock().unwrap_or_else(|error| error.into_inner())
+}
 
 /// The pricing and bounds a request was admitted at.
 #[derive(Clone, Debug, PartialEq)]
@@ -320,14 +333,16 @@ pub fn reserve(
     reservation: &Reservation,
 ) -> crate::error::ApiResult<Option<Exhaustion>> {
     let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    // A request can no longer be alive after the inference timeout; keep its
-    // upper bound as an unknown charge instead of blocking the window.
-    crate::pots::roots::expire_stale(&tx, now_ms() - STALE_MS)?;
+    // No request runs these any more: keep their upper bound as an unknown
+    // charge instead of blocking the window.
+    let running = serde_json::Value::from_iter(running().iter().cloned()).to_string();
+    crate::pots::roots::expire_stale(&tx, now_ms() - STALE_MS, &running)?;
     tx.execute(
         "UPDATE budget_reservations
          SET state='charged',actual_money_micros=money_micros,actual_tokens=tokens,settled_at=?1
-         WHERE state='held' AND created_at<?2",
-        params![now_ms(), now_ms() - STALE_MS],
+         WHERE state='held' AND created_at<?2
+           AND id NOT IN (SELECT value FROM json_each(?3))",
+        params![now_ms(), now_ms() - STALE_MS, running],
     )?;
     if let Some((exhaustion, _)) = shortfall(
         &tx,
@@ -434,6 +449,8 @@ pub fn begin(
             if let Some(session) = &who.session {
                 crate::pots::runtime::admitted(&db, &pot_id, session)?;
             }
+            // Only one that reaches its request: else it ages out.
+            running().insert(reservation.id.clone());
             return Ok(Some(reservation));
         };
         let left = shortfall(
@@ -506,6 +523,7 @@ pub fn cancel(app: &AppState, reservation: Option<&Reservation>) {
         "DELETE FROM budget_reservations WHERE id=?1 AND state='held'",
         [&reservation.id],
     );
+    running().remove(&reservation.id);
     match removed {
         Ok(1) => {
             if let Some(root_id) = &reservation.root_id {
@@ -556,6 +574,8 @@ fn settle(app: &AppState, reservation: &Reservation, usage: Option<&Usage>) {
                 reservation.id,
             ],
         );
+        // Settled, or left to age out when the write failed.
+        running().remove(&reservation.id);
         if changed.as_ref().is_ok_and(|changed| *changed == 1)
             && let Some(root_id) = &reservation.root_id
         {
