@@ -106,11 +106,11 @@ const SNAPSHOT_CHUNK_MAX_ACTIVE: usize = 2;
 const SNAPSHOT_PART_BYTES: usize = 128 * 1024;
 
 /// A node registers at most this many workspaces (the gateway refuses more).
-pub const MAX_WORKSPACES: usize = 100;
+pub const MAX_WORKSPACES: usize = 200;
 /// A workspace registers at most this many roles, including the built-in
 /// `general` role (the gateway refuses more). Enforced by the Node for
 /// workspaces it creates and registers, not by standalone agent role loading.
-pub const MAX_ROLES: usize = 50;
+pub const MAX_ROLES: usize = 100;
 
 /// The actionable error when a workspace defines more than [`MAX_ROLES`]
 /// roles. The built-in `general` role and node plus workspace roles count.
@@ -2082,7 +2082,7 @@ mod tests {
         let root = f.node.config.workspaces[0].path.clone();
         let roles = root.join(".pirc/roles");
         std::fs::create_dir_all(&roles).unwrap();
-        for index in 1..=50 {
+        for index in 1..=100 {
             std::fs::write(
                 roles.join(format!("role-{index:02}.md")),
                 format!("---\ndescription: Role {index}\n---\n"),
@@ -2090,10 +2090,10 @@ mod tests {
             .unwrap();
         }
         let reported = workspace_roles(&f.node.config, root.to_str().unwrap()).unwrap_or_default();
-        assert_eq!(reported.len(), 51);
+        assert_eq!(reported.len(), 101);
         let error = workspace_role_limit_error(&f.node.config, root.to_str().unwrap())
             .expect("over-limit roles");
-        for needle in ["51", "50", "remove", ".pirc/roles"] {
+        for needle in ["101", "100", "remove", ".pirc/roles"] {
             assert!(error.contains(needle), "{needle:?} missing from {error:?}");
         }
         f.node.close().await;

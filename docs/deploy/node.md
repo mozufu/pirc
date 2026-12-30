@@ -158,9 +158,13 @@ An entry without `id` is matched to its workspace by canonical path, so reorderi
 
 Workspaces are an execution allowlist: sessions only ever run in a listed directory. Several sessions may share a workspace; concurrent writes are serialized by the node's write broker (a second session gets `workspace_busy` until the first run ends).
 
-A node accepts at most 100 workspaces and a workspace at most 50 roles. To free a
+A node accepts at most 200 workspaces and a workspace at most 100 roles.
+Conversations do not count: any number of them share a workspace's one place.
+Removing a workspace in the app only hides it (see
+[Session UI](../guides/session-ui.md)); the node keeps it and it still counts. To free a
 workspace slot without losing anything, use the offline, reversible archive tool
-below instead of deleting rows or files from the node state.
+below instead of deleting rows or files from the node state. The place is free once
+the node starts again.
 
 ### Archiving a workspace
 
@@ -210,7 +214,7 @@ approved host commands, side-panel terminals or sandboxed processes still
 launching or running; sessions being deleted; or a workspace deletion fence).
 
 After an archive, start the node again. Archived workspaces are not registered
-with the gateway, do not count toward the 100-workspace limit, and direct node
+with the gateway, do not count toward the 200-workspace limit, and direct node
 requests naming their workspace or session IDs are refused with
 `409 workspace_archived`. Existing sessions and history stay in place. If
 `PIRC_WORKSPACES` still lists an archived workspace's canonical path or its
@@ -225,8 +229,8 @@ pirc-node archive --restore workspace_abc --apply
 ```
 
 Restoring is all-or-nothing across the workspaces named in one command. It is
-refused if the node would exceed 100 active workspaces or if any restored
-workspace has more than 50 roles (node-wide and workspace roles together,
+refused if the node would exceed 200 active workspaces or if any restored
+workspace has more than 100 roles (node-wide and workspace roles together,
 including the built-in `general` role); the error says how many workspaces must
 be archived first or which role files to remove. Restored workspaces keep their
 exact workspace IDs, sessions, files and history.

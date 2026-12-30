@@ -2041,7 +2041,7 @@ mod tests {
         let env = env_for(&root, "[]");
         let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
         let db = Db::open(&config.database_path).unwrap();
-        for index in 0..101 {
+        for index in 0..201 {
             let path = root.join(format!("home/workspace-{index}"));
             std::fs::create_dir_all(&path).unwrap();
             add_workspace(&db, &format!("w{index}"), &path, "directory");
@@ -2050,7 +2050,7 @@ mod tests {
 
         execute(&env, &args(&["--archive", "w0", "--apply"])).unwrap();
         let error = execute(&env, &args(&["--restore", "w0", "--apply"])).unwrap_err();
-        assert!(error.contains("101") && error.contains("100"), "{error}");
+        assert!(error.contains("201") && error.contains("200"), "{error}");
         let listed = std::fs::read_to_string(config.state_dir.join(ARCHIVE_FILE)).unwrap();
         assert!(listed.contains("w0"));
 
@@ -2075,7 +2075,7 @@ mod tests {
         }
 
         // A fresh database is needed for the role-limit case; this test's DB
-        // already has 101 workspaces, so make a separate node root.
+        // already has 201 workspaces, so make a separate node root.
         let roles_root = tempfile::tempdir().unwrap();
         let roles_root = roles_root.path().canonicalize().unwrap();
         let roles_env = env_for(&roles_root, "[]");
@@ -2083,7 +2083,7 @@ mod tests {
         let roles_path = roles_root.join("home/roles");
         let role_files = roles_path.join(".pirc/roles");
         std::fs::create_dir_all(&role_files).unwrap();
-        for index in 1..=50 {
+        for index in 1..=100 {
             std::fs::write(
                 role_files.join(format!("role-{index:02}.md")),
                 format!("---\ndescription: Role {index}\n---\n"),
@@ -2096,10 +2096,10 @@ mod tests {
         execute(&roles_env, &args(&["--archive", "roles", "--apply"])).unwrap();
         let error = execute(&roles_env, &args(&["--restore", "roles", "--apply"])).unwrap_err();
         assert!(
-            error.contains("51") && error.contains("50") && error.contains(".pirc/roles"),
+            error.contains("101") && error.contains("100") && error.contains(".pirc/roles"),
             "{error}"
         );
-        std::fs::remove_file(role_files.join("role-50.md")).unwrap();
+        std::fs::remove_file(role_files.join("role-100.md")).unwrap();
         let restored = execute(&roles_env, &args(&["--restore", "roles", "--apply"])).unwrap();
         assert!(restored.contains("Applied restore roles"));
     }
