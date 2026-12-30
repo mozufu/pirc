@@ -29,6 +29,13 @@ stream is taken as the end of the reply. For an address you entered, turn on
 models**; in `models.json`, set `"compat": { "sendsNoEndEvent": true }` on the
 provider or on a model.
 
+An answer the provider refused or cut with its content filter ends as an error
+that says so, keeps the text that arrived and is not asked for again.
+
+When a provider answers that there is no balance left (HTTP 402), or that the
+model does not exist (HTTP 404), a run with fallback models moves to the next
+one at once and says why. Any other 404, as a wrong address gives, does not.
+
 A refusal that pirc does not know shows the provider's code and a shortened
 reason, with keys, links, addresses and long identifiers left out.
 
