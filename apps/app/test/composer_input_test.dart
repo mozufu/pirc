@@ -196,9 +196,6 @@ void _mockClipboard(WidgetTester tester, String? text) {
   );
 }
 
-Finder _chip(String name) =>
-    find.ancestor(of: find.text(name), matching: find.byType(InputChip));
-
 void main() {
   group('composer field', () {
     testWidgets('grows over 250ms, caps at six lines and scrolls inside', (
@@ -582,7 +579,7 @@ void main() {
             body: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
-                width: 120,
+                width: 400,
                 child: ComposerAttachmentRow(
                   attachments: attachments,
                   onDeleted: removed.add,
@@ -597,7 +594,7 @@ void main() {
       final row = find.byType(ComposerAttachmentRow);
       final one = tester.getSize(row).height;
       expect(one, greaterThan(0));
-      expect(_chip('a.png'), findsOneWidget);
+      expect(attachmentTile('a.png'), findsOneWidget);
 
       attachments.add(
         PendingAttachment(
@@ -609,18 +606,22 @@ void main() {
       );
       await tester.pumpWidget(build());
       await tester.pumpAndSettle();
-      final two = tester.getSize(row).height;
-      expect(two, greaterThan(one));
+      expect(tester.getSize(row).height, one, reason: 'one strip, no wrap');
 
       attachments.removeAt(0);
       await tester.pumpWidget(build());
-      await tester.pump(const Duration(milliseconds: 125));
-      expect(tester.getSize(row).height, inExclusiveRange(one, two));
       await tester.pumpAndSettle();
       expect(tester.getSize(row).height, one);
-      expect(_chip('b.png'), findsOneWidget);
-      expect(tester.widget<InputChip>(_chip('b.png')).onDeleted, isNotNull);
+      expect(attachmentTile('a.png'), findsNothing);
+      await tester.tap(find.byTooltip('Remove b.png'));
+      expect(removed, ['b']);
 
+      attachments.clear();
+      await tester.pumpWidget(build());
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(tester.getSize(row).height, inExclusiveRange(0, one));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row).height, 0);
       attachments.add(
         PendingAttachment(
           id: 'c',
@@ -631,18 +632,13 @@ void main() {
       );
       await tester.pumpWidget(build());
       await tester.pump(const Duration(milliseconds: 125));
-      expect(tester.getSize(row).height, inExclusiveRange(one, two));
+      expect(tester.getSize(row).height, inExclusiveRange(0, one));
       await tester.pumpAndSettle();
-      attachments.clear();
-      await tester.pumpWidget(build());
-      await tester.pump(const Duration(milliseconds: 125));
-      expect(tester.getSize(row).height, inExclusiveRange(0, two));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(row).height, 0);
+      expect(tester.getSize(row).height, one);
     });
 
-    testWidgets('one or two chips keep their natural height; many chips '
-        'scroll inside a capped row', (tester) async {
+    testWidgets('any number of attachments stays one strip that scrolls '
+        'sideways', (tester) async {
       await _setView(tester, const Size(375, 812));
       final attachments = <PendingAttachment>[];
       Widget build({double inset = 0}) => _host(
@@ -671,23 +667,14 @@ void main() {
       final oneHeight = tester
           .getSize(find.byType(ComposerAttachmentRow))
           .height;
-      expect(oneHeight, greaterThan(0));
-      expect(
-        find.byKey(const ValueKey('composer-attachment-scroll')),
-        findsNothing,
-      );
+      expect(oneHeight, attachmentTileHeight + PircSpacing.stackMd);
 
       attachments.add(chip('b.png'));
       await tester.pumpWidget(build());
       await tester.pumpAndSettle();
       expect(
         tester.getSize(find.byType(ComposerAttachmentRow)).height,
-        closeTo(oneHeight, 0.5),
-        reason: 'two short chips stay one normal row without a scroll area',
-      );
-      expect(
-        find.byKey(const ValueKey('composer-attachment-scroll')),
-        findsNothing,
+        oneHeight,
       );
 
       attachments
@@ -708,27 +695,14 @@ void main() {
         tester.getSize(row).height,
         lessThanOrEqualTo((812 - 300) / 3 + 0.5),
       );
-      final scroll = find.byKey(const ValueKey('composer-attachment-scroll'));
-      expect(scroll, findsOneWidget);
-      final scrollable = find.descendant(
-        of: scroll,
-        matching: find.byType(Scrollable),
-      );
-      expect(
-        tester
-            .state<ScrollableState>(scrollable.first)
-            .position
-            .maxScrollExtent,
-        greaterThan(0),
-      );
-      final label = tester.widget<Text>(
-        find.text(
-          'a-very-long-attachment-file-name-that-should-truncate-'
-          'without-widening-the-composer-0.png',
-        ),
-      );
-      expect(label.maxLines, 1);
-      expect(label.overflow, TextOverflow.ellipsis);
+      final scroll = find.byKey(const ValueKey('composer-attachment-strip'));
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: scroll, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(position.axis, Axis.horizontal);
+      expect(position.maxScrollExtent, greaterThan(0));
       expect(tester.takeException(), isNull);
     });
   });
@@ -1183,7 +1157,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(_chip('photo.png'), findsOneWidget);
+      expect(attachmentTile('photo.png'), findsOneWidget);
 
       container.read(routerProvider).go('/work');
       await tester.pumpAndSettle();
@@ -1197,7 +1171,7 @@ void main() {
         const TextSelection(baseOffset: 2, extentOffset: 6),
       );
       expect(restored.value.composing, TextRange.empty);
-      expect(_chip('photo.png'), findsOneWidget);
+      expect(attachmentTile('photo.png'), findsOneWidget);
 
       // The account scope clears the in-memory draft when it changes.
       work.gateway.capabilities = {
@@ -1271,7 +1245,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(_chip('note.png'), findsOneWidget);
+      expect(attachmentTile('note.png'), findsOneWidget);
 
       container.read(routerProvider).go('/work');
       await tester.pumpAndSettle();
@@ -1285,7 +1259,7 @@ void main() {
         const TextSelection(baseOffset: 1, extentOffset: 4),
       );
       expect(restored.value.composing, TextRange.empty);
-      expect(_chip('note.png'), findsOneWidget);
+      expect(attachmentTile('note.png'), findsOneWidget);
     });
 
     appTest('attachment row keeps successes, names failures and re-picks', (
@@ -1330,7 +1304,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(_chip('ok.png'), findsOneWidget);
+      expect(attachmentTile('ok.png'), findsOneWidget);
       expect(find.text('Not added, too large: big.mov.'), findsOneWidget);
       expect(
         tester
@@ -1347,8 +1321,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(_chip('ok.png'), findsOneWidget);
-      expect(_chip('again.png'), findsOneWidget);
+      expect(attachmentTile('ok.png'), findsOneWidget);
+      expect(attachmentTile('again.png'), findsOneWidget);
     });
   });
 
@@ -1631,7 +1605,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(_chip('panel.png'), findsOneWidget);
+      expect(attachmentTile('panel.png'), findsOneWidget);
 
       for (final state in [
         AppLifecycleState.inactive,
@@ -1658,7 +1632,7 @@ void main() {
         tester.widget<TextField>(narrow).controller!.text,
         'Across layouts',
       );
-      expect(_chip('panel.png'), findsOneWidget);
+      expect(attachmentTile('panel.png'), findsOneWidget);
       tester.view.physicalSize = const Size(1300, 900);
       await tester.pumpAndSettle();
 
@@ -1673,7 +1647,7 @@ void main() {
         const TextSelection(baseOffset: 2, extentOffset: 6),
       );
       expect(restored.value.composing, const TextRange(start: 0, end: 4));
-      expect(_chip('panel.png'), findsOneWidget);
+      expect(attachmentTile('panel.png'), findsOneWidget);
     });
 
     appTest('new conversation desktop Enter sends with workspace', (
@@ -1781,7 +1755,10 @@ void main() {
       );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(find.byType(InputChip), findsNWidgets(16));
+      expect(
+        find.byTooltip(RegExp(r'^Remove a-very-long-attachment')),
+        findsNWidgets(16),
+      );
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
@@ -1798,33 +1775,26 @@ void main() {
       expect(tester.getRect(send).bottom, lessThanOrEqualTo(512 + 0.5));
       expect(tester.getRect(send).top, greaterThanOrEqualTo(0));
 
-      final scroll = find.byKey(const ValueKey('composer-attachment-scroll'));
+      final scroll = find.byKey(const ValueKey('composer-attachment-strip'));
       expect(scroll, findsOneWidget);
       expect(
         tester.getSize(scroll).height,
         lessThanOrEqualTo((812 - 300) / 3 + 0.5),
       );
-      final scrollable = find.descendant(
-        of: scroll,
-        matching: find.byType(Scrollable),
-      );
-      expect(
-        tester
-            .state<ScrollableState>(scrollable.first)
-            .position
-            .maxScrollExtent,
-        greaterThan(0),
-      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: scroll, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(position.maxScrollExtent, greaterThan(0));
+      // The strip scrolled to show what was added.
+      expect(position.pixels, position.maxScrollExtent);
 
       final lastChip = find.byKey(const ValueKey('attachment-f15'));
-      await tester.ensureVisible(lastChip);
-      await tester.pumpAndSettle();
+      expect(lastChip.hitTestable(), findsOneWidget);
       expect(tester.getRect(lastChip).bottom, lessThanOrEqualTo(512 + 0.5));
       expect(tester.getRect(field).bottom, lessThanOrEqualTo(512 + 0.5));
       expect(tester.getRect(send).bottom, lessThanOrEqualTo(512 + 0.5));
-      final label = tester.widget<Text>(find.text(attachments.last.name));
-      expect(label.maxLines, 1);
-      expect(label.overflow, TextOverflow.ellipsis);
       expect(tester.takeException(), isNull);
     });
 

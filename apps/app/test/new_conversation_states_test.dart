@@ -29,9 +29,6 @@ Future<ProviderContainer> _open(
   );
 }
 
-Finder _chip(String name) =>
-    find.ancestor(of: find.text(name), matching: find.byType(InputChip));
-
 Finder _editable(WidgetTester tester, Finder field) =>
     find.descendant(of: field, matching: find.byType(EditableText));
 
@@ -205,16 +202,16 @@ void main() {
 
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
-    expect(_chip('note.png'), findsOneWidget);
+    expect(attachmentTile('note.png'), findsOneWidget);
     expect(find.text('Default model'), findsOneWidget);
     expect(
       tester.getRect(find.text('Default model')).top,
       greaterThanOrEqualTo(tester.getRect(field).bottom - 0.01),
     );
 
-    tester.widget<InputChip>(_chip('note.png')).onDeleted!();
+    await tester.tap(find.byTooltip('Remove note.png'));
     await tester.pumpAndSettle();
-    expect(_chip('note.png'), findsNothing);
+    expect(attachmentTile('note.png'), findsNothing);
     expect(find.text('Default model'), findsNothing);
     expect(field, findsOneWidget);
     expect(tester.takeException(), isNull);

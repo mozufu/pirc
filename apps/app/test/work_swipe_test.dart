@@ -331,23 +331,20 @@ void main() {
         await tester.drag(timeline, const Offset(0, -600));
         await tester.pumpAndSettle();
 
-        // Work attachments are a Wrap starting at 28 px from the pane edge,
-        // outside the 20 px edge band. A 55% horizontal drag over a chip must
+        // Work attachments are a strip starting at 28 px from the pane edge,
+        // outside the 20 px edge band. A 55% horizontal drag over a tile must
         // leave the attachment intact and never navigate.
         await tester.tap(find.byKey(const Key('composer-field')));
         await tester.pump();
         await tester.tap(find.byTooltip('Attach files'));
         await tester.pumpAndSettle();
-        final chip = find.ancestor(
-          of: find.text('note.png'),
-          matching: find.byType(InputChip),
-        );
+        final chip = attachmentTile('note.png');
         expect(chip, findsOneWidget);
         final chipRect = tester.getRect(chip);
         expect(
           chipRect.left - pane.left,
           greaterThan(20),
-          reason: 'the attachment Wrap starts outside the edge band',
+          reason: 'the attachment strip starts outside the edge band',
         );
         await tester.timedDragFrom(
           Offset(chipRect.left + 4, chipRect.center.dy),
@@ -355,12 +352,7 @@ void main() {
           const Duration(milliseconds: 400),
         );
         await tester.pumpAndSettle();
-        final intact = find.ancestor(
-          of: find.text('note.png'),
-          matching: find.byType(InputChip),
-        );
-        expect(intact, findsOneWidget);
-        expect(tester.widget<InputChip>(intact).onDeleted, isNotNull);
+        expect(attachmentTile('note.png'), findsOneWidget);
         expect(_location(container), before);
 
         // A long press opens the message menu; Select text enters native

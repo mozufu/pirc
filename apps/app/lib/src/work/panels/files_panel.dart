@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../back_resolver.dart';
 import '../../connection/connection.dart';
+import '../../format.dart';
 import '../../shell/app_drawer.dart';
 import 'panel_common.dart';
 import '../session_controller.dart';
@@ -187,7 +188,7 @@ class _Listing extends StatelessWidget {
             }, size: 18),
             title: Text('${entry['name']}'),
             trailing: entry['size'] is num
-                ? Text(_bytes(entry['size'] as num))
+                ? Text(formatBytes(entry['size'] as num))
                 : null,
             onTap: entry['kind'] == 'dir' || entry['kind'] == 'file'
                 ? () => onOpen('${entry['name']}', '${entry['kind']}')
@@ -199,12 +200,6 @@ class _Listing extends StatelessWidget {
     );
   }
 }
-
-String _bytes(num size) => size < 1024
-    ? '$size B'
-    : size < 1024 * 1024
-    ? '${(size / 1024).toStringAsFixed(1)} KB'
-    : '${(size / 1024 / 1024).toStringAsFixed(1)} MB';
 
 class _FileView extends StatefulWidget {
   const _FileView({super.key, required this.data});
@@ -230,7 +225,7 @@ class _FileViewState extends State<_FileView> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          '${data['path']} · ${_bytes((data['size'] as num?) ?? 0)}',
+          '${data['path']} · ${formatBytes((data['size'] as num?) ?? 0)}',
           style: Theme.of(context).textTheme.labelSmall,
         ),
         const SizedBox(height: 8),

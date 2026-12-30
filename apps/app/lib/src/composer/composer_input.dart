@@ -5,13 +5,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
-import '../work/composer/attachments.dart';
+import 'attachment_strip.dart';
 import 'ime_keys.dart';
+
+export 'attachment_strip.dart';
 
 /// The most lines a composer field grows to before scrolling internally.
 const composerMaxLines = 6;
 
-const _compactAttachmentHeight = 360.0;
+/// Below this height the attachment strip and the field save space.
+const compactAttachmentHeight = 360.0;
+
+/// Whether the window is too short for attachments at their full size. Larger
+/// text needs the room sooner.
+bool composerSavesHeight(BuildContext context) {
+  final grown = MediaQuery.textScalerOf(context).scale(16) - 16;
+  return composerAvailableHeight(context) <
+      compactAttachmentHeight + math.max(0.0, grown) * 8;
+}
+
 const composerToolbarHeight = 52.0;
 
 /// The height of an input with one line of text.
@@ -235,7 +247,9 @@ class _ComposerFieldState extends State<ComposerField> {
             available / 3,
             available -
                 PircSize.topBar -
-                kMinInteractiveDimension -
+                (composerSavesHeight(context)
+                    ? attachmentShortStripHeight
+                    : attachmentTileHeight + PircSpacing.stackMd) -
                 composerToolbarHeight -
                 PircSpacing.stackMd,
           )
@@ -246,9 +260,7 @@ class _ComposerFieldState extends State<ComposerField> {
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
-    final decoration =
-        widget.hasAttachments &&
-            composerAvailableHeight(context) < _compactAttachmentHeight
+    final decoration = widget.hasAttachments && composerSavesHeight(context)
         ? widget.decoration.copyWith(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 20,
@@ -312,97 +324,6 @@ class _ComposerFieldState extends State<ComposerField> {
               clipBehavior: Clip.hardEdge,
               child: child,
             ),
-    );
-  }
-}
-
-/// The attachment row shared by the work composer and a new conversation.
-///
-/// Adding or removing an attachment changes the row's height over `standard`
-/// in place; the remaining chips reflow into the gap immediately. One or two
-/// chips keep their natural height. With more chips, the row is capped so the
-/// field and send button remain on screen with the keyboard open and scroll
-/// internally instead.
-class ComposerAttachmentRow extends StatelessWidget {
-  const ComposerAttachmentRow({
-    super.key,
-    required this.attachments,
-    required this.onDeleted,
-    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 0),
-  });
-
-  final List<PendingAttachment> attachments;
-  final ValueChanged<String> onDeleted;
-  final EdgeInsetsGeometry padding;
-
-  double _maxHeight(BuildContext context) {
-    final available = composerAvailableHeight(context);
-    // Leave room for the field, toolbar and composer margins.
-    return math.max(0.0, math.min(available / 3, available - 126));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final policy = PircMotionPolicy.of(context);
-    Widget chip(PendingAttachment attachment) => InputChip(
-      key: ValueKey('attachment-${attachment.id}'),
-      label: Text(
-        attachment.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      onDeleted: () => onDeleted(attachment.id),
-    );
-    // In a short window even two chips can wrap and displace the field.
-    // Use one scrollable strip instead of clipping the delete targets.
-    if (attachments.isNotEmpty &&
-        composerAvailableHeight(context) < _compactAttachmentHeight) {
-      return LayoutBuilder(
-        builder: (context, bounds) => SingleChildScrollView(
-          key: const ValueKey('composer-attachment-strip'),
-          scrollDirection: Axis.horizontal,
-          primary: false,
-          padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackMd),
-          child: Row(
-            spacing: 6,
-            children: [
-              for (final attachment in attachments)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .8),
-                  child: chip(attachment),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    final wrap = Padding(
-      padding: padding,
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [for (final attachment in attachments) chip(attachment)],
-      ),
-    );
-    final content = attachments.isEmpty
-        ? const SizedBox(width: double.infinity, height: 0)
-        : attachments.length <= 2
-        ? wrap
-        : ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: _maxHeight(context)),
-            child: SingleChildScrollView(
-              key: const ValueKey('composer-attachment-scroll'),
-              primary: false,
-              child: wrap,
-            ),
-          );
-    if (policy.isOff) return content;
-    return AnimatedSize(
-      duration: policy.transition(PircMotion.standard),
-      curve: policy.transitionCurve(PircMotion.ease),
-      alignment: Alignment.topCenter,
-      clipBehavior: Clip.hardEdge,
-      child: content,
     );
   }
 }

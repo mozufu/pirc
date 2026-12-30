@@ -41,6 +41,13 @@ String usd(int micros) {
   return '$sign\$${abs ~/ 100}.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
+/// A file size: `512 B`, `1.5 KB`, `11.0 MB`.
+String formatBytes(num size) => size < 1024
+    ? '$size B'
+    : size < 1024 * 1024
+    ? '${(size / 1024).toStringAsFixed(1)} KB'
+    : '${(size / 1024 / 1024).toStringAsFixed(1)} MB';
+
 /// A whole number with the locale's grouping: `2,000,000`.
 String grouped(BuildContext context, int value) => NumberFormat.decimalPattern(
   Localizations.localeOf(context).toLanguageTag(),

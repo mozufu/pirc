@@ -1856,6 +1856,12 @@ abstract class AppLocalizations {
   /// **'Check status'**
   String get checkStatus;
 
+  /// No description provided for @removeAttachment.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}'**
+  String removeAttachment(String name);
+
   /// No description provided for @composerRestoreBlocked.
   ///
   /// In en, this message translates to:

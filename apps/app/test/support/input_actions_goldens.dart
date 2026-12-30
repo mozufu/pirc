@@ -15,6 +15,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'chat_fixtures.dart';
 import 'fonts.dart';
 import 'harness.dart';
+import 'pictures.dart';
 import 'session_fixture.dart';
 import 'work_fixtures.dart';
 
@@ -419,15 +420,22 @@ Future<void> _workAttachmentsGolden(
   expect(files.pickCalls, hasLength(1));
   expect(files.pickCalls.single.$1, isTrue);
 
-  expect(find.byType(InputChip), findsNWidgets(2));
+  await decodePictures(tester);
+  Finder tile(String name) => find
+      .ancestor(
+        of: find.byTooltip(l10n.removeAttachment(name)),
+        matching: find.byType(FocusableActionDetector),
+      )
+      .first;
+  // The picture shows itself; the document is a card with its name.
+  final picture = tile(names[0]);
+  final card = tile(names[1]);
+  expect(find.descendant(of: picture, matching: find.byType(Image)), findsOne);
+  expect(find.descendant(of: card, matching: find.text(names[1])), findsOne);
   final fieldTop = tester.getTopLeft(field).dy;
-  for (final fileName in names) {
-    final label = find.text(fileName);
-    expect(label.hitTestable(), findsOneWidget);
-    expect(tester.getBottomLeft(label).dy, lessThanOrEqualTo(fieldTop + 1));
-    final chip = find.ancestor(of: label, matching: find.byType(InputChip));
-    expect(chip, findsOneWidget);
-    expect(tester.widget<InputChip>(chip).onDeleted, isNotNull);
+  for (final shown in [picture, card]) {
+    expect(shown.hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(shown).dy, lessThanOrEqualTo(fieldTop + 1));
   }
 
   // An attachment without a draft already enables Send.
@@ -443,23 +451,12 @@ Future<void> _workAttachmentsGolden(
     matchesGoldenFile('goldens/$name.png'),
   );
 
-  // Removing one chip reflows the row and keeps the remaining attachment.
-  final removedChip = find.ancestor(
-    of: find.text(names[1]),
-    matching: find.byType(InputChip),
-  );
-  final deleteIcon = find.descendant(
-    of: removedChip,
-    matching: find.byTooltip(
-      MaterialLocalizations.of(tester.element(removedChip)).deleteButtonTooltip,
-    ),
-  );
-  expect(deleteIcon, findsOneWidget);
-  await tester.tap(deleteIcon);
+  // Removing one tile keeps the remaining attachment.
+  await tester.tap(find.byTooltip(l10n.removeAttachment(names[1])));
   await tester.pumpAndSettle();
   expect(find.text(names[1]), findsNothing);
-  expect(find.text(names[0]), findsOneWidget);
-  expect(find.byType(InputChip), findsOneWidget);
+  expect(find.byTooltip(l10n.removeAttachment(names[0])), findsOneWidget);
+  expect(find.byTooltip(l10n.removeAttachment(names[1])), findsNothing);
 }
 
 Future<void> _bubbleMenuGolden(

@@ -132,6 +132,17 @@ differences: [controls.md](controls.md).
   touch target at the usual size; the stop button beside it has the same size.
   `action.primary` (ink); empty `surface.subtle` background +
   `text.faint`; while running and empty becomes stop (ink square).
+- Attachments (Work and new conversation): one strip of tiles above the text,
+  inside the box, that scrolls sideways and scrolls to what was just added. A tile
+  is 104 high (48 in a short window, sooner with larger text), radius 12, gap 8,
+  no shadow. A picture (PNG, JPEG, WebP, GIF) fills its tile, cropped, between
+  square and 1.4 wide. Any other file, a picture that cannot be read and a file
+  already on the node is a `surface.subtle` card with a `line.default` hairline:
+  type icon, name (two lines, cut in the middle so the extension stays) and size.
+  Each tile has a remove button at its top right: a 24 `surface.layer` circle
+  with a `line.strong` outline in a 48 touch target (44 on a short tile, standing
+  out of the tile by 24). A focused tile has an `accent.default` outline; Delete
+  removes it.
 - Variants: new conversation, in conversation, read-only (control elsewhere),
   offline (disconnect row above).
 

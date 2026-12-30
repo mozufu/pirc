@@ -220,7 +220,7 @@ void main() {
     await tester.tap(find.byTooltip('Send'));
     await tester.pumpAndSettle();
     // A message without one, refused too.
-    await tester.tap(find.byTooltip('Delete'));
+    await tester.tap(find.byTooltip('Remove MARKER-file.png'));
     await tester.pumpAndSettle();
     await tester.enterText(field, 'MARKER second message');
     await tester.pump();

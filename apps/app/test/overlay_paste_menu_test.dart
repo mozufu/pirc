@@ -94,13 +94,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PircTextSelectionToolbar), findsNothing);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-      expect(
-        find.ancestor(
-          of: find.text('cat.png'),
-          matching: find.byType(InputChip),
-        ),
-        findsOneWidget,
-      );
+      expect(attachmentTile('cat.png'), findsOneWidget);
       expect(_composerField(tester).textEditingValue.text, 'see');
       expect(files.clipboardReads, 1);
       expect(_composerField(tester).widget.focusNode.hasFocus, isTrue);
@@ -137,7 +131,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(PircTextSelectionToolbar), findsNothing);
-      expect(find.byType(InputChip), findsNothing);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-strip')),
+        findsNothing,
+      );
       expect(_composerField(tester).textEditingValue.text, isEmpty);
       expect(files.clipboardReads, 0);
       expect(_composerField(tester).widget.focusNode.hasFocus, isTrue);

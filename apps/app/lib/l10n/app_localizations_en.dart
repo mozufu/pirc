@@ -1037,6 +1037,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkStatus => 'Check status';
 
   @override
+  String removeAttachment(String name) {
+    return 'Remove $name';
+  }
+
+  @override
   String get composerRestoreBlocked =>
       'Clear the draft and attachments to restore this message.';
 

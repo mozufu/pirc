@@ -495,3 +495,15 @@ Future<ProviderContainer> pumpApp(
   if (settle) await tester.pumpAndSettle();
   return container;
 }
+
+/// The tile of the attachment named [name] that is waiting to be sent: a file
+/// card or a picture, found through its remove button.
+Finder attachmentTile(String name) => find.ancestor(
+  of: find.byTooltip('Remove $name'),
+  matching: find.byWidgetPredicate((w) {
+    final key = w.key;
+    return key is ValueKey<String> &&
+        key.value.startsWith('attachment-') &&
+        !key.value.startsWith('attachment-remove-');
+  }),
+);

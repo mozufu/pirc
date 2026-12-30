@@ -274,9 +274,6 @@ void main() {
       return files;
     }
 
-    Finder chip(String name) =>
-        find.ancestor(of: find.text(name), matching: find.byType(InputChip));
-
     appTest('attach uses the system picker', (tester) async {
       final files = await open(
         tester,
@@ -290,15 +287,18 @@ void main() {
       expect(multiple, isTrue);
       expect(mimeTypes, isEmpty);
       expect(maxBytes, FilesPlatform.maxFileBytes);
-      expect(chip('a.png'), findsOneWidget);
-      expect(chip('b.png'), findsOneWidget);
+      expect(attachmentTile('a.png'), findsOneWidget);
+      expect(attachmentTile('b.png'), findsOneWidget);
     });
 
     appTest('a cancelled pick adds nothing', (tester) async {
       await open(tester, picks: [FilePick.empty]);
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(find.byType(InputChip), findsNothing);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-strip')),
+        findsNothing,
+      );
       expect(find.byType(SnackBar), findsNothing);
     });
 
@@ -314,7 +314,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(chip('ok.png'), findsOneWidget);
+      expect(attachmentTile('ok.png'), findsOneWidget);
       expect(find.text('Not added, too large: big.mov.'), findsOneWidget);
     });
 
@@ -342,7 +342,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(chip('ok.png'), findsOneWidget);
+      expect(attachmentTile('ok.png'), findsOneWidget);
       expect(
         find.text(
           'Not added, more than 16 files or 64 MiB at once: 17.png.\n'
@@ -370,11 +370,14 @@ void main() {
         findsOne,
       );
       expect(find.byType(SnackBar), findsNothing);
-      expect(find.byType(InputChip), findsNothing);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-strip')),
+        findsNothing,
+      );
       // A local picker failure offers the picker again, not a status check.
       await tester.tap(find.byKey(const ValueKey('composer-attachment-retry')));
       await tester.pumpAndSettle();
-      expect(chip('again.png'), findsOneWidget);
+      expect(attachmentTile('again.png'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('composer-attachment-notice')),
         findsNothing,
@@ -395,7 +398,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(chip('kept.png'), findsOneWidget);
+      expect(attachmentTile('kept.png'), findsOneWidget);
       expect(find.text('Not added, too large: huge.mov.'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('composer-attachment-notice')),
@@ -455,7 +458,7 @@ void main() {
       expect(find.text('Paste'), findsOneWidget);
       await tester.tap(find.text('Paste'));
       await tester.pumpAndSettle();
-      expect(chip('cat.png'), findsOneWidget);
+      expect(attachmentTile('cat.png'), findsOneWidget);
       expect(field(tester).textEditingValue.text, 'see');
       expect(files.clipboardReads, 1);
     });
@@ -469,7 +472,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Paste'));
       await tester.pumpAndSettle();
-      expect(chip('only.png'), findsOneWidget);
+      expect(attachmentTile('only.png'), findsOneWidget);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     });
 
@@ -482,7 +485,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(chip('key.png'), findsOneWidget);
+      expect(attachmentTile('key.png'), findsOneWidget);
       expect(field(tester).textEditingValue.text, 'typed');
     });
 
@@ -497,7 +500,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(field(tester).textEditingValue.text, 'just text');
       expect(files.clipboardReads, 0);
-      expect(find.byType(InputChip), findsNothing);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-strip')),
+        findsNothing,
+      );
     });
 
     appTest('an image the keyboard inserts is attached', (tester) async {
@@ -518,7 +524,7 @@ void main() {
             ),
           );
       await tester.pumpAndSettle();
-      expect(chip('stick.png'), findsOneWidget);
+      expect(attachmentTile('stick.png'), findsOneWidget);
     });
 
     appTest('the composer takes dropped images while it is shown', (
@@ -535,7 +541,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(chip('drop.png'), findsOneWidget);
+      expect(attachmentTile('drop.png'), findsOneWidget);
       expect(find.text('Not added, too large: huge.png.'), findsOneWidget);
 
       // Split screen: the window loses focus while the user drags from the
@@ -580,7 +586,7 @@ void main() {
       expect(files.dropTargets, hasLength(1));
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      expect(chip('n.png'), findsOneWidget);
+      expect(attachmentTile('n.png'), findsOneWidget);
     });
   });
 
