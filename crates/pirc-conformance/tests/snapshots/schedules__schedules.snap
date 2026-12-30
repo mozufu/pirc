@@ -2074,6 +2074,24 @@ expression: s.t.into_value()
             "confirmLabel": "Schedule",
             "message": "Lint\n\nWhere: Fake workspace on test (a new session each run)\nWhen: cron \"0 9 * * *\" (UTC); next <wall-time> (UTC)\nNotifications: only when it needs you\n\nLint the repo.",
             "method": "confirm",
+            "proposal": {
+              "code": "schedule_change",
+              "values": {
+                "next": "<wall-time>",
+                "notify": "needs_you",
+                "operation": "create",
+                "prompt": "Lint the repo.",
+                "title": "Lint",
+                "when": {
+                  "cron": "0 9 * * *",
+                  "timezone": "UTC"
+                },
+                "workspace": {
+                  "host": "test",
+                  "name": "Fake workspace"
+                }
+              }
+            },
             "title": "Schedule this task?"
           },
           "rpcId": "<proposal:1>",
@@ -2113,6 +2131,24 @@ expression: s.t.into_value()
             "confirmLabel": "Schedule",
             "message": "Lint\n\nWhere: Fake workspace on test (a new session each run)\nWhen: cron \"0 9 * * *\" (UTC); next <wall-time> (UTC)\nNotifications: only when it needs you\n\nLint the repo.",
             "method": "confirm",
+            "proposal": {
+              "code": "schedule_change",
+              "values": {
+                "next": "<wall-time>",
+                "notify": "needs_you",
+                "operation": "create",
+                "prompt": "Lint the repo.",
+                "title": "Lint",
+                "when": {
+                  "cron": "0 9 * * *",
+                  "timezone": "UTC"
+                },
+                "workspace": {
+                  "host": "test",
+                  "name": "Fake workspace"
+                }
+              }
+            },
             "title": "Schedule this task?"
           },
           "rpcId": "<proposal:1>",
@@ -2347,6 +2383,24 @@ expression: s.t.into_value()
             "confirmLabel": "Save",
             "message": "Lint\n\nWhere: Fake workspace on test (a new session each run)\nWhen: cron \"0 10 * * *\" (UTC); next <wall-time> (UTC)\nNotifications: only when it needs you\n\nLint the repo.",
             "method": "confirm",
+            "proposal": {
+              "code": "schedule_change",
+              "values": {
+                "next": "<wall-time>",
+                "notify": "needs_you",
+                "operation": "change",
+                "prompt": "Lint the repo.",
+                "title": "Lint",
+                "when": {
+                  "cron": "0 10 * * *",
+                  "timezone": "UTC"
+                },
+                "workspace": {
+                  "host": "test",
+                  "name": "Fake workspace"
+                }
+              }
+            },
             "title": "Change the schedule “Lint”?"
           },
           "rpcId": "<proposal:2>",

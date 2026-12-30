@@ -641,6 +641,15 @@ expression: t.into_value()
         "empty": true,
         "error": "Invalid JSON in <tmp>/node-home/proj/.pirc/config.json: <parser message>",
         "hash": null,
+        "problem": {
+          "code": "config_json",
+          "values": {
+            "column": 10,
+            "detail": "EOF while parsing a value at line 1 column 10",
+            "file": "<tmp>/node-home/proj/.pirc/config.json",
+            "line": 1
+          }
+        },
         "trusted": false,
         "trustedHash": null
       }
@@ -674,6 +683,18 @@ expression: t.into_value()
         "empty": true,
         "error": "<schema message>",
         "hash": null,
+        "problem": {
+          "code": "config_invalid",
+          "values": {
+            "issues": [
+              {
+                "code": "unknownKeys",
+                "field": "(root)",
+                "keys": "'unknown'"
+              }
+            ]
+          }
+        },
         "trusted": false,
         "trustedHash": null
       }
