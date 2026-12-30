@@ -350,6 +350,7 @@ abstract final class PircSize {
   static const double iconStroke = 1.75;
   static const double composerMinHeight = 104;
   static const double composerButton = 40;
+  static const double composerSend = 36;
   static const double drawerWidth = 318;
   static const double drawerWidthPhone = 310;
   static const double drawerWidthTablet = 396;

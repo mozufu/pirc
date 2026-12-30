@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/group_conversation_screen.dart';
 import 'package:pirc_app/src/chat/thread_view.dart';
@@ -13,6 +14,7 @@ import 'package:pirc_app/src/composer/composer_input.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/files.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/render_bridge.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
@@ -729,6 +731,77 @@ void main() {
       expect(label.overflow, TextOverflow.ellipsis);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('the box and its Send button look alike', () {
+    for (final (name, location, fieldKey) in const [
+      ('pot', '/chat?open=pot:p-butler', ValueKey('thread-composer-field')),
+      ('group', '/chat?open=t-mobile', ValueKey('thread-composer-field')),
+      ('Work', '/work?open=s2', Key('composer-field')),
+      ('new conversation', '/work?open=new', Key('new-conversation-field')),
+    ]) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        appTest('$name, ${mode.name}', (tester) async {
+          final container = await pumpApp(
+            tester,
+            gateway: switch (name) {
+              'pot' => ConversationFixture().install(),
+              'group' => GroupFixture().install(),
+              _ => _WorkSession().gateway,
+            },
+            width: 375,
+            height: 812,
+            location: location,
+            overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+            reduceMotion: true,
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          final field = find.byKey(fieldKey);
+          final fill = PircColorTokens.of(
+            tester.element(field),
+          )['surface.input'];
+          final shell = find
+              .ancestor(
+                of: field,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is DecoratedBox &&
+                      widget.decoration is BoxDecoration &&
+                      (widget.decoration as BoxDecoration).color == fill,
+                ),
+              )
+              .first;
+          final look =
+              tester.widget<DecoratedBox>(shell).decoration as BoxDecoration;
+          expect(look.boxShadow, isNull);
+          expect(look.border, mode == ThemeMode.light ? isNotNull : isNull);
+
+          // The drawn circle, not its larger touch target.
+          final send = tester.getRect(
+            find
+                .descendant(
+                  of: find.ancestor(
+                    of: find.byIcon(LucideIcons.arrowUp),
+                    matching: find.byType(IconButton),
+                  ),
+                  matching: find.byType(Material),
+                )
+                .last,
+          );
+          final box = tester.getRect(shell);
+          expect(send.size, const Size.square(PircSize.composerSend));
+          expect(box.height, composerRowHeight);
+          expect(send.center.dy, box.center.dy);
+          expect(box.right - send.right, 8);
+          // The text stands on the same line.
+          final text = tester.getRect(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          );
+          expect(text.center.dy, moreOrLessEquals(box.center.dy, epsilon: 1));
+        });
+      }
+    }
   });
 
   group('keys while an input method composes', () {

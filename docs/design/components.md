@@ -120,12 +120,15 @@ differences: [controls.md](controls.md).
 
 ### Composer (c-composer)
 
-- Raised panel: `surface.input` + `elevation.float` (`floatFocus` when typing),
-  radius 28, 12 from screen sides.
+- Flat panel: `surface.input`, radius 28, 12 from screen sides. No shadow, at rest
+  or when typing: light mode draws a `line.default` hairline outside the box, dark
+  mode separates by fill alone. The expanded draft editor uses the same surface.
 - Input area minimum 52; toolbar 52: + attachment (no outline, background only on
   press), model and thinking buttons (c-sel, fully rounded `fill.hover`), send
   timing, stop, send.
-- Send button: `action.primary` (ink); empty `surface.subtle` background +
+- Send button: a `composer.send` (36) circle in the middle of the 52 row, with its
+  touch target at the usual size; the stop button beside it has the same size.
+  `action.primary` (ink); empty `surface.subtle` background +
   `text.faint`; while running and empty becomes stop (ink square).
 - Variants: new conversation, in conversation, read-only (control elsewhere),
   offline (disconnect row above).

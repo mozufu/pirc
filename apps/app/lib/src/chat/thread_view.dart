@@ -1519,7 +1519,6 @@ class _ThreadComposerState extends State<ThreadComposer>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
     final showStop = _showsStop;
     final isStopping = widget.stopping;
     final sendMode = !showStop;
@@ -1563,20 +1562,21 @@ class _ThreadComposerState extends State<ThreadComposer>
         ),
         child: SizedBox.square(
           dimension: PircSize.composerButton,
-          child: IconButton(
-            key: const ValueKey('thread-send'),
-            tooltip: tooltip,
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(PircSize.composerButton),
-              backgroundColor: colors['action.primary'],
-              foregroundColor: colors['action.onPrimary'],
-              disabledBackgroundColor: colors['surface.subtle'],
-              disabledForegroundColor: colors['text.faint'],
-              animationDuration: _policy.transition(PircMotion.standard),
+          child: Center(
+            child: IconButton(
+              key: const ValueKey('thread-send'),
+              tooltip: tooltip,
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: colors['action.primary'],
+                foregroundColor: colors['action.onPrimary'],
+                disabledBackgroundColor: colors['surface.subtle'],
+                disabledForegroundColor: colors['text.faint'],
+                animationDuration: _policy.transition(PircMotion.standard),
+              ).merge(composerActionStyle),
+              onPressed: onPressed,
+              icon: _buildIcon(sendMode: sendMode, sending: _sending),
             ),
-            onPressed: onPressed,
-            icon: _buildIcon(sendMode: sendMode, sending: _sending),
           ),
         ),
       ),
@@ -1654,11 +1654,7 @@ class _ThreadComposerState extends State<ThreadComposer>
             );
             return DecoratedBox(
               key: const ValueKey('thread-composer-shell'),
-              decoration: BoxDecoration(
-                color: colors['surface.input'],
-                borderRadius: BorderRadius.circular(PircRadius.panel),
-                boxShadow: elevation?.float,
-              ),
+              decoration: composerSurface(context),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1677,7 +1673,7 @@ class _ThreadComposerState extends State<ThreadComposer>
                         child: field,
                       ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                        padding: const EdgeInsets.fromLTRB(8, 0, 6, 6),
                         child: Row(
                           mainAxisSize: singleRow
                               ? MainAxisSize.min

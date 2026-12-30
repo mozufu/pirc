@@ -14,6 +14,9 @@ const composerMaxLines = 6;
 const _compactAttachmentHeight = 360.0;
 const composerToolbarHeight = 52.0;
 
+/// The height of an input with one line of text.
+const composerRowHeight = 52.0;
+
 /// Whether this platform has a desktop hardware keyboard: Enter sends and
 /// Shift+Enter inserts a newline. Touch keyboards keep Enter as a newline and
 /// send with the button.
@@ -23,6 +26,48 @@ bool get composerDesktopKeyboard => switch (defaultTargetPlatform) {
   TargetPlatform.linux => true,
   _ => false,
 };
+
+/// The surface of every message input: one fill without a shadow. In light mode
+/// a hairline outside the box separates it from a page of the same colour; in
+/// dark mode the fill does.
+BoxDecoration composerSurface(
+  BuildContext context, {
+  double radius = PircRadius.panel,
+}) {
+  final colors = PircColorTokens.of(context);
+  return BoxDecoration(
+    color: colors['surface.input'],
+    borderRadius: BorderRadius.circular(radius),
+    border: Theme.of(context).brightness == Brightness.light
+        ? Border.all(
+            color: colors['line.default'],
+            strokeAlign: BorderSide.strokeAlignOutside,
+          )
+        : null,
+  );
+}
+
+/// The size of the round Send and Stop buttons: [PircSize.composerSend] is
+/// drawn, the touch target stays at its usual size.
+final composerActionStyle = IconButton.styleFrom(
+  fixedSize: const Size.square(PircSize.composerSend),
+  minimumSize: const Size.square(PircSize.composerSend),
+  iconSize: PircSize.iconRow,
+);
+
+/// A button of a one-line input row, in the middle of the line. In a field of
+/// several lines it stays in the middle of the last one.
+class ComposerRowAction extends StatelessWidget {
+  const ComposerRowAction({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: composerRowHeight,
+    child: Center(widthFactor: 1, child: child),
+  );
+}
 
 bool _isComposing(TextEditingValue value) =>
     value.composing.isValid && !value.composing.isCollapsed;

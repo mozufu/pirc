@@ -577,13 +577,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   enabled: !busy && !open,
                   child: Container(
                     margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    decoration: BoxDecoration(
-                      color: colors['surface.input'],
-                      borderRadius: BorderRadius.circular(PircRadius.panel),
-                      boxShadow: Theme.of(
-                        context,
-                      ).extension<PircElevationTokens>()?.float,
-                    ),
+                    decoration: composerSurface(context),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final canEdit = !busy && !open;
@@ -607,7 +601,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                     (expanded ? PircSize.composerButton : 0) -
                                     6 -
                                     kMinInteractiveDimension -
-                                    6 -
+                                    2 -
                                     40,
                               )
                             : math.max(0.0, constraints.maxWidth - 40);
@@ -635,7 +629,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                             foregroundColor: colors['action.onPrimary'],
                             disabledBackgroundColor: colors['surface.subtle'],
                             disabledForegroundColor: colors['text.faint'],
-                          ),
+                          ).merge(composerActionStyle),
                           onPressed: canSend ? _send : null,
                           icon: const Icon(LucideIcons.arrowUp),
                         );
@@ -679,11 +673,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                 focusedBorder: InputBorder.none,
                                 errorBorder: InputBorder.none,
                                 focusedErrorBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.fromLTRB(
-                                  20,
-                                  16,
-                                  20,
-                                  8,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: PircSpacing.stackMd,
                                 ),
                               ),
                             ),
@@ -723,7 +715,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                   Padding(
                                     padding: const EdgeInsets.only(
                                       left: 6,
-                                      right: 6,
+                                      right: 2,
                                     ),
                                     child: sendButton,
                                   ),
@@ -776,7 +768,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                       enabled: canEdit,
                                     ),
                                     sendButton,
-                                    const SizedBox(width: 6),
+                                    const SizedBox(width: 2),
                                   ],
                                 ),
                               ),

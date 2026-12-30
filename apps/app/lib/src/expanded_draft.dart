@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'composer/composer_input.dart';
 import 'composer/ime_keys.dart';
 
 /// Shared keys for the long-draft expand action and its full editing mode.
@@ -286,7 +287,6 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -327,11 +327,7 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
               ),
               child: Container(
                 key: const ValueKey('expanded-draft-editor'),
-                decoration: BoxDecoration(
-                  color: colors['surface.input'],
-                  borderRadius: BorderRadius.circular(PircRadius.xl),
-                  boxShadow: elevation?.float,
-                ),
+                decoration: composerSurface(context, radius: PircRadius.xl),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: ImeKeyGuard(
                   child: TextField(

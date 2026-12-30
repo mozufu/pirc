@@ -271,7 +271,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
     final files = ref.watch(filesPlatformProvider);
     final (
       attachments,
@@ -465,11 +464,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 PircSpacing.composerSideInset,
                 PircSpacing.stackMd,
               ),
-              decoration: BoxDecoration(
-                color: colors['surface.input'],
-                borderRadius: BorderRadius.circular(PircRadius.panel),
-                boxShadow: elevation?.float,
-              ),
+              decoration: composerSurface(context),
               child: _WorkComposerCard(
                 controller: _text,
                 state: state,
@@ -976,11 +971,9 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                   focusedBorder: InputBorder.none,
                   errorBorder: InputBorder.none,
                   focusedErrorBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.fromLTRB(
-                    20,
-                    PircSpacing.stackMd,
-                    20,
-                    PircSpacing.stackMd,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: PircSpacing.stackMd,
                   ),
                 ),
               ),
@@ -998,35 +991,41 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
             final trailingWidth =
                 48.0 +
                 48.0 +
-                6.0 +
+                2.0 +
                 (stopVisible ? 52.0 : 0.0) +
                 (!expanded && state.approvalMode == 'full-access' ? 44.0 : 0.0);
             final fieldWidth = math.max(1.0, width - trailingWidth - 40.0);
             final fieldRow = Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                IconButton(
-                  tooltip: l10n.attach,
-                  icon: const Icon(LucideIcons.plus),
-                  onPressed: widget.canWrite
-                      ? () => _withHold(Object(), widget.onAttach)
-                      : null,
+                ComposerRowAction(
+                  child: IconButton(
+                    tooltip: l10n.attach,
+                    icon: const Icon(LucideIcons.plus),
+                    onPressed: widget.canWrite
+                        ? () => _withHold(Object(), widget.onAttach)
+                        : null,
+                  ),
                 ),
                 Expanded(child: field),
                 if (!expanded && state.approvalMode == 'full-access')
-                  ApprovalModeButton(
-                    mode: state.approvalMode,
-                    external: widget.external,
-                    enabled: widget.approvalModeEnabled,
-                    onSelected: widget.onSetApprovalMode,
-                    onOpenChanged: _onApprovalOpenChanged,
+                  ComposerRowAction(
+                    child: ApprovalModeButton(
+                      mode: state.approvalMode,
+                      external: widget.external,
+                      enabled: widget.approvalModeEnabled,
+                      onSelected: widget.onSetApprovalMode,
+                      onOpenChanged: _onApprovalOpenChanged,
+                    ),
                   ),
-                stop,
-                _sendButton(context, gestureMode: gestureMode),
-                const SizedBox(width: 6),
+                ComposerRowAction(child: stop),
+                ComposerRowAction(
+                  child: _sendButton(context, gestureMode: gestureMode),
+                ),
+                const SizedBox(width: 2),
               ],
             );
-            final choiceReserve = 48.0 + 6.0 + (stopVisible ? 52.0 : 0.0);
+            final choiceReserve = 48.0 + 2.0 + (stopVisible ? 52.0 : 0.0);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1482,15 +1481,13 @@ class _StopActionState extends State<_StopAction>
                           key: const Key('stop-button'),
                           tooltip: visible ? widget.tooltip : null,
                           style: IconButton.styleFrom(
-                            fixedSize: const Size.square(40),
-                            minimumSize: const Size.square(40),
                             backgroundColor: colors['fill.hover'],
                             foregroundColor: colors['text.primary'],
                             disabledBackgroundColor: colors['fill.hover'],
                             disabledForegroundColor: visible
                                 ? colors['text.faint']
                                 : colors['text.primary'],
-                          ),
+                          ).merge(composerActionStyle),
                           onPressed: visible && widget.enabled
                               ? widget.onPressed
                               : null,
@@ -1725,7 +1722,7 @@ class _SendActionState extends State<_SendAction>
             disabledBackgroundColor: bg,
             disabledForegroundColor: fg,
             animationDuration: Duration.zero,
-          ),
+          ).merge(composerActionStyle),
           onPressed: widget.enabled ? widget.onPressed : null,
           icon: Stack(
             alignment: Alignment.center,
