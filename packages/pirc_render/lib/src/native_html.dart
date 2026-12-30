@@ -346,7 +346,8 @@ class NativeHtmlDocument extends StatefulWidget {
 
 class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
     implements NativeHtmlHistoryBinding {
-  final nonce = List.generate(
+  /// Taken over with retained controls, whose source it marks.
+  String nonce = List.generate(
     16,
     (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
@@ -380,6 +381,9 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
   NativeHtmlFileInputState? files;
   NativeHtmlDetachedControls? _parkedControls;
   bool _claimedRetainedControls = false;
+
+  /// The source of controls just taken over, for a document without a script.
+  String? _retainedSource;
   Object? _renderedScriptSnapshot;
   NativeHtmlForms? forms;
   NativeHtmlHistoryController? _attachedHistoryController;
@@ -450,6 +454,12 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
     files = value.files;
     _renderedScriptDocument = widget.scriptDocument;
     _claimedRetainedControls = true;
+    if (widget.scriptDocument == null) {
+      // No script ids to adopt by: the models themselves are kept.
+      _retainedSource = value.source;
+      nonce = value.nonce;
+      value.files.picker = _pickFiles;
+    }
     // A replaced HtmlWidget must not reparent its factory with retired bindings.
     widget.viewport?.resetContent();
   }
@@ -472,6 +482,8 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
       selects: selects!,
       dates: dates!,
       files: files!,
+      source: sanitizedContent!,
+      nonce: nonce,
     );
     if (!owner.retain(this, value)) return;
     forms?.dispose();
@@ -721,6 +733,75 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
     }
   }
 
+  /// Parses [sanitized] into fresh control models, which adopt what they can
+  /// of the previous ones of the same script document.
+  void _buildControlModels(
+    String sanitized, {
+    required NativeHtmlControlState? previousControls,
+    required NativeHtmlTextFieldState? previousTextFields,
+    required NativeHtmlRangeState? previousRanges,
+    required NativeHtmlSelectState? previousSelects,
+    required NativeHtmlDateState? previousDates,
+    required NativeHtmlFileInputState? previousFiles,
+    required bool sameDocument,
+    required bool preserveValues,
+  }) {
+    controls = NativeHtmlControlState.fromHtml(sanitized);
+    if (sameDocument && previousControls != null) {
+      controls!.adoptInteractionState(
+        previousControls,
+        preserveValues: preserveValues,
+      );
+    }
+    previousControls?.dispose();
+    textFields = NativeHtmlTextFieldState.fromHtml(
+      controls!.annotateHtml(sanitized),
+    );
+    if (previousTextFields != null && sameDocument) {
+      textFields!.adoptEditingState(
+        previousTextFields,
+        preserveValues: preserveValues,
+      );
+    }
+    previousTextFields?.dispose();
+    _renderedScriptDocument = widget.scriptDocument;
+    final textSource = textFields!.annotateHtml(
+      controls!.annotateHtml(sanitized),
+    );
+    ranges = NativeHtmlRangeState.fromHtml(textSource);
+    if (sameDocument && previousRanges != null) {
+      ranges!.adoptInteractionState(
+        previousRanges,
+        preserveValues: preserveValues,
+      );
+    }
+    previousRanges?.dispose();
+    final rangeSource = ranges!.annotateHtml(textSource);
+    selects = NativeHtmlSelectState.fromHtml(rangeSource);
+    if (sameDocument && previousSelects != null) {
+      selects!.adoptInteractionState(
+        previousSelects,
+        preserveValues: preserveValues,
+      );
+    }
+    previousSelects?.dispose();
+    final selectSource = selects!.annotateHtml(rangeSource);
+    dates = NativeHtmlDateState.fromHtml(selectSource);
+    if (sameDocument && previousDates != null) {
+      dates!.adoptInteractionState(
+        previousDates,
+        preserveValues: preserveValues,
+      );
+    }
+    previousDates?.dispose();
+    final dateSource = dates!.annotateHtml(selectSource);
+    files = NativeHtmlFileInputState.fromHtml(dateSource, picker: _pickFiles);
+    if (sameDocument && previousFiles != null) {
+      files!.adoptInteractionState(previousFiles);
+    }
+    previousFiles?.dispose();
+  }
+
   void serialize({bool force = false}) {
     // Repainting the same script snapshot must retain live native edits without
     // round-tripping a stale history projection back into the running VM.
@@ -783,60 +864,29 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
       final sameDocument =
           widget.scriptDocument != null &&
           _renderedScriptDocument == widget.scriptDocument;
-      controls = NativeHtmlControlState.fromHtml(sanitized);
-      if (sameDocument && previousControls != null) {
-        controls!.adoptInteractionState(
-          previousControls,
+      if (_retainedSource == sanitized) {
+        // Controls taken over for the same source stand as they are.
+        _renderedScriptDocument = widget.scriptDocument;
+      } else {
+        _buildControlModels(
+          sanitized,
+          previousControls: previousControls,
+          previousTextFields: previousTextFields,
+          previousRanges: previousRanges,
+          previousSelects: previousSelects,
+          previousDates: previousDates,
+          previousFiles: previousFiles,
+          sameDocument: sameDocument,
           preserveValues: preserveValues,
         );
       }
-      previousControls?.dispose();
-      textFields = NativeHtmlTextFieldState.fromHtml(
-        controls!.annotateHtml(sanitized),
+      final dateSource = dates!.annotateHtml(
+        selects!.annotateHtml(
+          ranges!.annotateHtml(
+            textFields!.annotateHtml(controls!.annotateHtml(sanitized)),
+          ),
+        ),
       );
-      if (previousTextFields != null && sameDocument) {
-        textFields!.adoptEditingState(
-          previousTextFields,
-          preserveValues: preserveValues,
-        );
-      }
-      previousTextFields?.dispose();
-      _renderedScriptDocument = widget.scriptDocument;
-      final textSource = textFields!.annotateHtml(
-        controls!.annotateHtml(sanitized),
-      );
-      ranges = NativeHtmlRangeState.fromHtml(textSource);
-      if (sameDocument && previousRanges != null) {
-        ranges!.adoptInteractionState(
-          previousRanges,
-          preserveValues: preserveValues,
-        );
-      }
-      previousRanges?.dispose();
-      final rangeSource = ranges!.annotateHtml(textSource);
-      selects = NativeHtmlSelectState.fromHtml(rangeSource);
-      if (sameDocument && previousSelects != null) {
-        selects!.adoptInteractionState(
-          previousSelects,
-          preserveValues: preserveValues,
-        );
-      }
-      previousSelects?.dispose();
-      final selectSource = selects!.annotateHtml(rangeSource);
-      dates = NativeHtmlDateState.fromHtml(selectSource);
-      if (sameDocument && previousDates != null) {
-        dates!.adoptInteractionState(
-          previousDates,
-          preserveValues: preserveValues,
-        );
-      }
-      previousDates?.dispose();
-      final dateSource = dates!.annotateHtml(selectSource);
-      files = NativeHtmlFileInputState.fromHtml(dateSource, picker: _pickFiles);
-      if (sameDocument && previousFiles != null) {
-        files!.adoptInteractionState(previousFiles);
-      }
-      previousFiles?.dispose();
       final buttonSource = files!.annotateHtml(dateSource);
       buttons = NativeHtmlButtonState.fromHtml(
         buttonSource,
@@ -866,6 +916,7 @@ class _NativeHtmlDocumentState extends State<NativeHtmlDocument>
       );
       sanitizedContent = sanitized;
     }
+    _retainedSource = null;
     // A chooser may finish in a renderer that was replaced while awaiting it.
     // File bytes can change without any corresponding serialized HTML change.
     _scriptFileSelections.reconcile(files!);

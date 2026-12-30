@@ -44,7 +44,9 @@ class NativeHtmlDocumentControls {
 
 /// Detached models never retain renderer callbacks, forms or button actions.
 /// A new renderer adopts uniquely identified records into freshly parsed
-/// descriptors, preserving authored defaults for Reset.
+/// descriptors, preserving authored defaults for Reset; a document without a
+/// script, which identifies none, keeps the models themselves while its source
+/// is the same.
 class NativeHtmlDetachedControls {
   NativeHtmlDetachedControls({
     required this.controls,
@@ -53,7 +55,13 @@ class NativeHtmlDetachedControls {
     required this.selects,
     required this.dates,
     required this.files,
+    required this.source,
+    required this.nonce,
   });
+
+  /// The sanitized HTML the models were built from, and the renderer marker
+  /// inside it.
+  final String source, nonce;
   final NativeHtmlControlState controls;
   final NativeHtmlTextFieldState textFields;
   final NativeHtmlRangeState ranges;
