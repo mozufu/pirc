@@ -137,6 +137,9 @@ pub fn provider_reason(diagnostics: &str, secrets: &[&str]) -> Option<String> {
                 // An event's own name says nothing about the refusal.
                 && *code != "error"
                 && !code.starts_with("response.")
+                // The same filter as for the message; a code it would change
+                // is left out.
+                && filtered(code, secrets) == *code
         });
     let message = field("message")
         .or_else(|| error.as_str())
@@ -264,6 +267,30 @@ mod tests {
             safe_inference_error("sk-secret"),
             "Model request failed; check backend configuration or sign in again"
         );
+    }
+
+    #[test]
+    fn a_code_passes_the_filter_of_a_message() {
+        for code in [
+            "insufficient_quota",
+            "invalid_request_error",
+            "model_not_found",
+            "context_length_exceeded",
+            "subscription_sharing_usage_limit_exceeded",
+        ] {
+            let body = json!({ "error": { "code": code } });
+            assert_eq!(
+                provider_reason(&body.to_string(), &[]),
+                Some(format!("[{code}]"))
+            );
+        }
+        let code = |code: &str| {
+            let body = json!({ "error": { "type": code, "message": "No." } });
+            provider_reason(&body.to_string(), &["my-key-value"]).unwrap()
+        };
+        assert_eq!(code("my-key-value"), "No.");
+        assert_eq!(code("sk-proj-abcdefgh12345678"), "No.");
+        assert_eq!(code("7f3a9c2e1b4d5e6f8a9b"), "No.");
     }
 
     #[test]
