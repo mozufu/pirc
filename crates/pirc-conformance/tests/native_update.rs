@@ -612,8 +612,8 @@ async fn a_native_install_is_updated_by_the_real_updater() {
     install.assert_data(&seeded).await;
     pass("the reply in progress, the queued wake and the due schedule each completed once");
 
-    // The updater moves to the new release by itself (same-user mode) or by
-    // the administrator's command (system mode); the ctl script does either.
+    // The updater moves to the new release by itself (same-user mode) or after
+    // the administrator's restart (system mode); the ctl script does either.
     install.ctl(&["update-updater", &to]);
     eventually("the updater to run the new release", 120, async || {
         let exe = install.ctl(&["exe", "updater"]);

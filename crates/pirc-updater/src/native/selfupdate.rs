@@ -10,9 +10,10 @@
 //!
 //! Same-user mode starts the job by itself. In system mode the polkit rule
 //! lets the updater restart only the pirc services (the owner's choice), so
-//! the updater logs the command and the administrator runs the job as root:
-//! `<root>/releases/<version>/bin/pirc-updater native update-updater
-//! --system --to <version>`.
+//! the updater moves the link itself ([`move_link`]) and the administrator
+//! only restarts the service. The release it left stays unpacked, and
+//! `native update-updater --system --to <it>`, run as the updater's account,
+//! points the link back.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -22,7 +23,7 @@ use std::time::{Duration, Instant};
 use pirc_update_plan::NativeMode;
 use pirc_update_plan::socket::{MAX_LINE_BYTES, Op, PROTOCOL, Request};
 
-use super::install::{UPDATER_LABEL, UPDATER_UNIT};
+use super::install::{UPDATER_ACCOUNT, UPDATER_LABEL, UPDATER_UNIT};
 use super::releases::{Releases, UPDATER};
 use super::service::{Manager, Runner};
 use super::{Registration, write_private};
@@ -67,6 +68,79 @@ pub fn due(releases: &Releases, journal: &Journal, state_dir: &Path) -> Option<S
         return None;
     }
     Some(current)
+}
+
+/// What the administrator does, as root, after [`move_link`].
+pub const RESTART: &str = "systemctl restart pirc-updater.service";
+
+/// The release the updater left the last time its link was moved in system
+/// mode: pruning keeps it.
+pub fn previous(state_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(state_dir.join(ATTEMPT_FILE)).ok()?;
+    text.lines().nth(2).map(str::to_owned)
+}
+
+/// System mode: points `updater` at `to` under the install lock, as the
+/// updater's own account, and returns what to do next. The service is not
+/// restarted here. Moving it back from the release the services run is
+/// recorded so that it is not moved forward again.
+pub fn move_link(
+    releases: &Releases,
+    state_dir: &Path,
+    runner: &dyn Runner,
+    to: &str,
+) -> Result<String, String> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(state_dir.join(super::LOCK))
+        .map_err(|error| format!("cannot open {}: {error}", super::LOCK))?;
+    if !crate::install_lock::take(&lock) {
+        return Err("another pirc-updater is working on this install".to_owned());
+    }
+    // The new binary must read what the previous one wrote.
+    Registration::read(state_dir)?;
+    let journal = Journal::open(state_dir)?;
+    if journal.active()?.is_some() {
+        return Err("a plan is under way: the updater updates itself after it".to_owned());
+    }
+    journal.last()?;
+    let from = releases.named(UPDATER)?;
+    if from == to {
+        return Ok(format!("the updater link already names {to}"));
+    }
+    if !releases.has(to) {
+        return Err(format!("{to} is not unpacked"));
+    }
+    let current = releases.current()?;
+    let (not_again, outcome) = if to == current {
+        (to, "awaiting restart")
+    } else {
+        (current.as_str(), "put back")
+    };
+    let record = |outcome: &str| {
+        write_private(
+            &state_dir.join(ATTEMPT_FILE),
+            &format!("{not_again}\n{outcome}\n{from}\n"),
+        )
+    };
+    let binary = releases.path(to).join("bin/pirc-updater");
+    if let Err(error) = runner.run(&binary.display().to_string(), &["--version".to_owned()]) {
+        record("does not run")?;
+        return Err(format!(
+            "the updater of {to} does not run on this host, so the link stays at {from}: {error}"
+        ));
+    }
+    record(outcome)?;
+    releases.point(UPDATER, to)?;
+    let back = releases.path(to).join("bin/pirc-updater");
+    Ok(format!(
+        "the updater link now names {to}. As root, run `{RESTART}`. To go back to {from}, run \
+         `{} native update-updater --system --to {from}` as the {UPDATER_ACCOUNT} account, then \
+         restart the service again",
+        back.display()
+    ))
 }
 
 /// Asks the updater on `socket` for its status: it answers in our protocol.
@@ -179,11 +253,7 @@ pub fn job_command(registration: &Registration, to: &str) -> Result<(String, Vec
         to.to_owned(),
     ];
     match (registration.mode, &registration.manager) {
-        (NativeMode::System, _) => Err(format!(
-            "system mode does not update its own updater (the polkit rule lets it restart \
-             only the pirc services): as root, run `{binary} native update-updater --system \
-             --to {to}`"
-        )),
+        (NativeMode::System, _) => Err("system mode moves the updater link itself".to_owned()),
         (NativeMode::User, Manager::Launchd { .. }) => Ok((binary, job)),
         (NativeMode::User, _) => {
             let mut words = vec![
@@ -235,7 +305,7 @@ mod tests {
     use std::fs;
 
     use super::super::service::testing::Fake;
-    use super::super::tests::fixture;
+    use super::super::tests::{fixture, fixture_in};
     use super::*;
 
     #[test]
@@ -321,8 +391,58 @@ mod tests {
             manager: Manager::SystemdSystem,
             ..registration
         };
-        let error = job_command(&system, "0.11.1").unwrap_err();
-        assert!(error.contains("as root, run"), "{error}");
+        assert!(job_command(&system, "0.11.1").is_err());
+    }
+
+    #[test]
+    fn system_mode_moves_the_link_and_leaves_the_restart_to_the_administrator() {
+        let f = fixture_in(NativeMode::System);
+        let releases = Releases::new(&f.root);
+        ensure_link(&releases).unwrap();
+        releases.switch("0.11.1").unwrap();
+        let fake = Fake::default();
+
+        // Not while another updater works on the install.
+        let held = fs::File::create(f.state.join(crate::native::LOCK)).unwrap();
+        held.lock().unwrap();
+        assert!(move_link(&releases, &f.state, &fake, "0.11.1").is_err());
+        assert_eq!(releases.named(UPDATER).unwrap(), "0.11.0");
+        held.unlock().unwrap();
+
+        let next = move_link(&releases, &f.state, &fake, "0.11.1").unwrap();
+        assert!(
+            next.contains(&format!("As root, run `{RESTART}`")),
+            "{next}"
+        );
+        assert!(
+            next.contains("--system --to 0.11.0` as the pirc-updater"),
+            "{next}"
+        );
+        assert_eq!(releases.named(UPDATER).unwrap(), "0.11.1");
+        // Nothing but the check that the new binary runs: no restart.
+        let commands = fake.commands.borrow().clone();
+        assert_eq!(commands.len(), 1, "{commands:?}");
+        assert!(commands[0].ends_with("releases/0.11.1/bin/pirc-updater --version"));
+        assert_eq!(previous(&f.state).as_deref(), Some("0.11.0"));
+        let journal = Journal::open(&f.state).unwrap();
+        assert_eq!(due(&releases, &journal, &f.state), None);
+
+        // Put back: not moved forward again by the updater itself.
+        move_link(&releases, &f.state, &fake, "0.11.0").unwrap();
+        assert_eq!(releases.named(UPDATER).unwrap(), "0.11.0");
+        assert_eq!(due(&releases, &journal, &f.state), None);
+    }
+
+    #[test]
+    fn an_updater_that_does_not_run_is_not_linked() {
+        let f = fixture_in(NativeMode::System);
+        let releases = Releases::new(&f.root);
+        ensure_link(&releases).unwrap();
+        releases.switch("0.11.1").unwrap();
+        let fake = Fake::default();
+        fake.answer(Err("exec format error"));
+        assert!(move_link(&releases, &f.state, &fake, "0.11.1").is_err());
+        assert_eq!(releases.named(UPDATER).unwrap(), "0.11.0");
     }
 
     #[test]

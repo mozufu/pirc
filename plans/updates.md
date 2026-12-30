@@ -1144,7 +1144,10 @@ stand-ins for Docker, the service managers and the socket.
   `AbandonProcessGroup`). The job runs the new binary, which first reads the
   registration and the journal.
 - **System mode, the owner's choice:** the polkit rule stays limited to the pirc
-  services; the updater logs the root command instead of updating itself.
+  services. The updater moves its link itself, under the install lock, after checking
+  that the new binary runs, and the administrator only restarts the service (changed
+  2026-12-30). No documented step runs a binary under the install root as root; the
+  release it left is kept, and the same command run as `pirc-updater` puts it back.
 - **Not built, the owner's choice (2026-12-14):** a systemd `OnFailure=` fallback
   unit. The 60-second check runs in the job, which outlives the updater it replaces;
   a new updater that crashes later is restarted by `Restart=on-failure` (systemd) or

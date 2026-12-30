@@ -134,7 +134,8 @@ fn install(args: &[String]) -> Result<(), String> {
 }
 
 /// `native update-updater --to <version>`: the job that updates the
-/// updater, run from the new release's binary (native/selfupdate.rs).
+/// updater, run from the new release's binary; in system mode, the move of
+/// the updater link alone (native/selfupdate.rs).
 fn update_updater(args: &[String]) -> Result<(), String> {
     let (system, to) = match args {
         [flag, version] if flag == "--to" => (false, version),
@@ -146,6 +147,23 @@ fn update_updater(args: &[String]) -> Result<(), String> {
         _ => return Err("update-updater takes --to <version> [--system]".to_owned()),
     };
     let state_dir = native::state_dir(system);
+    if system {
+        // Root only restarts the service; what the updater keeps stays its
+        // own account's to read and write.
+        if install_paths(true)?.uid == 0 {
+            return Err(format!(
+                "run this as the {} account, not as root; then, as root, run `{}`",
+                native::install::UPDATER_ACCOUNT,
+                native::selfupdate::RESTART
+            ));
+        }
+        let registration = native::Registration::read(&state_dir)?;
+        let releases = native::releases::Releases::new(&registration.root);
+        let next =
+            native::selfupdate::move_link(&releases, &state_dir, &native::service::System, to)?;
+        println!("{next}");
+        return Ok(());
+    }
     let registration = native::Registration::read(&state_dir)?;
     let releases = native::releases::Releases::new(&registration.root);
     let socket = native::selfupdate::recorded_socket(&state_dir)?;

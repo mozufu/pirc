@@ -686,7 +686,10 @@ impl Native {
                 entry.record(State::Done, "")?;
                 cross.end(&id);
                 self.prune_snapshots();
-                self.releases.prune(&[&from]);
+                let left = selfupdate::previous(&self.state_dir);
+                let mut needed = vec![from.as_str()];
+                needed.extend(left.as_deref());
+                self.releases.prune(&needed);
                 Ok(())
             }
             Err(problem) => {

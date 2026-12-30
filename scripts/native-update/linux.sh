@@ -88,8 +88,15 @@ if [ "${1:-}" = ctl ]; then
     broken-gateway-ran) if [ -e "$marker" ]; then echo yes; else echo no; fi ;;
     update-updater)
       if [ "$mode" = system ]; then
-        # The administrator runs the job the updater logs.
-        sudo "$root/releases/$2/bin/pirc-updater" native update-updater --system --to "$2"
+        # The updater moves its link itself; the administrator only restarts it.
+        for _ in $(seq 1 120); do
+          [ "$(as_root readlink "$root/updater")" = "releases/$2" ] && break
+          sleep 1
+        done
+        if [ "$(as_root readlink "$root/updater")" != "releases/$2" ]; then
+          echo "the updater did not move its link to $2" >&2 && exit 1
+        fi
+        sc restart pirc-updater.service
       else
         # Same-user mode: the updater starts the job by itself; wait for its outcome.
         for _ in $(seq 1 120); do

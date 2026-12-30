@@ -71,10 +71,11 @@ updater expects group access to state; changing the unit's `UMask` does
 not give it access to private files. With no plan in progress, stop the
 updater and services, and [back up](backup-and-recovery.md#taking-a-backup)
 each state directory as its owner. Unpack the verified release beside the
-old one. Point **both** `current` and `updater` at the new release:
+old one. As `pirc-updater`, point **both** `current` and `updater` at the new release:
 `install` preserves an existing updater link. As root, repeat the service
-registrations below with the new binary and `--mode system`, keeping the
-original names and state paths. Check the new state unit and polkit rule,
+registrations below with `--mode system`, keeping the
+original names and state paths, using [a copy of the new updater outside
+`<root>`](#running-install-as-root). Check the new state unit and polkit rule,
 reload systemd, start the updater as directed by `install`, then start the
 Gateway and nodes. Check their versions in About and updates.
 
@@ -101,11 +102,25 @@ is refused for such a node (`422 update_refused`, naming it), because a rollback
 not bring the node back. In same-user mode, run `install` for it again with `--state`
 and prepare the update again. In system mode, update that install by hand
 ([Updating a system-mode install by hand](#updating-a-system-mode-install-by-hand)). For system mode, create the
-accounts first, then run the same commands as root with `--mode system`:
+accounts first, then run the same commands as root with `--mode system`, using a
+copy of the updater outside `<root>` ([below](#running-install-as-root)):
 
 ```sh
 useradd --system --user-group --home-dir /var/lib/pirc --shell /usr/sbin/nologin pirc
 useradd --system --user-group --home-dir /var/lib/pirc-updater --shell /usr/sbin/nologin pirc-updater
+```
+
+#### Running install as root
+
+In system mode `<root>` belongs to `pirc-updater`, so root does not run a program from
+it. Unpack the release archive you downloaded and verified into a directory only root
+writes, and run `install` and `uninstall` from there with the same `--root`:
+
+```sh
+mkdir -m 700 /root/pirc-install
+tar -xzf pirc-v<version>-<target>.tar.gz -C /root/pirc-install
+/root/pirc-install/pirc-v<version>-<target>/bin/pirc-updater install --mode system \
+  --root <root> --service gateway --name pirc-gateway.service --state <the Gateway's PIRC_STATE_DIR>
 ```
 
 To start a new install from an archive, add `--archive
@@ -185,10 +200,30 @@ same-user updater starts a job outside its own service (a transient systemd unit
 a process its LaunchAgent leaves running) from the new release's binary. The job
 reads the registration and the journal, points `<root>/updater` at the new release,
 restarts the updater and keeps it if it answers on its socket within 60 seconds;
-otherwise the previous updater runs again. In system mode the polkit rule lets the
-updater restart only the pirc services, so it logs a command for you to run as root:
-`<root>/releases/<version>/bin/pirc-updater native update-updater --system --to
-<version>`.
+otherwise the previous updater runs again.
+
+In system mode the polkit rule lets the updater restart only the pirc services. The
+updater checks that the new release's updater runs, points `<root>/updater` at it
+under the install lock and logs the one command that is left. The administrator only
+restarts the service:
+
+```sh
+sudo systemctl restart pirc-updater.service
+```
+
+The release it left stays unpacked. To put the previous updater back, run the move
+as `pirc-updater`, naming both versions as the log line gives them, and restart the
+service again:
+
+```sh
+sudo -u pirc-updater <root>/releases/<new version>/bin/pirc-updater \
+  native update-updater --system --to <previous version>
+sudo systemctl restart pirc-updater.service
+```
+
+An updater that was put back is not moved forward again for that release. If the
+updater logged no such line, as one older than this release does, run the same first
+command with `--to <new version>`, then restart the service.
 
 **Update.** Set `PIRC_UPDATER_SOCKET` for the Gateway to the socket the updater
 unit names (`$XDG_RUNTIME_DIR/pirc-updater/control.sock` in same-user mode on

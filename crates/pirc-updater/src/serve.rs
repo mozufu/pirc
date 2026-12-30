@@ -842,6 +842,19 @@ impl Server {
         else {
             return;
         };
+        if registration.mode == pirc_update_plan::NativeMode::System {
+            // Tried again at a later look when the install is busy.
+            match native::selfupdate::move_link(
+                &releases,
+                &self.state_dir,
+                (self.runner)().as_ref(),
+                &to,
+            ) {
+                Ok(next) => log(&next),
+                Err(problem) => log(&problem),
+            }
+            return;
+        }
         let attempt = self.state_dir.join(native::selfupdate::ATTEMPT_FILE);
         if let Err(problem) = native::write_private(&attempt, &format!("{to}\nstarting\n")) {
             log(&format!(
