@@ -96,7 +96,11 @@ started again by itself once `install` has unpacked the release: start each one 
 host with `--service node --state <its PIRC_STATE_DIR>`: in same-user mode its state
 is then backed up and restored with the Gateway's. Registered without `--state`, and
 always in system mode, the node is restarted but not backed up, and a rollback does
-not restore it; the updates page names it. For system mode, create the
+not restore it; the updates page names it. A release that changes the node's database
+is refused for such a node (`422 update_refused`, naming it), because a rollback could
+not bring the node back. In same-user mode, run `install` for it again with `--state`
+and prepare the update again. In system mode, update that install by hand
+([Updating a system-mode install by hand](#updating-a-system-mode-install-by-hand)). For system mode, create the
 accounts first, then run the same commands as root with `--mode system`:
 
 ```sh
@@ -164,6 +168,15 @@ the fence when it sees the plan has ended. Only if the updater has been
 retired and you have verified that no update or restore is in progress,
 remove `PIRC_UPDATER_SOCKET` from the Gateway configuration and restart the
 Gateway to clear a leftover fence. Do not edit the database.
+
+#### Updating a system-mode install by hand
+
+Stop the updater, the nodes, the chat node and the Gateway, and copy every state
+directory. As `pirc-updater`, unpack the new archive, move its top folder to
+`<root>/releases/<version>` and point `current` at it. Then
+start the Gateway, the chat node, the nodes and the updater, and check the versions in
+About and updates. To go back, point `current` at the old release and put the copied
+state directories back before starting anything.
 
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or

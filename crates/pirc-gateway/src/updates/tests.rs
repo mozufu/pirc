@@ -1266,3 +1266,68 @@ fn a_patch_of_the_installed_line_is_looked_up_behind_newer_releases() {
     assert_eq!(tags.len(), fetch::MAX_RELEASES);
     assert!(tags.contains(&"v0.11.1".to_owned()), "{tags:?}");
 }
+
+/// A coding node on the Gateway's computer, with the updater there restarting
+/// it, is updated with the Gateway only while a rollback can bring it back:
+/// its state is in the backup, or the release leaves its database alone.
+#[tokio::test]
+async fn a_hosted_node_without_a_backup_counts_only_for_an_unchanged_schema() {
+    use pirc_protocol::NodeRole;
+    let github = Github::start().await;
+    let old = at(72 * HOUR);
+    github.index(&index(
+        &at(0),
+        vec![entry("90.0.0", &old, "supported", false)],
+        Vec::new(),
+    ));
+    github.publish("90.0.0", &old, true, false);
+    let tokens =
+        r#"{"chat":"0123456789abcdef0123456789abcdef","desk":"abcdef0123456789abcdef0123456789"}"#;
+    let (app, _dir) = app_reading_with(&github, &[("PIRC_NODE_TOKENS", tokens)]).await;
+    check(&app).await.unwrap();
+    crate::db::Store::claim_assistant_node(&*app.db.lock(), "chat").unwrap();
+    let release_schema = release_file("90.0.0")["schema"]["node"]["target"]
+        .as_i64()
+        .unwrap();
+    let connect_at = |schema: i64| {
+        for (id, role) in [("chat", NodeRole::Chat), ("desk", NodeRole::Node)] {
+            let mut host = pirc_protocol::HostReport::this_binary(schema);
+            host.machine = Some("one-machine".into());
+            let node = crate::nodes::ConnectedNode {
+                updater: None,
+                id: id.into(),
+                role,
+                modes: Vec::new(),
+                workspaces: Vec::new(),
+                connected_at: 0,
+                last_seen_at: 0,
+                host: Some(host),
+                added: Default::default(),
+            };
+            app.nodes.set_test_node(node, |_| Err(ApiError::internal()));
+        }
+    };
+    let registered = |unsaved: bool| {
+        holding::note(&app, |seen| {
+            seen.restarts_node = true;
+            seen.node_unsaved = unsaved;
+            seen.root = Some("/opt/pirc".into());
+        });
+    };
+
+    connect_at(release_schema - 1);
+    registered(false);
+    nodes_left::check(&app, "90.0.0").unwrap();
+    registered(true);
+    let refused = nodes_left::check(&app, "90.0.0").unwrap_err();
+    assert_eq!(refused.code, "update_refused");
+    assert!(refused.message.contains("desk"), "{}", refused.message);
+    assert!(
+        refused.message.contains("does not back up its state"),
+        "{}",
+        refused.message
+    );
+    // Without a schema change a rollback only swaps the release back.
+    connect_at(release_schema);
+    nodes_left::check(&app, "90.0.0").unwrap();
+}

@@ -45,17 +45,20 @@ pub fn left_behind(
     let mut left: Vec<String> = registered
         .iter()
         .filter(|id| Some(**id) != covered && !present.contains(**id))
-        .filter(|id| match target {
-            None => true,
-            Some(target) => {
-                target.node_protocol != node_protocol
-                    || schemas.get(**id).copied().or(known) != Some(target.node_schema)
-            }
+        .filter(|id| {
+            target.is_some_and(|target| target.node_protocol != node_protocol)
+                || changes_schema(schemas.get(**id).copied().or(known), target)
         })
         .map(|id| (*id).to_owned())
         .collect();
     left.sort();
     left
+}
+
+/// Whether a node at `schema` has its database changed by `target`; an
+/// unknown release or schema counts as a change.
+fn changes_schema(schema: Option<i64>, target: Option<Target>) -> bool {
+    target.is_none_or(|target| schema != Some(target.node_schema))
 }
 
 /// What the kept release facts say about `version`.
@@ -76,6 +79,8 @@ pub struct Missing {
     /// Those of them on the Gateway's own host, which no participant can
     /// reach there.
     hosted: Vec<String>,
+    /// The hosted node the updater there restarts but does not back up.
+    unsaved: Option<String>,
 }
 
 /// The registered nodes without what an update to `version` needs: a
@@ -85,6 +90,7 @@ pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missin
     let none = Missing {
         nodes: Vec::new(),
         hosted: Vec::new(),
+        unsaved: None,
     };
     let covered = app.db.lock().assistant_node()?;
     let registered: Vec<&str> = app.config.node_tokens.keys().map(String::as_str).collect();
@@ -127,18 +133,34 @@ pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missin
     let mut present = app.nodes.participants_present(crate::util::now_ms());
     present.retain(|id| !held.contains(id) && !cannot_take_part(id));
     // With several nodes here it cannot be told which one is registered.
-    if super::holding::seen(app).restarts_node && hosted.len() == 1 {
-        present.extend(hosted.clone());
+    // Without its state in the backup a rollback cannot undo a change to
+    // its database, so it takes part only when there is none.
+    let target = target(app, version)?;
+    let seen = super::holding::seen(app);
+    let mut unsaved = None;
+    if seen.restarts_node
+        && let [node] = hosted.as_slice()
+    {
+        let schema = schemas.get(node).or_else(|| schemas.values().next());
+        if seen.node_unsaved && changes_schema(schema.copied(), target) {
+            unsaved = Some(node.clone());
+        } else {
+            present.insert(node.clone());
+        }
     }
     let nodes = left_behind(
         &registered,
         covered.as_deref(),
         &present,
         &schemas,
-        target(app, version)?,
+        target,
         pirc_protocol::NODE_PROTOCOL_VERSION,
     );
-    Ok(Missing { nodes, hosted })
+    Ok(Missing {
+        nodes,
+        hosted,
+        unsaved,
+    })
 }
 
 /// Refuses an update to `version` that would leave a registered node
@@ -157,30 +179,55 @@ pub fn check(app: &App, version: &str) -> ApiResult<()> {
 }
 
 fn refusal(missing: &Missing, root: Option<&str>) -> String {
-    let mut text = format!(
-        "This update changes how nodes connect or store their data, and these nodes have \
-         no updater running on their host that is connected now to update them with the \
-         Gateway: {}. Start their updaters (docs/deploy/upgrades.md), update them by hand \
-         together with the Gateway, or remove them from PIRC_NODE_TOKENS.",
-        missing.nodes.join(", ")
-    );
+    let others: Vec<&str> = missing
+        .nodes
+        .iter()
+        .filter(|id| Some(*id) != missing.unsaved.as_ref())
+        .map(String::as_str)
+        .collect();
+    let register = |root: &str| {
+        format!(
+            "`{root}/current/bin/pirc-updater install --mode user --root {root} \
+             --service node --name <the node's unit or label> --state <its PIRC_STATE_DIR>`"
+        )
+    };
+    let mut parts = Vec::new();
+    if !others.is_empty() {
+        parts.push(format!(
+            "This update changes how nodes connect or store their data, and these nodes have \
+             no updater running on their host that is connected now to update them with the \
+             Gateway: {}. Start their updaters (docs/deploy/upgrades.md), update them by hand \
+             together with the Gateway, or remove them from PIRC_NODE_TOKENS.",
+            others.join(", ")
+        ));
+    }
     let here: Vec<&str> = missing
         .hosted
         .iter()
-        .filter(|id| missing.nodes.contains(id))
         .map(String::as_str)
+        .filter(|id| others.contains(id))
         .collect();
     if let Some(root) = root
         && !here.is_empty()
     {
-        text.push_str(&format!(
-            " {} runs on the Gateway's own computer: have the updater there restart it by \
-             registering it, `{root}/current/bin/pirc-updater install --mode user --root {root} \
-             --service node --name <the node's unit or label> --state <its PIRC_STATE_DIR>`.",
-            here.join(", ")
+        parts.push(format!(
+            "{} runs on the Gateway's own computer: have the updater there restart it by \
+             registering it, {}.",
+            here.join(", "),
+            register(root)
         ));
     }
-    text
+    if let Some(node) = &missing.unsaved {
+        let command = root.map_or_else(String::new, |root| format!(" ({})", register(root)));
+        parts.push(format!(
+            "This update changes the database of {node}, which runs on the Gateway's own \
+             computer. The updater there restarts it but does not back up its state, so a \
+             rollback could not bring it back. In same-user mode, register it with its state \
+             directory{command}. System mode cannot back it up: update this install by hand \
+             (docs/deploy/upgrades.md)."
+        ));
+    }
+    parts.join(" ")
 }
 
 #[cfg(test)]
@@ -303,6 +350,7 @@ mod tests {
         let missing = Missing {
             nodes: vec!["desk".to_owned()],
             hosted: vec!["desk".to_owned()],
+            unsaved: None,
         };
         let text = refusal(&missing, Some("/opt/pirc"));
         assert!(

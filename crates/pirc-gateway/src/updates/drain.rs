@@ -374,10 +374,7 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     if let Err(failed) = holding::apply_hosts(app, &status.hosts) {
         *problem = Some(failed);
     }
-    holding::note(app, |seen| {
-        seen.restarts_node = status.restarts.iter().any(|role| role == "node");
-        seen.root = status.root.clone();
-    });
+    holding::note_install(app, &status);
     if status.accepts.iter().any(|request| request == "activity")
         && let Err(refused) = super::plan::ask_quietly(
             app,

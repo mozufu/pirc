@@ -14,7 +14,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use pirc_release_info::Timestamp;
 use pirc_update_plan::State as PlanState;
-use pirc_update_plan::socket::{HostState, PlanView};
+use pirc_update_plan::socket::{HostState, PlanView, Status};
 use serde_json::json;
 
 use crate::app::{App, AppState};
@@ -45,6 +45,8 @@ pub struct Seen {
     /// Whether the updater restarts a coding node on this host, and where
     /// the install is.
     pub restarts_node: bool,
+    /// Whether that node's state is left out of the updater's backup.
+    pub node_unsaved: bool,
     pub root: Option<String>,
 }
 
@@ -84,6 +86,17 @@ pub fn note(app: &App, change: impl FnOnce(&mut Seen)) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     change(&mut seen);
+}
+
+/// Keeps what the updater says it restarts on this host, and what of that it
+/// backs up.
+pub fn note_install(app: &App, status: &Status) {
+    note(app, |seen| {
+        seen.restarts_node = status.restarts.iter().any(|role| role == "node");
+        // Only a coding node is ever left out of the backup.
+        seen.node_unsaved = !status.unsaved.is_empty();
+        seen.root = status.root.clone();
+    });
 }
 
 /// Holds back the hosts kept from before a restart.

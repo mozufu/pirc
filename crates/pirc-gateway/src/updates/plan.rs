@@ -422,10 +422,7 @@ async fn read(
         crate::log::warn_event("update_drain_problem", problem).emit();
         ApiError::internal()
     })?;
-    super::holding::note(&app, |seen| {
-        seen.restarts_node = status.restarts.iter().any(|role| role == "node");
-        seen.root = status.root.clone();
-    });
+    super::holding::note_install(&app, &status);
     let active = checked(status.active)?;
     // An earlier plan this Gateway cannot read (a newer updater wrote it) is
     // not shown; it never holds up the active one.
