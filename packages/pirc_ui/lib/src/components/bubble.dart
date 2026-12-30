@@ -463,9 +463,10 @@ class HandoffPart {
   final bool strong;
 }
 
-/// `e-hand`: "A asked B to …", centred in a pill (12.5, `text.secondary`,
-/// names in `text.primary` 600), at most 92 % of the width. The backend's
-/// events produce it; the app never writes one itself.
+/// `e-hand`: "A asked B to …", centred (12.5, `text.secondary`, names in
+/// `text.primary` 600), at most 92 % of the width, straight on the page: the
+/// handoff's grey pill is gone (owner, 2026-12-30). The backend's events
+/// produce it; the app never writes one itself.
 class HandoffLine extends StatelessWidget {
   const HandoffLine({super.key, required this.parts});
 
@@ -478,12 +479,8 @@ class HandoffLine extends StatelessWidget {
       child: FractionallySizedBox(
         widthFactor: 0.92,
         child: Center(
-          child: Container(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: BoxDecoration(
-              color: colors['fill.hover'],
-              borderRadius: BorderRadius.circular(999),
-            ),
             child: Text.rich(
               TextSpan(
                 children: [
