@@ -271,7 +271,8 @@ void main() {
         },
       });
       await _type(tester, 'typing');
-      await tester.tap(find.byTooltip('Stop this work'));
+      // With text the button is Send, so the stop comes from elsewhere.
+      await _composerFor(tester).stop();
       await tester.pumpAndSettle();
       expect(_fieldText(tester), 'typing\n\nstill waiting');
     });
@@ -415,6 +416,7 @@ void main() {
       await tester.pump();
       await _type(tester, 'Then C');
       await _send(tester);
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byTooltip('Stop this work'));
       await tester.pumpAndSettle();
       expect(
@@ -456,41 +458,42 @@ void main() {
       expect(c.payloads.last, {'type': 'prompt', 'message': 'Next'});
     });
 
-    appTest('a running work offers send and stop at the same time', (
+    appTest('a running work offers Send with text and Stop without', (
       tester,
     ) async {
       final c = await _open(tester, running: true, width: 375);
       await _type(tester, 'Steer this run');
-      expect(find.text('Steer'), findsNothing);
-      expect(find.text('Queue'), findsNothing);
-      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
-      final stop = tester.widget<IconButton>(
-        find.byKey(const Key('stop-button')),
+      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('send-button')))
+            .onPressed,
+        isNotNull,
       );
-      expect(stop.onPressed, isNotNull);
-      final send = tester.widget<IconButton>(
-        find.byKey(const Key('send-button')),
-      );
-      expect(send.onPressed, isNotNull);
-      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+      await _type(tester, '');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('send-button')), findsNothing);
       expect(tester.takeException(), isNull, reason: 'no overflow');
 
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const Key('stop-button')));
       await tester.pump();
       expect(c.payloads, [
         {'type': 'stop'},
       ]);
-      expect(_fieldText(tester), 'Steer this run');
       // A pending stop waits for the host and cannot be sent twice; send
       // waits as well instead of racing the stop.
       expect(find.byTooltip('Stopping…'), findsOneWidget);
       await tester.tap(find.byKey(const Key('stop-button')));
       await tester.pump();
       expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(1));
-      final blocked = tester.widget<IconButton>(
-        find.byKey(const Key('send-button')),
+      await _type(tester, 'Next');
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('send-button')))
+            .onPressed,
+        isNull,
       );
-      expect(blocked.onPressed, isNull);
     });
 
     appTest('a stopping run disables both stop and send', (tester) async {
@@ -502,25 +505,24 @@ void main() {
         width: 375,
         location: '/work?open=s2',
       );
-      await _type(tester, 'Wait for the stop');
       expect(find.byTooltip('Stopping…'), findsOneWidget);
       expect(find.byTooltip('Stop this work'), findsNothing);
       final stop = tester.widget<IconButton>(
         find.byKey(const Key('stop-button')),
       );
       expect(stop.onPressed, isNull);
-      final send = tester.widget<IconButton>(
-        find
-            .ancestor(
-              of: find.byTooltip('Send'),
-              matching: find.byType(IconButton),
-            )
-            .first,
-      );
-      expect(send.onPressed, isNull);
-      expect(find.text('Steer'), findsNothing);
       await tester.tap(find.byKey(const Key('stop-button')));
       await tester.pumpAndSettle();
+      await _type(tester, 'Wait for the stop');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('send-button')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('Steer'), findsNothing);
       expect(c.payloads, isEmpty);
       expect(_fieldText(tester), 'Wait for the stop');
     });
@@ -678,26 +680,18 @@ void main() {
           ),
         ],
       );
-      await _type(tester, 'Kept offline');
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('stop-button')))
+            .onPressed,
+        isNull,
+      );
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('composer-field')))
             .enabled,
         isFalse,
       );
-      final stop = tester.widget<IconButton>(
-        find.byKey(const Key('stop-button')),
-      );
-      expect(stop.onPressed, isNull);
-      final send = tester.widget<IconButton>(
-        find
-            .ancestor(
-              of: find.byTooltip('Send'),
-              matching: find.byType(IconButton),
-            )
-            .first,
-      );
-      expect(send.onPressed, isNull);
       expect(find.text('Steer'), findsNothing);
       expect(c.payloads, isEmpty);
     });
@@ -726,12 +720,15 @@ void main() {
         });
       };
       await _type(tester, 'Try this steer');
+      expect(find.byKey(const Key('stop-button')), findsNothing);
       await _send(tester);
       expect(find.text('The work refused this message.'), findsOneWidget);
       expect(_fieldText(tester), 'Try this steer');
       expect(c.payloads, [
         {'type': 'steer', 'message': 'Try this steer'},
       ]);
+      await _type(tester, '');
+      await tester.pump(const Duration(milliseconds: 500));
       final stop = tester.widget<IconButton>(
         find.byKey(const Key('stop-button')),
       );
@@ -755,8 +752,8 @@ void main() {
         },
         overrides: [clockProvider.overrideWithValue(() => _now)],
       );
-      await _type(tester, 'Steer anyway');
       expect(find.byTooltip('Stop this work'), findsOneWidget);
+      await _type(tester, 'Steer anyway');
       await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
       expect(
@@ -767,6 +764,8 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(_fieldText(tester), 'Steer anyway');
+      await _type(tester, '');
+      await tester.pumpAndSettle();
       final stop = tester.widget<IconButton>(
         find.byKey(const Key('stop-button')),
       );
@@ -814,6 +813,8 @@ void main() {
             .enabled,
         isTrue,
       );
+      await _type(tester, '');
+      await tester.pumpAndSettle();
       expect(find.byTooltip('Stop this work'), findsOneWidget);
       expect(c.payloads, isEmpty);
     });
@@ -846,15 +847,8 @@ void main() {
         tester.widget<TextField>(field).decoration!.hintText,
         'Reading the latest state…',
       );
-      final send = tester.widget<IconButton>(
-        find
-            .ancestor(
-              of: find.byTooltip('Send'),
-              matching: find.byType(IconButton),
-            )
-            .first,
-      );
-      expect(send.onPressed, isNull);
+      // Nothing can be typed yet; a run can still be stopped.
+      expect(find.byKey(const Key('stop-button')), findsOneWidget);
 
       works.complete(reply(200, {'works': <Object?>[]}));
       await tester.pumpAndSettle();
@@ -976,7 +970,7 @@ void main() {
         },
       });
       await _type(tester, 'draft');
-      await tester.tap(find.byTooltip('Stop this work'));
+      await _composerFor(tester).stop();
       await tester.pumpAndSettle();
       expect(_fieldText(tester), 'draft\n\nfirst\n\nsecond');
     });

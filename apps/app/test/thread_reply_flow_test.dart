@@ -332,10 +332,8 @@ void main() {
       expect(typing.version, 2);
       expect(typing.stage, PotTypingStage.replying);
 
-      // Keep a draft through the stop and its confirmation.
-      await tester.enterText(field, 'Keep this draft');
-      await tester.pump();
-
+      // The button takes no stop for half a second after it turned.
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(send);
       await tester.pumpAndSettle();
 
@@ -361,10 +359,6 @@ void main() {
       expect(find.text(l10n.replyStopping), findsOneWidget);
       expect(find.byTooltip(l10n.stopThisReply), findsNothing);
       expect(tester.widget<IconButton>(send).onPressed, isNull);
-      expect(
-        tester.widget<TextField>(field).controller!.text,
-        'Keep this draft',
-      );
       expect(tester.widget<TextField>(field).enabled, isTrue);
       expect(find.byType(ReplyIndicator), findsOneWidget);
       expect(_indicator(tester).replies, isEmpty);
@@ -373,6 +367,9 @@ void main() {
       await tester.tap(send);
       await tester.pump();
       expect(stopRequests, hasLength(1));
+      // A draft typed now stays through the confirmation.
+      await tester.enterText(field, 'Keep this draft');
+      await tester.pump();
 
       // The Gateway settles the round, posts its system message and hints
       // both lists; the app renders that message once and keeps the history.

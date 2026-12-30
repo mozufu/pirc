@@ -16,100 +16,38 @@ import 'support/work_fixtures.dart';
 
 void main() {
   group('work composer action motion', () {
-    appTest('full motion: stop enters and leaves in 150ms while send '
-        'stays usable', (tester) async {
+    appTest('full motion: Send and Stop cross-fade in 150ms in one place', (
+      tester,
+    ) async {
       final app = _WorkApp();
       final container = await app.pump(tester);
       expect(find.byKey(const Key('stop-button')), findsNothing);
-
-      await tester.enterText(
-        find.byKey(const Key('composer-field')),
-        'Steer this run',
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('send-button')))
-            .onPressed,
-        isNotNull,
-      );
+      final place = tester.getRect(find.byKey(const Key('send-button')));
 
       await app.setRun(tester, container, 'running');
-      var stop = tester.widget<IconButton>(
-        find.byKey(const Key('stop-button')),
-      );
-      expect(stop.onPressed, isNotNull);
+      expect(find.byKey(const Key('send-button')), findsNothing);
       expect(find.byTooltip('Stop this work'), findsOneWidget);
-      final send = tester.widget<IconButton>(
-        find.byKey(const Key('send-button')),
-      );
-      expect(send.onPressed, isNotNull);
-      expect(find.text('Steer this run'), findsOneWidget);
-
       final mid = PircMotion.ease.transform(0.5);
       await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), closeTo(mid, 0.02));
-      expect(_stopSlotWidth(tester), closeTo(52 * mid, 0.5));
-      expect(_stopScale(tester), closeTo(mid, 0.02));
+      expect(_iconOpacity(tester, 'send-stop'), closeTo(mid, 0.02));
+      expect(_iconOpacity(tester, 'send-arrow'), closeTo(1 - mid, 0.02));
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_iconOpacity(tester, 'send-stop'), 1);
+      expect(_iconOpacity(tester, 'send-arrow'), 0);
+      expect(tester.getRect(find.byKey(const Key('stop-button'))), place);
       expect(tester.takeException(), isNull);
 
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), 1);
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), closeTo(1, 0.001));
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('send-button')))
-            .onPressed,
-        isNotNull,
-      );
-
-      // The stop button leaving is no longer tappable, focusable or
-      // announced, and send stays in the same place.
-      final sendBefore = tester.getRect(find.byKey(const Key('send-button')));
       await app.setRun(tester, container, null);
-      expect(find.byKey(const Key('stop-button')), findsOneWidget);
-      final exiting = tester.widget<IconButton>(
-        find.byKey(const Key('stop-button')),
-      );
-      expect(exiting.onPressed, isNull);
-      expect(find.byTooltip('Stop this work'), findsNothing);
-      expect(
-        find.byKey(const ValueKey('stop-slot')).hitTestable(),
-        findsNothing,
-      );
-      expect(tester.getRect(find.byKey(const Key('send-button'))), sendBefore);
-
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), inExclusiveRange(0, 1));
-      expect(_stopSlotWidth(tester), inExclusiveRange(0, 52));
-      expect(_stopScale(tester), inExclusiveRange(0, 1));
-      await tester.tap(
-        find.byKey(const Key('stop-button')),
-        warnIfMissed: false,
-      );
-      await tester.pump();
-      expect(
-        app.sentCommands.where(
-          (body) => (body['payload'] as Map)['type'] == 'stop',
-        ),
-        isEmpty,
-      );
-
-      await tester.pump(const Duration(milliseconds: 75));
       expect(find.byKey(const Key('stop-button')), findsNothing);
-      expect(find.byKey(const ValueKey('stop-slot')), findsNothing);
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('send-button')))
-            .onPressed,
-        isNotNull,
-      );
-      expect(find.text('Steer this run'), findsOneWidget);
+      expect(find.byTooltip('Stop this work'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_iconOpacity(tester, 'send-arrow'), 1);
+      expect(_iconOpacity(tester, 'send-stop'), 0);
+      expect(app.sentCommands, isEmpty);
     });
 
-    appTest('reduced motion fades stop without movement and off switches '
-        'immediately', (tester) async {
+    appTest('reduced motion fades the glyphs linearly and off switches at '
+        'once', (tester) async {
       final reduced = _WorkApp();
       final reducedContainer = await reduced.pump(tester);
       reducedContainer
@@ -118,20 +56,9 @@ void main() {
       await tester.pump();
       await reduced.setRun(tester, reducedContainer, 'running');
       await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), closeTo(0.5, 0.03));
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), 1);
+      expect(_iconOpacity(tester, 'send-stop'), closeTo(0.5, 0.03));
       await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), 1);
-
-      await reduced.setRun(tester, reducedContainer, null);
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), closeTo(0.5, 0.03));
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), 1);
-      expect(find.byKey(const Key('stop-button')).hitTestable(), findsNothing);
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(_iconOpacity(tester, 'send-stop'), 1);
 
       await disposeApp(tester);
       final off = _WorkApp();
@@ -141,16 +68,13 @@ void main() {
           .select(PircMotionPreference.off);
       await tester.pump();
       await off.setRun(tester, offContainer, 'running');
-      expect(_stopOpacity(tester), 1);
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), 1);
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), 1);
+      expect(_iconOpacity(tester, 'send-stop'), 1);
       await off.setRun(tester, offContainer, null);
-      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(_iconOpacity(tester, 'send-stop'), 0);
+      expect(_iconOpacity(tester, 'send-arrow'), 1);
     });
 
-    appTest('system reduced motion wins over full for the stop transition', (
+    appTest('system reduced motion wins over full for the stop change', (
       tester,
     ) async {
       final app = _WorkApp();
@@ -161,9 +85,7 @@ void main() {
       await tester.pump();
       await app.setRun(tester, container, 'running');
       await tester.pump(const Duration(milliseconds: 75));
-      expect(_stopOpacity(tester), closeTo(0.5, 0.03));
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), 1);
+      expect(_iconOpacity(tester, 'send-stop'), closeTo(0.5, 0.03));
     });
 
     appTest('send enabled color and sending icon use fast full motion', (
@@ -348,57 +270,22 @@ void main() {
       expect(_iconOpacity(tester, 'send-spinner'), 0);
     });
 
-    appTest('a preference change midway finishes stop and send without '
-        'replay', (tester) async {
+    appTest('a preference change midway finishes the change without replay', (
+      tester,
+    ) async {
       final app = _WorkApp();
       final container = await app.pump(tester);
-      await tester.enterText(
-        find.byKey(const Key('composer-field')),
-        'Steer this run',
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 75));
-      final colors = PircColorTokens.of(
-        tester.element(find.byKey(const Key('send-button'))),
-      );
-      expect(
-        _sendBackground(tester),
-        Color.lerp(
-          colors['surface.subtle'],
-          colors['action.primary'],
-          PircMotion.ease.transform(0.5),
-        ),
-      );
-      container
-          .read(motionPreferenceProvider.notifier)
-          .select(PircMotionPreference.off);
-      await tester.pump();
-      expect(_sendBackground(tester), colors['action.primary']);
-      container
-          .read(motionPreferenceProvider.notifier)
-          .select(PircMotionPreference.full);
-      await tester.pump();
-
       await app.setRun(tester, container, 'running');
       await tester.pump(const Duration(milliseconds: 75));
-      final stopBefore = _stopOpacity(tester);
-      expect(stopBefore, inExclusiveRange(0, 1));
+      final before = _iconOpacity(tester, 'send-stop');
+      expect(before, inExclusiveRange(0, 1));
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.reduced);
       await tester.pump();
-      expect(_stopOpacity(tester), closeTo(stopBefore, 0.02));
+      expect(_iconOpacity(tester, 'send-stop'), closeTo(before, 0.02));
       await tester.pump(const Duration(milliseconds: 150));
-      expect(_stopOpacity(tester), 1);
-      expect(_stopSlotWidth(tester), closeTo(52, 0.5));
-      expect(_stopScale(tester), 1);
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('send-button')))
-            .onPressed,
-        isNotNull,
-      );
-      expect(find.byKey(const Key('stop-button')), findsOneWidget);
+      expect(_iconOpacity(tester, 'send-stop'), 1);
     });
   });
 }
@@ -485,17 +372,6 @@ class _WorkApp {
     await tester.pump();
   }
 }
-
-double _stopOpacity(WidgetTester tester) =>
-    tester.widget<Opacity>(find.byKey(const ValueKey('stop-opacity'))).opacity;
-
-double _stopSlotWidth(WidgetTester tester) =>
-    tester.getSize(find.byKey(const ValueKey('stop-slot'))).width;
-
-double _stopScale(WidgetTester tester) => tester
-    .widget<Transform>(find.byKey(const ValueKey('stop-scale')))
-    .transform
-    .entry(0, 0);
 
 Color _sendBackground(WidgetTester tester) {
   final material = tester.widget<Material>(

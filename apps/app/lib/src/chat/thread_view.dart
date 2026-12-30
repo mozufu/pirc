@@ -1148,9 +1148,9 @@ class _DayLine extends StatelessWidget {
 /// whether it was sent (the field is then emptied; otherwise the draft
 /// stays).
 ///
-/// With [onStop], the send arrow becomes a stop button while a reply can be
-/// stopped; [stopping] disables that button while the host confirms. The
-/// field, focus and draft stay as they are either way.
+/// There is one button: Send while the field has text; with an empty field,
+/// Stop while there is [onStop]. [stopping] disables that Stop while the host
+/// confirms. The field, focus and draft stay as they are either way.
 ///
 /// A draft that reaches four visual lines offers the shared larger editing
 /// mode without losing the draft, selection, composition or focus.
@@ -1184,7 +1184,7 @@ class ThreadComposer extends StatefulWidget {
   /// Shown inside the composer above the field (group targets).
   final Widget? above;
 
-  /// Stops the reply in flight; null shows the send arrow.
+  /// Stops the reply in flight; null leaves the button as Send.
   final VoidCallback? onStop;
 
   /// True while a stop request waits for the host: the stop button is
@@ -1206,6 +1206,7 @@ class _ThreadComposerState extends State<ThreadComposer>
   /// Runs for half a second after the button turned from Send into Stop: a tap
   /// meant for Send does not stop (P82).
   Timer? _stopGuard;
+  final _buttonFocus = FocusNode(debugLabel: 'thread-composer-send');
   bool _hasText = false;
   bool _hasContent = false;
   bool _showsExpand = false;
@@ -1230,6 +1231,7 @@ class _ThreadComposerState extends State<ThreadComposer>
   Curve _arrowCurve = PircMotion.ease;
   Curve _stopCurve = PircMotion.springCurve;
   bool _pressed = false;
+  bool _shownStop = false;
 
   @override
   void initState() {
@@ -1241,6 +1243,7 @@ class _ThreadComposerState extends State<ThreadComposer>
     controller.addListener(_onTextChanged);
     _focus.addListener(_onFocusChanged);
     final showStop = _showsStop;
+    _shownStop = showStop;
     _arrow = AnimationController(
       vsync: this,
       duration: _arrowDuration,
@@ -1297,14 +1300,23 @@ class _ThreadComposerState extends State<ThreadComposer>
       _measureWidth = null;
       _showsExpand = false;
     }
-    final wasStop = old.stopping || old.onStop != null;
-    final isStop = widget.stopping || widget.onStop != null;
-    if (wasStop != isStop) {
-      _syncIcons();
-      _stopGuard?.cancel();
-      _stopGuard = isStop
-          ? Timer(const Duration(milliseconds: 500), () => _stopGuard = null)
-          : null;
+    _syncStop();
+  }
+
+  /// Follows a button that turned between Send and Stop.
+  void _syncStop() {
+    final isStop = _showsStop;
+    if (isStop == _shownStop) return;
+    _shownStop = isStop;
+    _syncIcons();
+    _stopGuard?.cancel();
+    _stopGuard = isStop
+        ? Timer(const Duration(milliseconds: 500), () => _stopGuard = null)
+        : null;
+    if (isStop && _buttonFocus.hasFocus) {
+      _buttonFocus.unfocus(
+        disposition: UnfocusDisposition.previouslyFocusedChild,
+      );
     }
   }
 
@@ -1317,11 +1329,13 @@ class _ThreadComposerState extends State<ThreadComposer>
     _text.removeListener(_onTextChanged);
     _focus.removeListener(_onFocusChanged);
     _focus.dispose();
+    _buttonFocus.dispose();
     _own?.dispose();
     super.dispose();
   }
 
-  bool get _showsStop => widget.stopping || widget.onStop != null;
+  bool get _showsStop =>
+      (widget.stopping || widget.onStop != null) && _text.text.trim().isEmpty;
 
   void _setPressed(bool pressed) {
     if (!_policy.moves || _policy.isOff) {
@@ -1395,6 +1409,7 @@ class _ThreadComposerState extends State<ThreadComposer>
         _showsExpand = showsExpand;
       });
     }
+    if (mounted) _syncStop();
   }
 
   bool _needsExpand(String text) {
@@ -1448,7 +1463,6 @@ class _ThreadComposerState extends State<ThreadComposer>
   }
 
   Future<void> _send() async {
-    if (widget.stopping || widget.onStop != null) return;
     final controller = _text;
     final submitted = controller.text;
     final body = controller.text.trim();
@@ -1532,11 +1546,11 @@ class _ThreadComposerState extends State<ThreadComposer>
                   if (_stopGuard == null) widget.onStop?.call();
                 }
               : null);
-    final tooltip = isStopping
+    final tooltip = !showStop
+        ? l10n.send
+        : isStopping
         ? l10n.replyStopping
-        : showStop
-        ? l10n.stopThisReply
-        : l10n.send;
+        : l10n.stopThisReply;
     // The theme's style first, as the field itself merges it: the draft is also
     // measured with this one, and on the Web a text laid out without the
     // theme's fallback families makes the engine fetch fonts and lay the whole
@@ -1565,6 +1579,7 @@ class _ThreadComposerState extends State<ThreadComposer>
           child: Center(
             child: IconButton(
               key: const ValueKey('thread-send'),
+              focusNode: _buttonFocus,
               tooltip: tooltip,
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(

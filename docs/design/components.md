@@ -124,14 +124,19 @@ differences: [controls.md](controls.md).
   or when typing: light mode draws a `line.default` hairline outside the box, dark
   mode separates by fill alone. The expanded draft editor uses the same surface.
 - One line: a 52 row with + attachment (no outline, background only on press), the
-  text, stop and send. Focused, or with a draft or attachments, the text has the
+  text and the send button. Focused, or with a draft or attachments, the text has the
   whole width and the buttons stand in a 52 toolbar row under it, which holds no
   text: + attachment, model and thinking (c-sel, fully rounded `fill.hover`, as high
-  as send), approval shield, expand, send timing, stop, send.
+  as send), approval shield, expand, send timing, send.
 - Send button: a `composer.send` (36) circle in the middle of the 52 row, with its
-  touch target at the usual size; the stop button beside it has the same size.
-  `action.primary` (ink); empty `surface.subtle` background +
-  `text.faint`; while running and empty becomes stop (ink square).
+  touch target at the usual size. `action.primary` (ink); empty `surface.subtle`
+  background + `text.faint`.
+- Send and Stop are one button, never both. With text or attachments it is Send,
+  also while a run or reply can be stopped; with an empty box and something to
+  stop it is Stop (ink square); otherwise a disabled Send. A stop under way shows
+  a disabled Stop with its "stopping" label. For half a second after it turns
+  into Stop a press does nothing (P82), keyboard focus on Send does not stay on
+  Stop, and Enter in the field never stops.
 - Attachments (Work and new conversation): one strip of tiles above the text,
   inside the box, that scrolls sideways and scrolls to what was just added. A tile
   is 104 high (48 in a short window, sooner with larger text), radius 12, gap 8,

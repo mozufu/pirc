@@ -34,7 +34,7 @@ FakeGateway _runningWork() {
 }
 
 void main() {
-  appTest('long file names leave room for a landscape draft and Stop', (
+  appTest('long file names leave room for a landscape draft and Send', (
     tester,
   ) async {
     final container = await pumpApp(
@@ -66,11 +66,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 150);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    for (final target in [
-      field,
-      find.byTooltip('Send'),
-      find.byKey(const Key('stop-button')),
-    ]) {
+    for (final target in [field, find.byTooltip('Send')]) {
       expect(target.hitTestable(), findsOneWidget);
       expect(tester.getRect(target).bottom, lessThanOrEqualTo(225));
     }
@@ -151,6 +147,7 @@ void main() {
       final send = work
           ? find.byTooltip(l10n.send)
           : find.byKey(const Key('thread-send'));
+      // An empty box while the run works: the one button is Stop.
       final stop = find.byKey(const Key('stop-button'));
       if (work) expect(stop.hitTestable(), findsOneWidget);
       const value = TextEditingValue(
@@ -178,7 +175,8 @@ void main() {
           value,
           reason: reason,
         );
-        for (final target in [field, send, if (work) stop]) {
+        expect(stop, findsNothing, reason: reason);
+        for (final target in [field, send]) {
           expect(target.hitTestable(), findsOneWidget, reason: reason);
           expect(
             tester.getRect(target).bottom,

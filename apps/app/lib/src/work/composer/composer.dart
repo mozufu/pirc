@@ -533,11 +533,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   }
 }
 
-/// The composer body: one ~52 row with attach, the field and the
-/// always-visible Stop/Send actions. Expanded by focus, content, attachments
+/// The composer body: one ~52 row with attach, the field and the one
+/// always-visible Send or Stop button. Expanded by focus, content, attachments
 /// or a transient menu, the field has the whole width and the actions stand in
 /// the tool row under it (attach, model, approval shield, expanded draft, wide
-/// steer/queue toggle, Stop, Send). Compact active runs use Send gestures
+/// steer/queue toggle, Send or Stop). Compact active runs use Send gestures
 /// instead of the toggle: a tap steers, and holding Send opens the Steer/Queue
 /// chooser ([PircHoldChooser]) for that one message.
 class _WorkComposerCard extends StatefulWidget {
@@ -629,7 +629,6 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
   // These move between the one-line row and the tool row: a press, the focus
   // or an animation under way goes with them.
   final _attachSlot = GlobalKey();
-  final _stopSlot = GlobalKey();
   final _sendSlot = GlobalKey();
 
   @override
@@ -741,12 +740,11 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     const shield = 44.0;
     const expand = 48.0;
     const attach = 48.0;
-    const stop = 52.0;
     const send = 48.0;
     const margins = 12.0;
     final modelMin = scaler.scale(160.0);
     return width >=
-        attach + shield + expand + toggle + stop + send + margins + modelMin;
+        attach + shield + expand + toggle + send + margins + modelMin;
   }
 
   // A caret that only moves changes nothing the count depends on.
@@ -772,24 +770,39 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     return _long;
   }
 
+  /// Send while the box holds something; with an empty box, Stop while there
+  /// is something to stop, else a disabled Send.
   Widget _sendButton(BuildContext context, {required bool gestureMode}) {
     final l10n = AppLocalizations.of(context);
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.controller,
       builder: (context, value, _) {
-        final canSend =
-            widget.canSendBase &&
-            (value.text.trim().isNotEmpty || widget.attachments.isNotEmpty);
+        final filled =
+            value.text.trim().isNotEmpty || widget.attachments.isNotEmpty;
+        final stops =
+            !filled &&
+            (widget.active ||
+                widget.serverStopping ||
+                checksRunning(widget.state));
+        final canSend = widget.canSendBase && filled;
         final choosable = gestureMode && canSend;
         Widget button = _SendAction(
           key: _sendAction,
-          enabled: canSend,
+          stop: stops,
+          enabled: stops ? widget.online && !widget.stopping : canSend,
           sending: widget.sending,
           focusNode: _sendFocus,
-          showTooltip: !gestureMode,
-          onPressed: () => widget.onSend(gestureMode ? _tapSendWhen : null),
+          tooltip: !stops
+              ? l10n.send
+              : widget.stopping
+              ? l10n.stateStopping
+              : l10n.stopWork,
+          showTooltip: stops || !gestureMode,
+          onPressed: stops
+              ? widget.onStop
+              : () => widget.onSend(gestureMode ? _tapSendWhen : null),
         );
-        if (gestureMode) {
+        if (gestureMode && !stops) {
           button = Semantics(
             button: true,
             enabled: canSend,
@@ -899,16 +912,6 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               ),
             ),
           );
-          final stopVisible =
-              widget.active ||
-              widget.serverStopping ||
-              checksRunning(widget.state);
-          final stop = _StopAction(
-            visible: stopVisible,
-            enabled: widget.online && !widget.stopping,
-            tooltip: widget.stopping ? l10n.stateStopping : l10n.stopWork,
-            onPressed: widget.onStop,
-          );
           final attach = ComposerRowAction(
             key: _attachSlot,
             child: IconButton(
@@ -922,7 +925,6 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
           // At the end of the lowest row: beside the one line, or in the
           // tool row under a field that has grown.
           final actions = [
-            ComposerRowAction(key: _stopSlot, child: stop),
             ComposerRowAction(
               key: _sendSlot,
               child: _sendButton(context, gestureMode: gestureMode),
@@ -1052,180 +1054,42 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
   }
 }
 
-/// The round Stop button (`.c-stop2`) that enters and leaves beside Send
-/// with a `fast` transition: full motion expands its slot and scales it in
-/// from the left; reduced motion keeps the 150 ms linear fade only; off
-/// switches at once. While leaving it is removed from hit testing, focus and
-/// semantics, so the exiting button is never a second tappable area.
-class _StopAction extends StatefulWidget {
-  const _StopAction({
-    required this.visible,
-    required this.enabled,
-    required this.tooltip,
-    required this.onPressed,
-  });
+/// What the round button shows.
+enum _Glyph { arrow, spinner, stop }
 
-  final bool visible;
-  final bool enabled;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  State<_StopAction> createState() => _StopActionState();
-}
-
-class _StopActionState extends State<_StopAction>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
-  Curve _curve = PircMotion.ease;
-  bool _tickerEnabled = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: PircMotion.fast,
-      value: widget.visible ? 1 : 0,
-      animationBehavior: AnimationBehavior.preserve,
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final next = PircMotionPolicy.of(context);
-    final ticker = TickerMode.valuesOf(context).enabled;
-    final policyChanged = next != _policy;
-    final tickerChanged = ticker != _tickerEnabled;
-    _policy = next;
-    _tickerEnabled = ticker;
-    final target = widget.visible ? 1.0 : 0.0;
-    if (!_tickerEnabled || next.isOff) {
-      _controller.stop();
-      _controller.value = target;
-      return;
-    }
-    if ((!policyChanged && !tickerChanged) || !_controller.isAnimating) {
-      return;
-    }
-    final current = _curve.transform(_controller.value.clamp(0.0, 1.0));
-    _curve = Curves.linear;
-    _controller.stop();
-    _controller.value = current.clamp(0.0, 1.0);
-    _controller.animateTo(
-      target,
-      duration: next.fadeDuration,
-      curve: Curves.linear,
-    );
-  }
-
-  @override
-  void didUpdateWidget(_StopAction old) {
-    super.didUpdateWidget(old);
-    if (old.visible != widget.visible) _sync();
-  }
-
-  void _sync() {
-    final target = widget.visible ? 1.0 : 0.0;
-    final duration = _policy.transition(PircMotion.fast);
-    if (!_tickerEnabled || _policy.isOff || duration == Duration.zero) {
-      _controller.stop();
-      _controller.value = target;
-      return;
-    }
-    _curve = _policy.transitionCurve(PircMotion.ease);
-    _controller.animateTo(target, duration: duration, curve: Curves.linear);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final visible = widget.visible;
-    return ExcludeFocus(
-      excluding: !visible,
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: ExcludeSemantics(
-          excluding: !visible,
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final raw = _controller.value.clamp(0.0, 1.0);
-              if (!visible && raw <= 0) return const SizedBox.shrink();
-              final progress = _curve.transform(raw).clamp(0.0, 1.0);
-              final moves = _policy.moves;
-              final factor = moves ? progress : 1.0;
-              final opacity = _policy.isOff ? 1.0 : progress;
-              return ClipRect(
-                key: const ValueKey('stop-slot'),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: factor,
-                  child: Transform.scale(
-                    key: const ValueKey('stop-scale'),
-                    scale: moves ? progress : 1.0,
-                    alignment: Alignment.centerLeft,
-                    child: Opacity(
-                      key: const ValueKey('stop-opacity'),
-                      opacity: opacity,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: IconButton(
-                          key: const Key('stop-button'),
-                          tooltip: visible ? widget.tooltip : null,
-                          style: IconButton.styleFrom(
-                            backgroundColor: colors['fill.hover'],
-                            foregroundColor: colors['text.primary'],
-                            disabledBackgroundColor: colors['fill.hover'],
-                            disabledForegroundColor: visible
-                                ? colors['text.faint']
-                                : colors['text.primary'],
-                          ).merge(composerActionStyle),
-                          onPressed: visible && widget.enabled
-                              ? widget.onPressed
-                              : null,
-                          icon: const _StopGlyph(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The Send button: enabled/disabled colors and the arrow <-> sending
-/// spinner swap follow `fast` motion. Full runs the shared ease; reduced
-/// keeps a 150 ms linear fade without movement; off changes at once.
-/// Sends still wait for the original `canSend` and controller checks.
+/// The one Send button, which is Stop while [stop]: enabled/disabled colors
+/// and the arrow, sending spinner and stop glyphs follow `fast` motion. Full
+/// runs the shared ease; reduced keeps a 150 ms linear fade; off changes at
+/// once. Sends still wait for the original `canSend` and controller checks.
+///
+/// For half a second after it turns into Stop a press does nothing (P82), so
+/// a second tap meant for Send does not stop the run. A keyboard focus on
+/// Send does not stay on the Stop it turns into.
 class _SendAction extends StatefulWidget {
   const _SendAction({
     super.key,
+    required this.stop,
     required this.enabled,
     required this.sending,
+    required this.tooltip,
     required this.onPressed,
-    this.focusNode,
+    required this.focusNode,
     this.showTooltip = true,
   });
 
+  final bool stop;
   final bool enabled;
   final bool sending;
+  final String tooltip;
   final VoidCallback onPressed;
-  final FocusNode? focusNode;
+  final FocusNode focusNode;
   final bool showTooltip;
+
+  _Glyph get _glyph => stop
+      ? _Glyph.stop
+      : sending
+      ? _Glyph.spinner
+      : _Glyph.arrow;
 
   @override
   State<_SendAction> createState() => _SendActionState();
@@ -1254,8 +1118,11 @@ class _SendActionState extends State<_SendAction>
   Color _bgTo = const Color(0x00000000);
   Color _fgFrom = const Color(0x00000000);
   Color _fgTo = const Color(0x00000000);
-  double _arrowFrom = 1;
-  double _arrowTo = 1;
+
+  /// The opacity of each glyph when the running change started.
+  Map<_Glyph, double> _from = const {};
+  _Glyph _to = _Glyph.arrow;
+  Timer? _stopGuard;
   bool _started = false;
   bool _tickerEnabled = true;
 
@@ -1275,12 +1142,18 @@ class _SendActionState extends State<_SendAction>
     Curve curve,
   ) => Color.lerp(from, to, _eased(controller, curve))!;
 
-  static double _doubleAt(
-    double from,
-    double to,
-    AnimationController controller,
-    Curve curve,
-  ) => from + (to - from) * _eased(controller, curve);
+  double _opacity(_Glyph glyph) {
+    final from = _from[glyph] ?? 0;
+    final to = glyph == _to ? 1.0 : 0.0;
+    return (from + (to - from) * _eased(_icon, _iconCurve)).clamp(0.0, 1.0);
+  }
+
+  void _showGlyph(_Glyph glyph) {
+    _from = const {};
+    _to = glyph;
+    _icon.stop();
+    _icon.value = 1;
+  }
 
   @override
   void didChangeDependencies() {
@@ -1292,16 +1165,14 @@ class _SendActionState extends State<_SendAction>
     final tokens = PircColorTokens.of(context);
     final bg = _background(tokens, widget.enabled);
     final fg = _foreground(tokens, widget.enabled);
-    final arrow = widget.sending ? 0.0 : 1.0;
     if (!_started) {
       _started = true;
       _policy = next;
       _tokens = tokens;
       _bgFrom = _bgTo = bg;
       _fgFrom = _fgTo = fg;
-      _arrowFrom = _arrowTo = arrow;
       _colors.value = 1;
-      _icon.value = 1;
+      _showGlyph(widget._glyph);
       return;
     }
     final policyChanged = next != _policy;
@@ -1313,20 +1184,14 @@ class _SendActionState extends State<_SendAction>
       _fgFrom = _fgTo = fg;
       _colors.stop();
       _colors.value = 1;
-      if (!ticker) {
-        _arrowFrom = _arrowTo = arrow;
-        _icon.stop();
-        _icon.value = 1;
-      }
+      if (!ticker) _showGlyph(widget._glyph);
     }
     if (!_tickerEnabled || next.isOff) {
       _bgFrom = _bgTo = bg;
       _fgFrom = _fgTo = fg;
-      _arrowFrom = _arrowTo = arrow;
       _colors.stop();
       _colors.value = 1;
-      _icon.stop();
-      _icon.value = 1;
+      _showGlyph(widget._glyph);
       return;
     }
     if (!policyChanged && !tickerChanged) return;
@@ -1349,12 +1214,23 @@ class _SendActionState extends State<_SendAction>
   @override
   void didUpdateWidget(_SendAction old) {
     super.didUpdateWidget(old);
+    if (widget.stop != old.stop) {
+      _stopGuard?.cancel();
+      _stopGuard = widget.stop
+          ? Timer(const Duration(milliseconds: 500), () => _stopGuard = null)
+          : null;
+      if (widget.stop && widget.focusNode.hasFocus) {
+        widget.focusNode.unfocus(
+          disposition: UnfocusDisposition.previouslyFocusedChild,
+        );
+      }
+    }
     if (!_started) return;
     final tokens = _tokens!;
     final bg = _background(tokens, widget.enabled);
     final fg = _foreground(tokens, widget.enabled);
     if (bg != _bgTo || fg != _fgTo) _startColor(bg, fg);
-    if (widget.sending != old.sending) _startIcon(widget.sending);
+    if (widget._glyph != _to) _startIcon(widget._glyph);
   }
 
   void _startColor(Color bg, Color fg) {
@@ -1375,18 +1251,14 @@ class _SendActionState extends State<_SendAction>
     _colors.forward(from: 0);
   }
 
-  void _startIcon(bool sending) {
-    final target = sending ? 0.0 : 1.0;
-    if (_arrowTo == target) return;
+  void _startIcon(_Glyph glyph) {
     final duration = _policy.transition(PircMotion.fast);
     if (!_tickerEnabled || _policy.isOff || duration == Duration.zero) {
-      _arrowFrom = _arrowTo = target;
-      _icon.stop();
-      _icon.value = 1;
+      _showGlyph(glyph);
       return;
     }
-    _arrowFrom = _doubleAt(_arrowFrom, _arrowTo, _icon, _iconCurve);
-    _arrowTo = target;
+    _from = {for (final value in _Glyph.values) value: _opacity(value)};
+    _to = glyph;
     _iconCurve = _policy.transitionCurve(PircMotion.ease);
     _icon.duration = duration;
     _icon.forward(from: 0);
@@ -1394,29 +1266,41 @@ class _SendActionState extends State<_SendAction>
 
   @override
   void dispose() {
+    _stopGuard?.cancel();
     _colors.dispose();
     _icon.dispose();
     super.dispose();
   }
 
+  void _press() {
+    if (widget.stop && _stopGuard != null) return;
+    widget.onPressed();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     return AnimatedBuilder(
       animation: _animation,
       builder: (context, _) {
         final bg = _colorAt(_bgFrom, _bgTo, _colors, _colorCurve);
         final fg = _colorAt(_fgFrom, _fgTo, _colors, _colorCurve);
-        final arrow = _doubleAt(
-          _arrowFrom,
-          _arrowTo,
-          _icon,
-          _iconCurve,
-        ).clamp(0.0, 1.0);
-        final spinner = (1 - arrow).clamp(0.0, 1.0);
+        Widget layer(_Glyph glyph, String key, Widget child) {
+          final opacity = _opacity(glyph);
+          return IgnorePointer(
+            child: ExcludeSemantics(
+              excluding: glyph != _Glyph.spinner || opacity < 1,
+              child: Opacity(
+                key: ValueKey(key),
+                opacity: opacity,
+                child: child,
+              ),
+            ),
+          );
+        }
+
         return IconButton.filled(
-          key: const Key('send-button'),
-          tooltip: widget.showTooltip ? l10n.send : null,
+          key: Key(widget.stop ? 'stop-button' : 'send-button'),
+          tooltip: widget.showTooltip ? widget.tooltip : null,
           focusNode: widget.focusNode,
           style: IconButton.styleFrom(
             backgroundColor: bg,
@@ -1425,31 +1309,24 @@ class _SendActionState extends State<_SendAction>
             disabledForegroundColor: fg,
             animationDuration: Duration.zero,
           ).merge(composerActionStyle),
-          onPressed: widget.enabled ? widget.onPressed : null,
+          onPressed: widget.enabled ? _press : null,
           icon: Stack(
             alignment: Alignment.center,
             children: [
-              if (arrow > 0)
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: Opacity(
-                      key: const ValueKey('send-arrow'),
-                      opacity: arrow,
-                      child: const Icon(LucideIcons.arrowUp),
-                    ),
-                  ),
+              if (_opacity(_Glyph.arrow) > 0)
+                layer(
+                  _Glyph.arrow,
+                  'send-arrow',
+                  const Icon(LucideIcons.arrowUp),
                 ),
-              if (spinner > 0)
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    excluding: spinner < 1,
-                    child: Opacity(
-                      key: const ValueKey('send-spinner'),
-                      opacity: spinner,
-                      child: const PircProgress(size: PircProgressSize.inline),
-                    ),
-                  ),
+              if (_opacity(_Glyph.spinner) > 0)
+                layer(
+                  _Glyph.spinner,
+                  'send-spinner',
+                  const PircProgress(size: PircProgressSize.inline),
                 ),
+              if (_opacity(_Glyph.stop) > 0)
+                layer(_Glyph.stop, 'send-stop', const _StopGlyph()),
             ],
           ),
         );

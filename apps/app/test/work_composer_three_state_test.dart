@@ -395,7 +395,7 @@ void main() {
       ]) {
         expect(target.hitTestable(), findsOneWidget, reason: name);
       }
-      expect(find.byKey(const Key('send-button')), findsOneWidget);
+      expect(find.byKey(const Key('send-button')), findsNothing);
       expect(find.byTooltip(l10n.approvalMode), findsOneWidget);
       await tester.tap(find.byKey(const Key('composer-field')));
       await tester.pump();
@@ -404,14 +404,92 @@ void main() {
       expect(tester.takeException(), isNull);
       for (final (name, target) in [
         ('attach', find.byTooltip(l10n.attach)),
-        ('stop', find.byKey(const Key('stop-button'))),
         ('send', find.byKey(const Key('send-button'))),
         ('field', find.byKey(const Key('composer-field'))),
         ('expand', find.byKey(const ValueKey('expand-draft'))),
       ]) {
         expect(target.hitTestable(), findsOneWidget, reason: name);
       }
+      expect(find.byKey(const Key('stop-button')), findsNothing);
     });
+  });
+
+  group('one button', () {
+    Finder send() => find.byKey(const Key('send-button'));
+    Finder stop() => find.byKey(const Key('stop-button'));
+    bool enabled(WidgetTester tester, Finder button) =>
+        tester.widget<IconButton>(button).onPressed != null;
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      appTest('is Send or Stop in every state, ${mode.name}', (tester) async {
+        final h = _Harness(running: true);
+        final container = await _pump(tester, h);
+        container.read(themeModeProvider.notifier).select(mode);
+        await tester.pumpAndSettle();
+        // Running with an empty box: Stop.
+        expect(stop(), findsOneWidget);
+        expect(send(), findsNothing);
+        expect(enabled(tester, stop()), isTrue);
+        final place = tester.getRect(stop());
+        await tester.tap(find.byKey(const Key('composer-field')));
+        await tester.pump();
+        final expandedPlace = tester.getRect(stop());
+        expect(expandedPlace.size, place.size);
+        await _type(tester, '   ');
+        await tester.pumpAndSettle();
+        expect(send(), findsNothing);
+        // Running with text: Send, in the same place.
+        await _type(tester, 'More');
+        await tester.pumpAndSettle();
+        expect(stop(), findsNothing);
+        expect(enabled(tester, send()), isTrue);
+        expect(tester.getRect(send()), expandedPlace);
+        expect(tester.takeException(), isNull);
+      });
+
+      appTest('idle with an empty box is a disabled Send, ${mode.name}', (
+        tester,
+      ) async {
+        final h = _Harness();
+        final container = await _pump(tester, h);
+        container.read(themeModeProvider.notifier).select(mode);
+        await tester.pumpAndSettle();
+        expect(stop(), findsNothing);
+        expect(enabled(tester, send()), isFalse);
+      });
+    }
+
+    appTest('a double tap on Send does not stop the run', (tester) async {
+      final h = _Harness(running: true);
+      await _pump(tester, h);
+      await _type(tester, 'First');
+      await tester.tap(send());
+      await tester.pumpAndSettle();
+      expect(stop(), findsOneWidget);
+      await tester.tap(stop());
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(h.payloads, [
+        {'type': 'steer', 'message': 'First'},
+      ]);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(stop());
+      await tester.pumpAndSettle();
+      expect(h.payloads.map((p) => p['type']), ['steer', 'stop']);
+    });
+
+    appTest(
+      'Enter in an empty box does not stop',
+      (tester) async {
+        final h = _Harness(running: true);
+        await _pump(tester, h, width: 700);
+        await tester.tap(find.byKey(const Key('composer-field')));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(h.payloads, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
   });
 
   group('compact send gestures', () {

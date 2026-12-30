@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/thread_view.dart';
@@ -96,18 +97,18 @@ double _rotation(Matrix4 matrix) =>
     math.atan2(matrix.entry(1, 0), matrix.entry(0, 0));
 
 void main() {
-  testWidgets('stop replaces send without touching draft, focus or tools', (
+  testWidgets('one button: Stop with an empty field, Send with text', (
     tester,
   ) async {
-    final controller = TextEditingController(text: 'Keep this draft');
+    final controller = TextEditingController();
     addTearDown(controller.dispose);
-    var sends = 0;
+    final sent = <String>[];
     var stops = 0;
     await _pump(
       tester,
       controller: controller,
-      onSend: (_) async {
-        sends++;
+      onSend: (body) async {
+        sent.add(body);
         return true;
       },
       onStop: () => stops++,
@@ -124,97 +125,102 @@ void main() {
     expect(find.byTooltip('Send'), findsNothing);
     await tester.tap(find.byKey(_field));
     await tester.pump();
-    expect(_fieldHasFocus(tester), isTrue);
+
+    // Spaces are not text.
+    await tester.enterText(find.byKey(_field), '  ');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Stop this reply'), findsOneWidget);
+
+    await tester.enterText(find.byKey(_field), 'More to say');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Send'), findsOneWidget);
+    expect(find.byTooltip('Stop this reply'), findsNothing);
+    expect(find.byKey(_button), findsOneWidget);
+    expect(find.byType(IconButton), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('above')), findsOneWidget);
 
     await tester.tap(find.byKey(_button));
     await tester.pump();
-
+    expect(sent, ['More to say']);
+    expect(controller.text, isEmpty);
+    expect(find.byTooltip('Stop this reply'), findsOneWidget);
+    // The second tap of a double tap does not stop (P82).
+    await tester.tap(find.byKey(_button));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(_button));
+    await tester.pump();
+    expect(stops, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(_button));
+    await tester.pump();
     expect(stops, 1);
-    expect(sends, 0);
-    expect(controller.text, 'Keep this draft');
     expect(_fieldHasFocus(tester), isTrue);
-    expect(find.byKey(const ValueKey('attach')), findsOneWidget);
-    expect(find.byKey(const ValueKey('above')), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(_field)).enabled, isTrue);
-    expect(find.byType(IconButton), findsNWidgets(2));
   });
 
-  testWidgets('stopping is disabled, shows its label and keeps the draft', (
+  testWidgets('stopping is disabled, shows its label and stops once', (
     tester,
   ) async {
-    final controller = TextEditingController(text: 'Still here');
+    final controller = TextEditingController();
     addTearDown(controller.dispose);
-    var sends = 0;
     var stops = 0;
-    await _pump(
-      tester,
-      controller: controller,
-      onSend: (_) async {
-        sends++;
-        return true;
-      },
-      onStop: () => stops++,
-      above: const Text('Targets', key: ValueKey('above')),
-    );
+    await _pump(tester, controller: controller, onStop: () => stops++);
     await tester.tap(find.byKey(_field));
     await tester.pump();
-    expect(_fieldHasFocus(tester), isTrue);
-
     await _pump(
       tester,
       controller: controller,
-      onSend: (_) async {
-        sends++;
-        return true;
-      },
       onStop: () => stops++,
       stopping: true,
-      above: const Text('Targets', key: ValueKey('above')),
     );
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byTooltip('Stopping reply…'), findsOneWidget);
     expect(find.byTooltip('Stop this reply'), findsNothing);
     expect(tester.widget<IconButton>(find.byKey(_button)).onPressed, isNull);
     expect(tester.widget<TextField>(find.byKey(_field)).enabled, isTrue);
     expect(_fieldHasFocus(tester), isTrue);
-    expect(controller.text, 'Still here');
     expect(find.byKey(_stop), findsOneWidget);
     expect(find.byKey(_arrow), findsNothing);
-    expect(find.byKey(const ValueKey('above')), findsOneWidget);
-
     await tester.tap(find.byKey(_button), warnIfMissed: false);
     await tester.pump();
     expect(stops, 0);
-    expect(sends, 0);
-    expect(controller.text, 'Still here');
+
+    // With text the button is Send again while the stop is under way.
+    await tester.enterText(find.byKey(_field), 'Still here');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Send'), findsOneWidget);
+    expect(tester.widget<IconButton>(find.byKey(_button)).onPressed, isNotNull);
   });
 
-  testWidgets('keyboard submit does not send while stopped and keeps focus', (
-    tester,
-  ) async {
-    final controller = TextEditingController(text: 'Draft');
-    addTearDown(controller.dispose);
-    var sends = 0;
-    var stops = 0;
-    await _pump(
-      tester,
-      controller: controller,
-      onSend: (_) async {
-        sends++;
-        return true;
-      },
-      onStop: () => stops++,
-    );
-    await tester.tap(find.byKey(_field));
-    await tester.pump();
-    await tester.testTextInput.receiveAction(TextInputAction.send);
-    await tester.pump();
+  testWidgets(
+    'keyboard submit sends text and never stops',
+    (tester) async {
+      final controller = TextEditingController(text: 'Draft');
+      addTearDown(controller.dispose);
+      var sends = 0;
+      var stops = 0;
+      await _pump(
+        tester,
+        controller: controller,
+        onSend: (_) async {
+          sends++;
+          return true;
+        },
+        onStop: () => stops++,
+      );
+      await tester.tap(find.byKey(_field));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
 
-    expect(sends, 0);
-    expect(stops, 0);
-    expect(controller.text, 'Draft');
-    expect(_fieldHasFocus(tester), isTrue);
-  });
+      expect(sends, 1);
+      expect(stops, 0);
+      expect(controller.text, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   testWidgets('full motion: arrow leaves in 150ms and stop springs in 250ms', (
     tester,
@@ -385,42 +391,15 @@ void main() {
     semanticsHandle.dispose();
   });
 
-  testWidgets('returning from stop restores the send arrow and draft', (
-    tester,
-  ) async {
-    final controller = TextEditingController(text: 'Send me later');
-    addTearDown(controller.dispose);
-    var sends = 0;
-    await _pump(
-      tester,
-      controller: controller,
-      onSend: (_) async {
-        sends++;
-        return true;
-      },
-      onStop: () {},
-    );
+  testWidgets('returning from stop restores the send arrow', (tester) async {
+    await _pump(tester, onStop: () {});
     expect(find.byKey(_stop), findsOneWidget);
     expect(find.byKey(_arrow), findsNothing);
-
-    await _pump(
-      tester,
-      controller: controller,
-      onSend: (_) async {
-        sends++;
-        return true;
-      },
-    );
+    await _pump(tester);
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byKey(_arrow), findsOneWidget);
     expect(find.byKey(_stop), findsNothing);
     expect(find.byTooltip('Send'), findsOneWidget);
-    expect(controller.text, 'Send me later');
-
-    await tester.tap(find.byKey(_button));
-    await tester.pump();
-    await tester.pump();
-    expect(sends, 1);
-    expect(controller.text, isEmpty);
+    expect(tester.widget<IconButton>(find.byKey(_button)).onPressed, isNull);
   });
 }
