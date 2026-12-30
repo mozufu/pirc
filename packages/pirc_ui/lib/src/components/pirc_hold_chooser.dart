@@ -545,6 +545,7 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
                     ),
                   ),
                 ),
+                const SizedBox(width: PircSpacing.stackSm),
                 SizedBox(
                   width: _Geometry.trackWidth,
                   child: Center(

@@ -36,3 +36,10 @@ end (then a new round), and while busy elsewhere. Each message is answered once.
 ## Out of scope
 
 - Claude Code cannot be steered; its conversations queue as today.
+
+## Comments
+
+- 2026-12-30: problem 2 is done ahead of this ticket, together with the owner's other
+  decisions on the message box: Send and Stop are one button in every composer, holding
+  Send chooses between Steer and Queue, and a device setting says what a tap does. 1 and
+  3 are open.
