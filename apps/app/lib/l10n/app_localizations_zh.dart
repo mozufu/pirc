@@ -5171,7 +5171,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String activitySayUpdateUndone(String version, String to) {
-    return '更新到 $to 已復原；pirc 目前執行 $version';
+    return '對 $to 的更新已還原，pirc 目前執行 $version';
   }
 
   @override
@@ -5644,13 +5644,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySayWhatScheduleChange => '提議修改排程';
 
   @override
-  String get activitySayWhatEventCreate => '提議新增行事曆活動';
+  String get activitySayWhatEventCreate => '提議新增行事曆事件';
 
   @override
-  String get activitySayWhatEventUpdate => '提議修改行事曆活動';
+  String get activitySayWhatEventUpdate => '提議修改行事曆事件';
 
   @override
-  String get activitySayWhatEventDelete => '提議刪除行事曆活動';
+  String get activitySayWhatEventDelete => '提議刪除行事曆事件';
 
   @override
   String get activitySayWhySenderPaused => '傳送方已暫停';
@@ -9006,7 +9006,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'budget_request_denied': '你已拒絕這個期間的預算申請，等你發新訊息後才能再申請',
       'budget_request_open': '這個 pot 已經有一筆等待中的預算申請',
       'budget_unlimited': '這個 pot 目前沒有預算上限，不需要提高',
-      'calendar_conflict': '行事曆活動在這之後改過了，請重新讀取',
+      'calendar_conflict': '行事曆事件在這之後改過了，請重新讀取',
       'calendar_limit': '行事曆已達數量上限',
       'calendar_permission_required': '行事曆存取權已關閉，可以在行事曆設定裡開啟',
       'calendar_proposals_full': '等待核准的行事曆提議太多',

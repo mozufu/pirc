@@ -605,7 +605,11 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             child: FilterChips<String?>(
               key: const ValueKey('pot-filters'),
               selected: potId,
-              onSelected: (id) => _filter(pot: id, kind: _kind),
+              // Updates are about no pot, so that kind goes with one chosen.
+              onSelected: (id) => _filter(
+                pot: id,
+                kind: id != null && _kind == updateActivityKind ? null : _kind,
+              ),
               revealSelected: true,
               height: 44,
               chipHeight: 36,

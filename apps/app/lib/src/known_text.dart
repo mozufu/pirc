@@ -426,7 +426,7 @@ String wakeRefusalText(AppLocalizations l10n, String? code, String reason) {
           .where((entry) => entry.value.hasMatch(reason))
           .firstOrNull
           ?.key;
-  final words = known == null ? reason : _wakeRefusal(l10n, known, reason);
+  final words = known == null ? reason : wakeRefusal(l10n, known, reason);
   return words == reason ? _limitNotice(l10n, reason) : words;
 }
 

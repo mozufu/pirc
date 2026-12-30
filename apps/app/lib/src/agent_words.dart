@@ -62,7 +62,7 @@ final modelSentences = <(String, String Function(AppLocalizations, String))>[
     (l10n, _) => l10n.modelNotFound,
   ),
   (
-    r'Model (?:provider )?request failed \(HTTP (\d+)\)\.?',
+    r'Model (?:provider )?request failed \((?:HTTP|status) (\d+)\)\.?',
     (l10n, status) => l10n.modelFailedStatus(status),
   ),
   (r'Model provider request failed\.?', (l10n, _) => l10n.modelFailed),

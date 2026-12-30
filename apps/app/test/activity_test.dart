@@ -315,6 +315,7 @@ void main() {
 
     // No update is about one pot, so the choice goes with a pot chosen.
     await _chip(tester, 'p-tester');
+    expect(_reads(gateway).last, isNot(contains('kind')));
     await _tap(tester, find.byKey(const ValueKey('activity-kind')));
     expect(find.byKey(const ValueKey('kind-filter-update')), findsNothing);
     await _tap(tester, find.byKey(const ValueKey('kind-filter-all')));
