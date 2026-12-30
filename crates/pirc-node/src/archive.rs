@@ -838,38 +838,25 @@ fn creation_archived(
     Ok(workspace_id.and_then(|id| archive.get_by_id(&id).cloned()))
 }
 
+/// The archived workspace a request body names, looked for only where a route
+/// reads a workspace ID: at the top (creations, their cancellation and Stop,
+/// switch preflight and install) and in the `intent` of a new fence. Anything
+/// else in a body is content.
 fn request_body_archived<'a>(
-    value: &'a Value,
+    body: &Value,
     archive: &'a ArchiveList,
 ) -> Option<&'a ArchivedWorkspace> {
-    match value {
-        Value::Object(map) => {
-            for key in [
-                "workspaceId",
-                "workspace_id",
-                "expectedWorkspaceId",
-                "expected_workspace_id",
-                "targetWorkspaceId",
-                "target_workspace_id",
-                "sourceWorkspaceId",
-                "source_workspace_id",
-                "fromWorkspaceId",
-                "toWorkspaceId",
-            ] {
-                if let Some(id) = map.get(key).and_then(Value::as_str)
-                    && let Some(entry) = archive.get_by_id(id)
-                {
-                    return Some(entry);
-                }
-            }
-            map.values()
-                .find_map(|item| request_body_archived(item, archive))
-        }
-        Value::Array(items) => items
-            .iter()
-            .find_map(|item| request_body_archived(item, archive)),
-        _ => None,
-    }
+    let intent = &body["intent"];
+    [
+        &body["workspaceId"],
+        &body["expectedWorkspaceId"],
+        &body["targetWorkspaceId"],
+        &intent["expectedWorkspaceId"],
+        &intent["preflight"]["targetWorkspaceId"],
+    ]
+    .into_iter()
+    .filter_map(Value::as_str)
+    .find_map(|id| archive.get_by_id(id))
 }
 
 /// Router guard: refuse every direct node request naming an archived
@@ -2115,5 +2102,38 @@ mod tests {
         std::fs::remove_file(role_files.join("role-50.md")).unwrap();
         let restored = execute(&roles_env, &args(&["--restore", "roles", "--apply"])).unwrap();
         assert!(restored.contains("Applied restore roles"));
+    }
+
+    #[test]
+    fn a_body_names_a_workspace_only_where_a_route_reads_one() {
+        let archive = ArchiveList::sorted(vec![ArchivedWorkspace {
+            id: "gone".into(),
+            canonical_path: "/gone".into(),
+            display_name: "gone".into(),
+            mode: "directory".into(),
+        }]);
+        let named = |body: Value| request_body_archived(&body, &archive).is_some();
+        for body in [
+            // A creation, its internal form, cancellation and Stop.
+            serde_json::json!({ "workspaceId": "gone" }),
+            // Switch preflight and install.
+            serde_json::json!({ "expectedWorkspaceId": "gone", "targetWorkspaceId": "here" }),
+            serde_json::json!({ "expectedWorkspaceId": "here", "targetWorkspaceId": "gone" }),
+            // A new fence.
+            serde_json::json!({ "intent": { "expectedWorkspaceId": "gone" } }),
+            serde_json::json!({ "intent": { "expectedWorkspaceId": "here",
+                "preflight": { "targetWorkspaceId": "gone" } } }),
+        ] {
+            assert!(named(body.clone()), "{body}");
+        }
+        for body in [
+            serde_json::json!({ "content": "x", "details": { "workspaceId": "gone" } }),
+            serde_json::json!({ "records": [{ "targetWorkspaceId": "gone" }] }),
+            serde_json::json!({ "mirror": { "workspaceId": "gone" } }),
+            serde_json::json!([{ "workspaceId": "gone" }]),
+            serde_json::json!({ "workspaceId": "here" }),
+        ] {
+            assert!(!named(body.clone()), "{body}");
+        }
     }
 }
