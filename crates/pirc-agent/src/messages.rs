@@ -171,7 +171,9 @@ pub(crate) fn json_answer<T: serde::de::DeserializeOwned>(
     text: &str,
     accept: impl Fn(&T) -> bool,
 ) -> Option<T> {
-    if let Ok(answer) = serde_json::from_str(text.trim()) {
+    if let Ok(answer) = serde_json::from_str(text.trim())
+        && accept(&answer)
+    {
         return Some(answer);
     }
     // Bounded: a reply full of braces is no answer.
@@ -307,15 +309,13 @@ mod tests {
             "Here it is: {\"items\":[\"a{b}\"]} Done.",
             "I kept {braces} in mind.\n\n{\"items\":[\"a{b}\"]}",
             "{\"note\":1}\n{\"items\":[\"a{b}\"]}",
+            // Valid JSON as a whole, with the answer inside.
+            "{\"answer\":{\"items\":[\"a{b}\"]}}",
         ] {
             assert_eq!(json_answer(text, accept), expected, "{text}");
         }
         for text in ["", "no handoff", "{\"items\":[", "{\"note\":1} only"] {
-            assert_eq!(
-                json_answer::<serde_json::Value>(&format!("x {text}"), accept),
-                None,
-                "{text}"
-            );
+            assert_eq!(json_answer(text, accept), None, "{text}");
         }
     }
 
