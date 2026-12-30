@@ -865,6 +865,47 @@ impl RunnerManager {
             .await
     }
 
+    /// Takes a not-sent message out of the list, tells the clients and
+    /// accepts the command. Already gone is what was asked for.
+    fn discard_not_sent(
+        &self,
+        node: &Node,
+        session_id: &str,
+        command_id: &str,
+        index: u64,
+        message: &str,
+    ) -> ApiResult<Map<String, Value>> {
+        let runner = self.get(session_id).filter(|runner| runner.alive());
+        let mut response = Map::new();
+        response.insert("type".into(), json!("response"));
+        response.insert("command".into(), json!("remove_queued"));
+        response.insert("success".into(), json!(true));
+        let (epoch, list) = {
+            let db = node.db.lock();
+            db.require_session_available(session_id)?;
+            let live = runner.as_ref().map(|runner| runner.epoch());
+            crate::queued_messages::discard(&db, session_id, live, index, message)?;
+            db.update_command(
+                command_id,
+                CommandStatus::Accepted,
+                Some(&Value::Object(response.clone())),
+                None,
+            )?;
+            (
+                db.get_session(session_id)?.runner_epoch,
+                crate::queued_messages::report(&db, session_id, live)?,
+            )
+        };
+        node.events.publish(
+            session_id,
+            epoch,
+            "pi_event",
+            json!({ "type": "not_sent_update",
+                "notSent": list.unwrap_or_else(|| json!([])) }),
+        );
+        Ok(response)
+    }
+
     async fn dispatch_configured(
         &self,
         session_id: &str,
@@ -912,6 +953,16 @@ impl RunnerManager {
         if !matches!(payload, CommandPayload::Stop) {
             crate::command_environment::require_current(&node, session_id, command_id, lease)
                 .await?;
+        }
+        // A message that was not sent is only a row: no agent is needed.
+        if let CommandPayload::RemoveQueued {
+            queue,
+            index,
+            message,
+        } = payload
+            && queue == NOT_SENT
+        {
+            return self.discard_not_sent(&node, session_id, command_id, *index, message);
         }
         // The choice of a program is recorded before the first runner starts.
         if let Some(program) = external {
@@ -2050,23 +2101,10 @@ fn build_rpc(
             index,
             message,
         } => {
-            if queue == NOT_SENT {
-                // Already gone is what was asked for.
-                crate::queued_messages::discard(
-                    &node.db.lock(),
-                    session_id,
-                    Some(runner.epoch()),
-                    *index,
-                    message,
-                )?;
-                runner.publish_not_sent(node, false);
-                rpc.insert("type".into(), json!("get_state"));
-            } else {
-                rpc.insert("type".into(), json!("remove_queued"));
-                rpc.insert("queue".into(), json!(queue));
-                rpc.insert("index".into(), json!(index));
-                rpc.insert("message".into(), json!(message));
-            }
+            rpc.insert("type".into(), json!("remove_queued"));
+            rpc.insert("queue".into(), json!(queue));
+            rpc.insert("index".into(), json!(index));
+            rpc.insert("message".into(), json!(message));
         }
         CommandPayload::StopTransition { .. } => {
             return Err(Failure::Api(ApiError::invalid_input()));

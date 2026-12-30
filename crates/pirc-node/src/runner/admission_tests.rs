@@ -3155,3 +3155,71 @@ async fn an_edit_that_changed_the_history_is_not_reported_as_refused() {
     *sandbox.0.lock().unwrap() = None;
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn removing_a_message_that_was_not_sent_starts_no_agent() {
+    let f = Fixture::new().await;
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let epoch = f
+        .node
+        .db
+        .lock()
+        .get_session(&f.current)
+        .unwrap()
+        .runner_epoch;
+    for (id, message) in [("a", "one"), ("b", "two")] {
+        crate::queued_messages::store(
+            &f.node.db.lock(),
+            &crate::queued_messages::Waiting {
+                command_id: id,
+                session_id: &f.current,
+                epoch,
+                kind: "follow_up",
+                sent: message,
+                message,
+                upload_ids: &[],
+            },
+        )
+        .unwrap();
+    }
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let _listening = f.node.events.subscribe_all(Arc::new(move |event| {
+        sink.lock().unwrap().push(event.data.clone());
+    }));
+    let remove = CommandPayload::RemoveQueued {
+        queue: "notSent".into(),
+        index: 0,
+        message: "one".into(),
+    };
+    receive(&f, "remove", &remove);
+    f.node
+        .runners
+        .dispatch(
+            &f.current,
+            "remove",
+            &remove,
+            "alice",
+            ("phone", lease.generation),
+        )
+        .await
+        .unwrap();
+    assert!(f.node.runners.get(&f.current).is_none(), "an agent started");
+    assert_eq!(not_sent_messages(&f, None), ["two"]);
+    let command = f.node.db.lock().get_command("remove").unwrap();
+    assert_eq!(command.status, CommandStatus::Accepted);
+    {
+        let events = events.lock().unwrap();
+        let update = events
+            .iter()
+            .find(|data| data["type"] == "not_sent_update")
+            .expect("the clients are told");
+        assert_eq!(update["notSent"][0]["message"], "two");
+    }
+    f.node.close().await;
+}
