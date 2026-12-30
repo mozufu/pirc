@@ -106,9 +106,9 @@
     <string name="push_confirm_memory_replace_body">要修改使用者記憶嗎？</string>
     <string name="push_confirm_memory_remove_body">要移除使用者記憶嗎？</string>
     <string name="push_confirm_memory_change_body">要變更使用者記憶嗎？</string>
-    <string name="push_confirm_event_create_body">要建立這個活動嗎？</string>
-    <string name="push_confirm_event_update_body">要儲存活動的變更嗎？</string>
-    <string name="push_confirm_event_delete_body">要刪除這個活動嗎？</string>
+    <string name="push_confirm_event_create_body">要建立這個事件嗎？</string>
+    <string name="push_confirm_event_update_body">要儲存事件的變更嗎？</string>
+    <string name="push_confirm_event_delete_body">要刪除這個事件嗎？</string>
     <string name="push_confirm_event_review_body">請檢查這項行事曆變更</string>
     <string name="push_confirm_schedule_create_body">要排定這個任務嗎？</string>
     <string name="push_confirm_schedule_change_body">要變更排程「%1$s」嗎？</string>

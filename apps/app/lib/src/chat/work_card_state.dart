@@ -4,6 +4,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../agent_words.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../work/check_proof.dart';
@@ -603,7 +604,10 @@ WorkCardDisplay resolveWorkCardDisplay(
       ? formatWorkResultBreakdown(result.details, l10n)
       : null;
   final detail = state.phase == WorkCardPhase.failed
-      ? state.failureReason
+      ? switch (state.failureReason) {
+          null => null,
+          final reason => agentNotice(l10n, reason),
+        }
       : breakdown;
   final detailTone = state.phase == WorkCardPhase.failed
       ? WorkCardDetailTone.danger

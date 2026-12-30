@@ -1673,6 +1673,67 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get modelOverloaded => 'Model provider is overloaded.';
+
+  @override
+  String get modelRefused =>
+      'The model provider refused or filtered this answer.';
+
+  @override
+  String get modelNoBalance =>
+      'Model provider request failed (HTTP 402): no balance left.';
+
+  @override
+  String get modelNotFound =>
+      'Model provider request failed (HTTP 404): the model was not found.';
+
+  @override
+  String modelFailedStatus(String status) {
+    return 'Model provider request failed (HTTP $status).';
+  }
+
+  @override
+  String get modelFailed => 'Model provider request failed.';
+
+  @override
+  String get modelFailedCheck =>
+      'Model request failed; check backend configuration or sign in again.';
+
+  @override
+  String get modelRateLimit => 'Model provider rate limit reached.';
+
+  @override
+  String get modelTimedOut => 'Model request timed out.';
+
+  @override
+  String get modelNetwork => 'Model network request failed.';
+
+  @override
+  String get modelContextFull => 'Model context window exceeded.';
+
+  @override
+  String get modelNotAStream =>
+      'The provider\'s answer was not an event stream.';
+
+  @override
+  String modelChatgptLimit(String url) {
+    return 'Your ChatGPT plan\'s usage limit is reached. Open Manage usage to check it: $url';
+  }
+
+  @override
+  String get modelChatgptEnded =>
+      'Your ChatGPT sign-in ended. Sign in again in Settings, under model providers.';
+
+  @override
+  String get modelChatgptRenewal =>
+      'The ChatGPT sign-in could not be renewed (network or service problem). Try again shortly.';
+
+  @override
+  String modelProviderSaid(String words, String detail) {
+    return '$words Provider said: $detail';
+  }
+
+  @override
   String get questionInputPlaceholder => 'Enter your answer';
 
   @override

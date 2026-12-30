@@ -1147,13 +1147,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get confirmDeclineButton => '不要';
 
   @override
-  String get confirmEventCreate => '要建立這個活動嗎？';
+  String get confirmEventCreate => '要建立這個事件嗎？';
 
   @override
-  String get confirmEventUpdate => '要儲存活動的變更嗎？';
+  String get confirmEventUpdate => '要儲存事件的變更嗎？';
 
   @override
-  String get confirmEventDelete => '要刪除這個活動嗎？';
+  String get confirmEventDelete => '要刪除這個事件嗎？';
 
   @override
   String get confirmEventReview => '請檢查這項行事曆變更';
@@ -1205,11 +1205,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String cardEventProposed(String title) {
-    return '提議的活動：$title';
+    return '提議的事件：$title';
   }
 
   @override
-  String get cardEventCurrent => '目前的活動：';
+  String get cardEventCurrent => '目前的事件：';
 
   @override
   String get cardEventAfter => '核准後：';
@@ -1595,6 +1595,60 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String agentBackgroundTask(String summary) {
     return '背景工作：$summary';
+  }
+
+  @override
+  String get modelOverloaded => '模型供應商目前太忙。';
+
+  @override
+  String get modelRefused => '模型供應商拒絕回答，或過濾掉了這則回覆。';
+
+  @override
+  String get modelNoBalance => '模型要求失敗（HTTP 402）：餘額不足。';
+
+  @override
+  String get modelNotFound => '模型要求失敗（HTTP 404）：找不到這個模型。';
+
+  @override
+  String modelFailedStatus(String status) {
+    return '模型要求失敗（HTTP $status）。';
+  }
+
+  @override
+  String get modelFailed => '模型要求失敗。';
+
+  @override
+  String get modelFailedCheck => '模型要求失敗；請檢查供應商設定，或重新登入。';
+
+  @override
+  String get modelRateLimit => '已達模型供應商的速率上限。';
+
+  @override
+  String get modelTimedOut => '模型要求逾時。';
+
+  @override
+  String get modelNetwork => '連不上模型供應商。';
+
+  @override
+  String get modelContextFull => '內容超過模型的上下文長度。';
+
+  @override
+  String get modelNotAStream => '供應商的回應不是事件串流。';
+
+  @override
+  String modelChatgptLimit(String url) {
+    return '你的 ChatGPT 方案已達用量上限。可以在 Manage usage 查看：$url';
+  }
+
+  @override
+  String get modelChatgptEnded => '你的 ChatGPT 登入已失效。請到設定的模型供應商重新登入。';
+
+  @override
+  String get modelChatgptRenewal => '無法更新 ChatGPT 登入（網路或服務有問題）。請稍後再試。';
+
+  @override
+  String modelProviderSaid(String words, String detail) {
+    return '$words供應商的說明：$detail';
   }
 
   @override
@@ -3966,7 +4020,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get timeZoneNote => '行事曆以這個時區顯示時間，並以它建立活動與工作。';
+  String get timeZoneNote => '行事曆以這個時區顯示時間，並以它建立事件與工作。';
 
   @override
   String get newPotTitle => '新增 pots';
@@ -4167,7 +4221,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potObserveCalendar => '行事曆';
 
   @override
-  String get potObserveCalendarDetail => '行事曆上的活動';
+  String get potObserveCalendarDetail => '行事曆上的事件';
 
   @override
   String get potObserveSchedules => '排程';

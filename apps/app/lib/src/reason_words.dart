@@ -4,6 +4,7 @@
 library;
 
 import '../l10n/app_localizations.dart';
+import 'agent_words.dart';
 import 'known_text.dart';
 
 /// Why a pot was not woken or a reply failed: the Gateway's English sentence,
@@ -19,7 +20,8 @@ String replyReason(AppLocalizations l10n, String reason, {String? code}) {
     _ => null,
   };
   if (fixed != null) return fixed;
-  return wakeRefusalText(l10n, code, reason);
+  final words = wakeRefusalText(l10n, code, reason);
+  return words == reason ? agentNotice(l10n, reason) : words;
 }
 
 /// Why this phone's push registration failed.

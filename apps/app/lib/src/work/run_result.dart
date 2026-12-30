@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../agent_words.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -719,7 +720,9 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     switch (plan.kind) {
       case WorkRunResultKind.failed:
         final reason = run.failureReason?.trim();
-        return reason == null || reason.isEmpty ? null : reason;
+        return reason == null || reason.isEmpty
+            ? null
+            : agentNotice(l10n, reason);
       case WorkRunResultKind.checksUnknown:
         final reason = plan.round?.reason;
         if (reason == null || reason == CheckReason.hostUnsupported) {

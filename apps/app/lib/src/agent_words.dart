@@ -1,5 +1,6 @@
 /// The warnings an agent raises on its own (about its configuration, its
-/// hooks and a run), in the app's words. The agent sends the English sentence;
+/// hooks and a run) and why a model did not answer, in the app's words. The
+/// agent and the Gateway send the English sentence;
 /// what a parser, a hook or a provider said stays as sent. The answers of
 /// slash commands are not here.
 library;
@@ -25,8 +26,77 @@ String agentNotice(AppLocalizations l10n, String text) {
       for (var i = 1; i <= match.groupCount; i++) match[i] ?? '',
     ]);
   }
-  return text;
+  return _modelError(l10n, text) ?? text;
 }
+
+/// Why a model did not answer: pirc's sentence in the app's words, and after
+/// it what the provider said, as sent. Null for any other text.
+String? _modelError(AppLocalizations l10n, String text) {
+  const mark = ' Provider said: ';
+  final at = text.indexOf(mark);
+  final own = at < 0 ? text : text.substring(0, at);
+  for (final (pattern, words) in modelSentences) {
+    final match = RegExp('^(?:$pattern)\$').firstMatch(own);
+    if (match == null) continue;
+    final said = words(l10n, match.groupCount == 0 ? '' : match[1]!);
+    return at < 0
+        ? said
+        : l10n.modelProviderSaid(said, text.substring(at + mark.length));
+  }
+  return null;
+}
+
+/// pirc's sentences for a failed model request, some with a value in them.
+final modelSentences = <(String, String Function(AppLocalizations, String))>[
+  (r'Model provider is overloaded\.?', (l10n, _) => l10n.modelOverloaded),
+  (
+    r'The model provider refused or filtered this answer\.',
+    (l10n, _) => l10n.modelRefused,
+  ),
+  (
+    r'Model provider request failed \(HTTP 402\): no balance left\.',
+    (l10n, _) => l10n.modelNoBalance,
+  ),
+  (
+    r'Model provider request failed \(HTTP 404\): the model was not found\.',
+    (l10n, _) => l10n.modelNotFound,
+  ),
+  (
+    r'Model (?:provider )?request failed \(HTTP (\d+)\)\.?',
+    (l10n, status) => l10n.modelFailedStatus(status),
+  ),
+  (r'Model provider request failed\.?', (l10n, _) => l10n.modelFailed),
+  (
+    r'Model request failed; check backend configuration or sign in again',
+    (l10n, _) => l10n.modelFailedCheck,
+  ),
+  (
+    r'Model (?:provider rate limit reached|rate limit exceeded)\.?',
+    (l10n, _) => l10n.modelRateLimit,
+  ),
+  (r'Model request timed out\.?', (l10n, _) => l10n.modelTimedOut),
+  (r'Model network request failed\.?', (l10n, _) => l10n.modelNetwork),
+  (r'Model context window exceeded\.?', (l10n, _) => l10n.modelContextFull),
+  (
+    r"The provider's answer was not an event stream\.",
+    (l10n, _) => l10n.modelNotAStream,
+  ),
+  (
+    r"Your ChatGPT plan's usage limit is reached\. Open Manage usage to check "
+        r'it: (\S+)',
+    (l10n, url) => l10n.modelChatgptLimit(url),
+  ),
+  (
+    r'Your ChatGPT sign-in ended\. Sign in again in Settings, under model '
+        r'providers\.',
+    (l10n, _) => l10n.modelChatgptEnded,
+  ),
+  (
+    r'The ChatGPT sign-in could not be renewed \(network or service problem\)\. '
+        r'Try again shortly\.',
+    (l10n, _) => l10n.modelChatgptRenewal,
+  ),
+];
 
 final _memoryConfig = RegExp(
   r'^Workspace memory configuration: (unknown fields were ignored|invalid '
@@ -191,7 +261,12 @@ final agentSentences = <(String, _Words)>[
   ),
   (
     r'Model (\S+) failed \((.*)\); switching to (\S+)',
-    (l10n, v) => l10n.agentModelSwitched(v[0], v[1], v[2]),
+    (l10n, v) => l10n.agentModelSwitched(
+      v[0],
+      // The sentence goes into brackets, without its full stop.
+      (_modelError(l10n, v[1]) ?? v[1]).replaceFirst(RegExp(r'。$'), ''),
+      v[2],
+    ),
   ),
   (
     r'Invalid goal history; corrupted snapshots were skipped\.',

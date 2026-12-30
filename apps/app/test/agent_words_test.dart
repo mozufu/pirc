@@ -10,9 +10,9 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 /// The agent's literals as they read: line continuations joined, every format
 /// place filled with a number.
-final _literals = [
+List<String> _literalsOf(String crate) => [
   for (final file in Directory(
-    '../../crates/pirc-agent/src',
+    '../../crates/$crate/src',
   ).listSync(recursive: true).whereType<File>())
     if (file.path.endsWith('.rs'))
       for (final match in RegExp(
@@ -24,6 +24,8 @@ final _literals = [
             .replaceAll(RegExp(r'\{[^{}]*\}'), '5')
             .replaceAll(r'\"', '"'),
 ];
+
+final _literals = _literalsOf('pirc-agent');
 
 void main() {
   final zh = lookupAppLocalizations(const Locale('zh'));
@@ -44,8 +46,33 @@ void main() {
     }
   });
 
+  test('why a model did not answer is pirc\'s own and reads in Chinese', () {
+    final literals = [
+      for (final crate in ['pirc-llm-types', 'pirc-llm', 'pirc-providers'])
+        ..._literalsOf(crate),
+    ];
+    for (final (pattern, _) in modelSentences) {
+      final whole = RegExp('^(?:$pattern)\$');
+      final found = literals.where(whole.hasMatch).toList();
+      expect(found, isNotEmpty, reason: pattern);
+      expect(agentNotice(zh, found.first), matches(chinese), reason: pattern);
+      expect(agentNotice(en, found.first), found.first);
+    }
+  });
+
   test('the values stay in the words', () {
     for (final (sent, shown) in [
+      (
+        'Model p/a failed (Model provider request failed (HTTP 402): no '
+            'balance left.); switching to q/b',
+        '模型 p/a 失敗（模型要求失敗（HTTP 402）：餘額不足），改用 q/b',
+      ),
+      (
+        'Model provider request failed (HTTP 404): the model was not found. '
+            'Provider said: [model_not_found] No such model.',
+        '模型要求失敗（HTTP 404）：找不到這個模型。'
+            '供應商的說明：[model_not_found] No such model.',
+      ),
       (
         'features.autoMode.mode is not valid; read-only is used.',
         'features.autoMode.mode 的值不正確；改用 read-only。',

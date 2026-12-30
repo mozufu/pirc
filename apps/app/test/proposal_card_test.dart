@@ -37,8 +37,8 @@ void main() {
       '你的決定會立即儲存',
     ],
     'calendar': [
-      '提議的活動：Quarterly planning',
-      '目前的活動：',
+      '提議的事件：Quarterly planning',
+      '目前的事件：',
       '地點：Room 1',
       '核准後：',
       '2026年10月22日',

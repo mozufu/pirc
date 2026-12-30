@@ -2798,6 +2798,102 @@ abstract class AppLocalizations {
   /// **'Background task: {summary}'**
   String agentBackgroundTask(String summary);
 
+  /// No description provided for @modelOverloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider is overloaded.'**
+  String get modelOverloaded;
+
+  /// No description provided for @modelRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The model provider refused or filtered this answer.'**
+  String get modelRefused;
+
+  /// No description provided for @modelNoBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider request failed (HTTP 402): no balance left.'**
+  String get modelNoBalance;
+
+  /// No description provided for @modelNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider request failed (HTTP 404): the model was not found.'**
+  String get modelNotFound;
+
+  /// No description provided for @modelFailedStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider request failed (HTTP {status}).'**
+  String modelFailedStatus(String status);
+
+  /// No description provided for @modelFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider request failed.'**
+  String get modelFailed;
+
+  /// No description provided for @modelFailedCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Model request failed; check backend configuration or sign in again.'**
+  String get modelFailedCheck;
+
+  /// No description provided for @modelRateLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Model provider rate limit reached.'**
+  String get modelRateLimit;
+
+  /// No description provided for @modelTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Model request timed out.'**
+  String get modelTimedOut;
+
+  /// No description provided for @modelNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Model network request failed.'**
+  String get modelNetwork;
+
+  /// No description provided for @modelContextFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Model context window exceeded.'**
+  String get modelContextFull;
+
+  /// No description provided for @modelNotAStream.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider\'s answer was not an event stream.'**
+  String get modelNotAStream;
+
+  /// No description provided for @modelChatgptLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Your ChatGPT plan\'s usage limit is reached. Open Manage usage to check it: {url}'**
+  String modelChatgptLimit(String url);
+
+  /// No description provided for @modelChatgptEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Your ChatGPT sign-in ended. Sign in again in Settings, under model providers.'**
+  String get modelChatgptEnded;
+
+  /// No description provided for @modelChatgptRenewal.
+  ///
+  /// In en, this message translates to:
+  /// **'The ChatGPT sign-in could not be renewed (network or service problem). Try again shortly.'**
+  String get modelChatgptRenewal;
+
+  /// No description provided for @modelProviderSaid.
+  ///
+  /// In en, this message translates to:
+  /// **'{words} Provider said: {detail}'**
+  String modelProviderSaid(String words, String detail);
+
   /// No description provided for @questionInputPlaceholder.
   ///
   /// In en, this message translates to:
