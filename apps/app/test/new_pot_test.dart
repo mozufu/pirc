@@ -203,7 +203,7 @@ Map<String, Object?> _defaults({String name = 'Researcher'}) => {
     'workLocations': <Object?>[],
     'maxConcurrentWorks': 2,
     'budgetMoneyMonthMicros': 20000000,
-    'budgetTokensDay': 2000000,
+    'budgetTokensDay': 5000000,
   },
   'models': {
     'main': {'provider': 'anthropic', 'model': 'claude-sonnet'},

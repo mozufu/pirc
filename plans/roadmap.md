@@ -915,7 +915,8 @@ components.
   When the model changes and its list lacks the chosen level, the nearest lower
   level is chosen. "Adjust by itself" is `thinkingAuto`.
 - **Budgets** (E9): money per month in US dollars (sent as micro-dollars) and tokens
-  per day. A new pot starts with US$20 per month and 2,000,000 tokens per day. Either
+  per day. A new pot starts with US$20 per month and 5,000,000 tokens per day (2,000,000
+  until 2026-12-30). Either
   limit can be switched off, not both: the step shows two switches and the last one
   on cannot be turned off. Subscription usage counts in money only when "show
   API-equivalent price" is on (P20), so the token limit is the one that always
@@ -982,7 +983,8 @@ components.
      old picture.
    - Budgets: a pot's money and token limits may each be `null` (off), both only
      by the user's confirmation (owner, 2026-12-23; [`pots.md`](pots.md));
-     new pots default to US$20 a month and 2,000,000 tokens a day. At 80 % of either
+     new pots default to US$20 a month and 5,000,000 tokens a day (2,000,000 until
+     2026-12-30). At 80 % of either
      limit, `pot.context` adds a budget notice to the pot's next run; when either is
      used up, the user gets a push and the pot's direct thread a system notice, once
      per window.

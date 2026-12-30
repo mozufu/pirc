@@ -2022,7 +2022,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                 onChanged: (text) =>
                     _set(_draft.copyWith(tokens: _tokens(text))),
                 style: formFieldStyle(context, size: PircType.input.size),
-                decoration: plainField(context, '2000000'),
+                decoration: plainField(context, '$defaultPotTokensDay'),
               ),
               suffix: l10n.potBudgetTokenUnit,
             ),

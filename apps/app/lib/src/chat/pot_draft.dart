@@ -66,6 +66,9 @@ const _keep = Object();
 /// Characters as the Gateway counts them: Unicode scalars after trimming.
 int potTextLength(String value) => value.trim().runes.length;
 
+/// The daily token limit a new pot starts with.
+const defaultPotTokensDay = 5000000;
+
 /// Everything the four steps edit, kept whole while the user moves
 /// between steps. Step 7 (pot settings, E24) edits the same draft and
 /// saves each section on its own ([profile], [work], [permissions],
@@ -91,7 +94,7 @@ class PotDraft {
     this.moneyOn = true,
     this.moneyMicros = 20000000,
     this.tokensOn = true,
-    this.tokens = 2000000,
+    this.tokens = defaultPotTokensDay,
     this.noLimitsConfirmed = false,
     this.reviewIntervalS,
     this.reviewPicked = false,
@@ -137,7 +140,7 @@ class PotDraft {
       moneyOn: p.budgetMoneyMonthMicros != null,
       moneyMicros: p.budgetMoneyMonthMicros ?? 20000000,
       tokensOn: p.budgetTokensDay != null,
-      tokens: p.budgetTokensDay ?? 2000000,
+      tokens: p.budgetTokensDay ?? defaultPotTokensDay,
       reviewIntervalS: pot.autonomy.intervalS,
       reviewPicked: true,
       main: pot.models.main,
@@ -391,7 +394,9 @@ class PotDraft {
     budgetMoneyMonthMicros: moneyOn
         ? (moneyMicros > 0 ? moneyMicros : 20000000)
         : null,
-    budgetTokensDay: tokensOn ? (tokens > 0 ? tokens : 2000000) : null,
+    budgetTokensDay: tokensOn
+        ? (tokens > 0 ? tokens : defaultPotTokensDay)
+        : null,
   );
 
   /// Work models only when it may start work.
