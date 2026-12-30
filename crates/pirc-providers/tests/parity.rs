@@ -290,6 +290,18 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
         body["thinking"] = json!({ "type": "adaptive", "display": "summarized" });
         body["output_config"] = json!({ "effort": "low" });
     }
+    // The native Anthropic route sends the thinking fields of the pi route,
+    // not the TS gateway's: thinking is summarized, and turned off by name.
+    if name.starts_with("native_") {
+        for request in expected["requests"].as_array_mut().into_iter().flatten() {
+            let body = &mut request["body"];
+            if body["thinking"].is_object() {
+                body["thinking"]["display"] = json!("summarized");
+            } else if ["native_history", "native_thinking_off"].contains(&name) {
+                body["thinking"] = json!({ "type": "disabled" });
+            }
+        }
+    }
     let mut problems = Vec::new();
     let mut actual_message = unsubstitute(&serde_json::to_value(&message).unwrap());
     actual_message["timestamp"] = json!(0);

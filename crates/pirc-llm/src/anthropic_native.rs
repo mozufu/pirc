@@ -225,9 +225,15 @@ fn anthropic_body(request: &StreamRequest<'_>) -> Map<String, Value> {
             body.insert("tool_choice".to_owned(), json!({ "type": "none" }));
         }
     }
+    // The thinking fields follow the other Anthropic path (pi-ai), not the
+    // gateway's TypeScript transport: newer models show no thinking text
+    // without `display`, and think unless told not to.
     if request.model.reasoning && request.options.thinking != ThinkingLevel::Off {
         if flags.adaptive_thinking {
-            body.insert("thinking".to_owned(), json!({ "type": "adaptive" }));
+            body.insert(
+                "thinking".to_owned(),
+                json!({ "type": "adaptive", "display": "summarized" }),
+            );
             body.insert(
                 "output_config".to_owned(),
                 json!({ "effort": effort(request.model, request.options.thinking) }),
@@ -236,8 +242,21 @@ fn anthropic_body(request: &StreamRequest<'_>) -> Map<String, Value> {
             let budget = budget(request.options.thinking).min(i128::from(max_tokens) - 1);
             body.insert(
                 "thinking".to_owned(),
-                json!({ "type": "enabled", "budget_tokens": budget }),
+                json!({ "type": "enabled", "budget_tokens": budget, "display": "summarized" }),
             );
+        }
+    } else if request.model.reasoning {
+        let off = request
+            .model
+            .thinking_level_map
+            .as_ref()
+            .and_then(|map| map.get("off"));
+        if off != Some(&None) {
+            body.insert("thinking".to_owned(), json!({ "type": "disabled" }));
+        } else if flags.adaptive_thinking {
+            // `off: null`: the model cannot stop thinking and refuses
+            // `disabled`, so ask for the least effort instead.
+            body.insert("output_config".to_owned(), json!({ "effort": "low" }));
         }
     }
     body
@@ -967,7 +986,44 @@ mod tests {
                 assert_eq!(body["thinking"]["budget_tokens"], 8191);
             }
             request.options.thinking = ThinkingLevel::Off;
-            assert!(!anthropic_body(&request).contains_key("thinking"));
+            assert_eq!(
+                anthropic_body(&request)["thinking"],
+                json!({ "type": "disabled" })
+            );
+        }
+    }
+
+    #[test]
+    fn thinking_fields_match_the_other_anthropic_path() {
+        let mut fixture = RuntimeFixture::new();
+        fixture.model.reasoning = true;
+        fixture.model.max_tokens = 8192;
+        for adaptive in [true, false] {
+            fixture.endpoint.compat =
+                serde_json::from_value(json!({"forceAdaptiveThinking": adaptive})).unwrap();
+            fixture.model.thinking_level_map = None;
+            let mut request = fixture.request();
+            request.options.thinking = ThinkingLevel::High;
+            assert_eq!(
+                anthropic_body(&request)["thinking"]["display"],
+                "summarized"
+            );
+            request.options.thinking = ThinkingLevel::Off;
+            let body = anthropic_body(&request);
+            assert_eq!(body["thinking"], json!({"type": "disabled"}));
+            assert!(!body.contains_key("output_config"));
+
+            // A model that cannot stop thinking refuses `disabled`.
+            fixture.model.thinking_level_map =
+                Some(serde_json::from_value(json!({"off": null})).unwrap());
+            let mut request = fixture.request();
+            request.options.thinking = ThinkingLevel::Off;
+            let body = anthropic_body(&request);
+            assert!(!body.contains_key("thinking"));
+            assert_eq!(
+                body.get("output_config"),
+                adaptive.then(|| json!({"effort": "low"})).as_ref()
+            );
         }
     }
 
@@ -985,7 +1041,7 @@ mod tests {
             match expected {
                 Some(budget) => assert_eq!(
                     body["thinking"],
-                    json!({ "type": "enabled", "budget_tokens": budget })
+                    json!({ "type": "enabled", "budget_tokens": budget, "display": "summarized" })
                 ),
                 None => assert!(!body.contains_key("thinking")),
             }
@@ -1005,7 +1061,10 @@ mod tests {
         let mut request = fixture.request();
         request.options.thinking = ThinkingLevel::High;
         let body = anthropic_body(&request);
-        assert_eq!(body["thinking"], json!({ "type": "adaptive" }));
+        assert_eq!(
+            body["thinking"],
+            json!({ "type": "adaptive", "display": "summarized" })
+        );
         assert_eq!(body["output_config"], json!({ "effort": "high" }));
     }
 
