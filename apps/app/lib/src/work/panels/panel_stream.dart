@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
+import '../../connection/reconnect.dart';
 import '../../diagnostics/shown_error.dart';
 
 /// A terminal or browser stream that attaches again by itself. The stream
@@ -23,10 +24,17 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// one brings is closed or ignored.
   int _current = 0;
 
+  /// An attempt is on its way.
+  bool _opening = false;
+
+  /// The longest one attempt may take, as for the other event sockets.
+  static const connectTimeout = Duration(seconds: 15);
+
   /// The stream ended and the next one has not answered yet.
   bool cut = false;
 
-  /// The Gateway refused the stream for good: its close code (4403, 4404).
+  /// The Gateway refused the stream for good: its close code (4403, 4404),
+  /// also for an attempt it answered with 403 or 404.
   int? refused;
 
   /// The first connection has not settled yet.
@@ -54,9 +62,19 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     });
   }
 
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(reconnectSignalProvider, (_, _) {
+      // Only a stream that is waiting or trying: not a live or stopped one.
+      if (_retry != null || _opening) retryStream();
+    });
+  }
+
   /// No further attempt: the stream has nothing left to say (an exit).
   void stopStream() {
     _current++;
+    _opening = false;
     _retry?.cancel();
     _retry = null;
     _drop();
@@ -77,8 +95,22 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     _drop();
     final transport = ref.read(connectionProvider).connection?.transport;
     if (transport == null) return _lost();
+    _opening = true;
     try {
-      final socket = await transport.connectEvents(Uri(path: streamPath));
+      final pending = transport.connectEvents(Uri(path: streamPath));
+      final socket = await pending.timeout(
+        connectTimeout,
+        onTimeout: () {
+          // Close the socket if the abandoned attempt still succeeds.
+          unawaited(
+            pending.then(
+              (abandoned) => abandoned.close(1000, 'Timed out'),
+              onError: (Object _) {},
+            ),
+          );
+          throw const TransportException('Panel socket connect timed out');
+        },
+      );
       if (!mounted || attempt != _current) {
         unawaited(socket.close());
         return;
@@ -94,12 +126,26 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     } on PircException catch (error) {
       if (!mounted || attempt != _current) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
+      // Refused for good, as by the close codes. A browser hides the status.
+      if (error case EventSocketRefused(
+        :final status?,
+      ) when status == 403 || status == 404) {
+        setState(() {
+          cut = false;
+          connectFailure = null;
+          refused = 4000 + status;
+        });
+        return;
+      }
       // No answer or a refused upgrade is tried again; anything else is
       // said as it is.
       setState(() => connectFailure = ShownError.of(error));
       if (error is TransportException) _lost();
     } finally {
-      if (mounted && connecting) setState(() => connecting = false);
+      if (attempt == _current) {
+        _opening = false;
+        if (mounted && connecting) setState(() => connecting = false);
+      }
     }
   }
 

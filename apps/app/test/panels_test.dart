@@ -28,6 +28,11 @@ import 'support/session_fixture.dart';
 const _base = '/api/sessions/s2';
 const _menuKey = ValueKey<String>('pirc-select-menu');
 
+Iterable<FakeEventSocket> _browserSockets(dynamic s) =>
+    (s.gateway!.sockets as List<FakeEventSocket>).where(
+      (socket) => socket.target.path == '$_base/browser/stream',
+    );
+
 /// Panel replies with content.
 final _full = <String, Object?>{
   'files': {
@@ -987,6 +992,85 @@ void main() {
         },
       );
       expect(find.text('Host is offline'), findsOneWidget);
+    });
+
+    for (final (status, panel, text) in [
+      (403, PanelSection.browser, 'The browser is not available on this host.'),
+      (404, PanelSection.browser, 'The browser is not available on this host.'),
+    ]) {
+      appTest('browser: a $status on the stream is not tried again', (
+        tester,
+      ) async {
+        final s = await _open(
+          tester,
+          panel,
+          socketErrors: {
+            '$_base/browser/stream': EventSocketRefused(
+              status,
+              'Event socket refused ($status)',
+            ),
+          },
+        );
+        expect(find.text(text), findsOneWidget);
+        expect(find.text('Disconnected. Reconnecting…'), findsNothing);
+        s.gateway!.connectErrors.clear();
+        await tester.pump(const Duration(minutes: 1));
+        await tester.pumpAndSettle();
+        expect(_browserSockets(s), isEmpty);
+      });
+    }
+
+    appTest('browser: no answer and a server error are tried again', (
+      tester,
+    ) async {
+      final s = await _open(
+        tester,
+        PanelSection.browser,
+        socketErrors: {
+          '$_base/browser/stream': const EventSocketRefused(
+            502,
+            'Event socket refused (502)',
+          ),
+        },
+      );
+      expect(find.text('Disconnected. Reconnecting…'), findsOneWidget);
+      s.gateway!.connectErrors.clear();
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(_browserSockets(s), hasLength(1));
+    });
+
+    appTest('browser: an attempt with no answer is given up and repeated', (
+      tester,
+    ) async {
+      final s = await _open(tester, PanelSection.browser);
+      s.gateway!.connectGate = Completer<void>();
+      s.gateway!.socket('$_base/browser/stream')!.serverClose(1011);
+      await tester.pump(const Duration(seconds: 2));
+      expect(_browserSockets(s), hasLength(2));
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 40));
+      expect(_browserSockets(s).length, greaterThan(2));
+      s.gateway!.connectGate!.complete();
+      s.gateway!.connectGate = null;
+      await tester.pumpAndSettle();
+    });
+
+    appTest('browser: coming back to the app tries at once', (tester) async {
+      final s = await _open(tester, PanelSection.browser);
+      s.gateway!.connectErrors['$_base/browser/stream'] =
+          const EventSocketRefused(503, 'Event socket refused (503)');
+      s.gateway!.socket('$_base/browser/stream')!.serverClose(1011);
+      await tester.pump();
+      // Long enough for the backoff to grow past the next step.
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pump(const Duration(minutes: 2));
+      s.gateway!.connectErrors.clear();
+      final before = _browserSockets(s).length;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(_browserSockets(s).length, before + 1);
     });
 
     appTest('browser: a 401 on the stream opens pairing', (tester) async {
