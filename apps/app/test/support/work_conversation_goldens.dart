@@ -14,7 +14,7 @@ import 'work_fixtures.dart';
 ///   the pending question and failed turn dominant, and the composer keeps
 ///   only Stop.
 /// - [takenOver]: the pot was taken over; the quiet banner links back, and
-///   the running composer offers send and stop together with steer / queue.
+///   the running composer offers one button to stop, or to send what is typed.
 /// - [largeText]: the compact row with a long pot name at the largest text
 ///   size, with the same question and error priority.
 enum WorkConversationScene {
@@ -179,17 +179,11 @@ void runWorkConversationGoldens({required bool chinese}) {
           if (scene == WorkConversationScene.takenOver) {
             expect(find.byKey(const Key('pot-bar')), findsNothing);
             expect(find.byKey(const Key('pot-bar-taken-over')), findsOneWidget);
-            expect(find.byKey(const Key('stop-button')), findsOneWidget);
+            // A typed draft makes the one button send; Steer or Queue is on
+            // its hold chooser.
+            expect(find.byKey(const Key('stop-button')), findsNothing);
             expect(find.byTooltip(chinese ? '送出' : 'Send'), findsOneWidget);
-            if (width >= 700) {
-              expect(find.text(chinese ? '排隊' : 'Queue'), findsOneWidget);
-            } else {
-              expect(
-                find.text(chinese ? '排隊' : 'Queue'),
-                findsNothing,
-                reason: 'compact active work uses the send gestures',
-              );
-            }
+            expect(find.text(chinese ? '排隊' : 'Queue'), findsNothing);
           } else {
             expect(find.byKey(const Key('pot-bar')), findsOneWidget);
             expect(

@@ -27,10 +27,12 @@ import 'work_fixtures.dart';
 /// - [bubbleMenu]: a bubble's action menu, opened by long press on narrow
 ///   touch layouts and by right-click on the desktop layout.
 /// - [chatLargeEditor]: the shared large editor opened from a long Chat draft.
-/// - [workFocused]: the editable Work composer with a draft, model and shield.
+/// - [workFocused]: the editable Work composer with a draft and model; the
+///   shield is hidden outside full access.
 /// - [workFullAccess]: the collapsed Work composer warning for full access.
-/// - [workQueueChoice]: compact active Work with the long-press queue choice
-///   overlay held open from Send.
+/// - [workQueueChoice]: active Work with the Steer/Queue chooser held open from
+///   Send, narrow and wide.
+/// - [workSettings]: the Work settings page with the approval modes.
 enum _Scene {
   directComposer('direct_composer'),
   workAttachments('work_attachments'),
@@ -38,7 +40,8 @@ enum _Scene {
   chatLargeEditor('chat_large_editor'),
   workFocused('work_focused'),
   workFullAccess('work_full_access'),
-  workQueueChoice('work_queue_choice');
+  workQueueChoice('work_queue_choice'),
+  workSettings('work_settings');
 
   const _Scene(this.fileName);
   final String fileName;
@@ -711,12 +714,7 @@ Future<void> _workFocusedGolden(
     find.descendant(of: model, matching: find.textContaining('Opus')),
     findsOneWidget,
   );
-  final shield = find.byTooltip(l10n.approvalMode);
-  expect(shield.hitTestable(), findsOneWidget);
-  expect(
-    find.descendant(of: shield, matching: find.byIcon(LucideIcons.shield)),
-    findsOneWidget,
-  );
+  expect(find.byTooltip(l10n.approvalMode), findsNothing);
   expect(tester.takeException(), isNull);
   await expectLater(
     find.byType(MaterialApp),
@@ -856,10 +854,44 @@ Future<void> _workQueueChoiceGolden(
   expect(tester.widget<TextField>(field).controller!.text, draft);
 }
 
+Future<void> _workSettingsGolden(
+  WidgetTester tester, {
+  required String name,
+  required double width,
+  required ThemeMode mode,
+  required bool chinese,
+}) async {
+  final gateway = await _openWork(
+    tester,
+    chinese: chinese,
+    width: width,
+    mode: mode,
+    title: _workTitle(chinese),
+    approvalMode: 'auto',
+  );
+  // The panel behind the sheet lists an empty folder.
+  gateway.json['GET /api/sessions/s2/files'] = (_) => {
+    'path': '',
+    'entries': <Object?>[],
+    'truncated': false,
+  };
+  final l10n = _l10nAt(tester, find.byKey(const Key('composer-field')));
+  await tester.tap(find.byTooltip(l10n.panelsOpen));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('work-settings')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('work-settings-sheet')), findsOneWidget);
+  expect(tester.takeException(), isNull);
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+}
+
 void runInputActionsGoldens({bool chinese = false}) {
   for (final scene in _Scene.values) {
     final widths = scene == _Scene.workQueueChoice
-        ? const [375.0]
+        ? const [375.0, 1300.0]
         : goldenWidths;
     for (final width in widths) {
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -876,6 +908,7 @@ void runInputActionsGoldens({bool chinese = false}) {
             _Scene.workFocused => _workFocusedGolden,
             _Scene.workFullAccess => _workFullAccessGolden,
             _Scene.workQueueChoice => _workQueueChoiceGolden,
+            _Scene.workSettings => _workSettingsGolden,
           };
           await capture(
             tester,

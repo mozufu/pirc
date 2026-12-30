@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/storage.dart';
@@ -210,6 +211,10 @@ void main() {
 
         appTest('conversation $suffix', (tester) async {
           await pump(tester, _conversation(chinese), '/work?open=s2');
+          // The shield is hidden outside full access unless asked for.
+          ProviderScope.containerOf(
+            tester.element(find.byType(MaterialApp)),
+          ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
           await tester.tap(find.byKey(const Key('composer-field')));
           await tester.pumpAndSettle();
           await capture('conversation');
