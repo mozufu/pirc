@@ -38,3 +38,10 @@ changed.
 
 - The owner's own trial of all changed screens, collapsed and open, on Android, Web and
   macOS.
+
+## Comments
+
+- 2026-12-30: with text at double size and the keyboard open, a very low window (a phone on
+  its side, 812 x 375) cuts up to 45 of the message box with attachments, less than before
+  the tiles. The box, the top bar and one line of text do not fit together there: decide
+  what gives way.
