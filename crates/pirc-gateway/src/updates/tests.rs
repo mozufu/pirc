@@ -1317,9 +1317,9 @@ async fn a_hosted_node_without_a_backup_counts_only_for_an_unchanged_schema() {
 
     connect_at(release_schema - 1);
     registered(false);
-    nodes_left::check(&app, "90.0.0").unwrap();
+    nodes_left::check(&app, "90.0.0", "0.11.0").unwrap();
     registered(true);
-    let refused = nodes_left::check(&app, "90.0.0").unwrap_err();
+    let refused = nodes_left::check(&app, "90.0.0", "0.11.0").unwrap_err();
     assert_eq!(refused.code, "update_refused");
     assert!(refused.message.contains("desk"), "{}", refused.message);
     assert!(
@@ -1329,5 +1329,56 @@ async fn a_hosted_node_without_a_backup_counts_only_for_an_unchanged_schema() {
     );
     // Without a schema change a rollback only swaps the release back.
     connect_at(release_schema);
-    nodes_left::check(&app, "90.0.0").unwrap();
+    nodes_left::check(&app, "90.0.0", "0.11.0").unwrap();
+}
+
+/// A participant whose node runs a release between the installed one and the
+/// target cannot take part: the update is refused where it is prepared.
+#[tokio::test]
+async fn a_participant_ahead_of_the_gateway_is_refused_at_prepare() {
+    let github = Github::start().await;
+    let old = at(72 * HOUR);
+    github.index(&index(
+        &at(0),
+        vec![entry("90.0.0", &old, "supported", false)],
+        Vec::new(),
+    ));
+    github.publish("90.0.0", &old, true, false);
+    let (app, _dir) = app_reading_with(
+        &github,
+        &[("PIRC_UPDATER_SOCKET", "/nonexistent/updater.sock")],
+    )
+    .await;
+    check(&app).await.unwrap();
+    let mut host = pirc_protocol::HostReport::this_binary(2103);
+    host.version = "50.0.0".into();
+    let node = crate::nodes::ConnectedNode {
+        updater: None,
+        id: "node".into(),
+        role: pirc_protocol::NodeRole::Node,
+        modes: Vec::new(),
+        workspaces: Vec::new(),
+        connected_at: 0,
+        last_seen_at: 0,
+        host: Some(host),
+        added: Default::default(),
+    };
+    app.nodes.set_test_node(node, |_| Err(ApiError::internal()));
+    app.nodes.participant_seen("node", now_ms());
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/updates/plan",
+        Some("alice"),
+        None,
+        Some(json!({ "version": "90.0.0" })),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (422, Some("update_refused")),
+        "{body}"
+    );
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("node"), "{message}");
 }

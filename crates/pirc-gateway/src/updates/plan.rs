@@ -458,7 +458,7 @@ async fn prepare(
         return Err(ApiError::invalid_input());
     }
     socket_path(&app).ok_or_else(unavailable)?;
-    super::nodes_left::check(&app, &body.version)?;
+    super::nodes_left::check(&app, &body.version, pirc_protocol::host::PRODUCT_VERSION)?;
     let prereleases = super::store::settings(&app.db.lock())?.also_offer_prereleases;
     let response = ask_app(
         &app,
@@ -561,7 +561,7 @@ async fn consent(
     plan.check_consent(&choices, crate::util::now_ms().div_euclid(1000))?;
     // Nodes may have been registered since the plan was prepared; checked
     // before the grant is spent.
-    super::nodes_left::check(&app, &plan.plan.to_version)?;
+    super::nodes_left::check(&app, &plan.plan.to_version, &plan.plan.from_version)?;
     app.management
         .redeem_bound(&identity.user, device_id, &body.grant, &plan)?;
     send_consent(&app, &plan, choices).await
@@ -611,7 +611,7 @@ async fn browser_consent(
         ));
     }
     plan.check_consent(&choices, crate::util::now_ms().div_euclid(1000))?;
-    super::nodes_left::check(&app, &plan.plan.to_version)?;
+    super::nodes_left::check(&app, &plan.plan.to_version, &plan.plan.from_version)?;
     send_consent(&app, &plan, choices).await
 }
 

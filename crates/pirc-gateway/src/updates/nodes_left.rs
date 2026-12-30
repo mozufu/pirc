@@ -81,6 +81,9 @@ pub struct Missing {
     hosted: Vec<String>,
     /// The hosted node the updater there restarts but does not back up.
     unsaved: Option<String>,
+    /// Nodes with a participant whose release is newer than the installed
+    /// one and older than the target.
+    between: Vec<String>,
 }
 
 /// The registered nodes without what an update to `version` needs: a
@@ -91,6 +94,7 @@ pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missin
         nodes: Vec::new(),
         hosted: Vec::new(),
         unsaved: None,
+        between: Vec::new(),
     };
     let covered = app.db.lock().assistant_node()?;
     let registered: Vec<&str> = app.config.node_tokens.keys().map(String::as_str).collect();
@@ -131,7 +135,13 @@ pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missin
         )
     };
     let mut present = app.nodes.participants_present(crate::util::now_ms());
-    present.retain(|id| !held.contains(id) && !cannot_take_part(id));
+    present.retain(|id| !held.contains(id));
+    let between: Vec<String> = present
+        .iter()
+        .filter(|id| cannot_take_part(id))
+        .cloned()
+        .collect();
+    present.retain(|id| !between.contains(id));
     // With several nodes here it cannot be told which one is registered.
     // Without its state in the backup a rollback cannot undo a change to
     // its database, so it takes part only when there is none.
@@ -160,13 +170,14 @@ pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missin
         nodes,
         hosted,
         unsaved,
+        between,
     })
 }
 
-/// Refuses an update to `version` that would leave a registered node
-/// behind (`422 update_refused`, naming them).
-pub fn check(app: &App, version: &str) -> ApiResult<()> {
-    let missing = missing(app, version, None)?;
+/// Refuses an update from `from`, the installed version, to `version` that
+/// would leave a registered node behind (`422 update_refused`, naming them).
+pub fn check(app: &App, version: &str, from: &str) -> ApiResult<()> {
+    let missing = missing(app, version, Some(from))?;
     if missing.nodes.is_empty() {
         return Ok(());
     }
@@ -182,7 +193,7 @@ fn refusal(missing: &Missing, root: Option<&str>) -> String {
     let others: Vec<&str> = missing
         .nodes
         .iter()
-        .filter(|id| Some(*id) != missing.unsaved.as_ref())
+        .filter(|id| Some(*id) != missing.unsaved.as_ref() && !missing.between.contains(id))
         .map(String::as_str)
         .collect();
     let register = |root: &str| {
@@ -215,6 +226,20 @@ fn refusal(missing: &Missing, root: Option<&str>) -> String {
              registering it, {}.",
             here.join(", "),
             register(root)
+        ));
+    }
+    let between: Vec<&str> = missing
+        .nodes
+        .iter()
+        .filter(|id| missing.between.contains(id))
+        .map(String::as_str)
+        .collect();
+    if !between.is_empty() {
+        parts.push(format!(
+            "These nodes run a release between the installed one and this one, so their \
+             updaters cannot take part: {}. Choose their release or a newer one, or put \
+             them on the installed release first.",
+            between.join(", ")
         ));
     }
     if let Some(node) = &missing.unsaved {
@@ -351,6 +376,7 @@ mod tests {
             nodes: vec!["desk".to_owned()],
             hosted: vec!["desk".to_owned()],
             unsaved: None,
+            between: Vec::new(),
         };
         let text = refusal(&missing, Some("/opt/pirc"));
         assert!(

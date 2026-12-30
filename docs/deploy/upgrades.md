@@ -145,7 +145,9 @@ receives that deadline as `until`. After it the step is `lapsed`: update the
 host by hand or include it in the next approved plan. A node without a participant (a host with
 no updater, or before 0.11.0) still blocks a release that changes the node protocol or a
 node's database: update it by hand together with the Gateway (next section). Same-user
-mode only for now: a node host in system mode is updated by hand.
+mode only for now: a node host in system mode is updated by hand. A node host
+whose release is newer than the Gateway's and older than the target cannot take part
+either: preparing or approving such an update is refused and names it.
 
 **During a plan.** Starting at `draining`, the Gateway refuses new runs
 (`409 update_draining`). Reading and Stop still work. You can cancel before
