@@ -365,7 +365,7 @@ impl Services {
             }
         }
 
-        let events = EventHub::new(config.event_buffer_size);
+        let events = EventHub::new();
         let router = Router::new(
             crate::app::routes(&config)
                 .into_iter()

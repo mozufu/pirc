@@ -118,7 +118,6 @@ pub struct NodeConfig {
     pub workspace_memory_dir: PathBuf,
     /// How often the mirror looks for new workspace memory (`PIRC_MEMORY_MIRROR_MS`, 30 s).
     pub memory_mirror_ms: u64,
-    pub event_buffer_size: usize,
     /// Longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`, 8 MiB).
     pub rpc_max_line_bytes: usize,
     pub upload_max_bytes: usize,
@@ -255,7 +254,6 @@ impl NodeConfig {
             agent_args,
             workspaces,
             memory_mirror_ms: integer(env.get("PIRC_MEMORY_MIRROR_MS"), 30_000),
-            event_buffer_size: integer(env.get("PIRC_EVENT_BUFFER_SIZE"), 1000) as usize,
             rpc_max_line_bytes: integer(
                 env.get("PIRC_RPC_MAX_LINE_BYTES"),
                 DEFAULT_RPC_MAX_LINE_BYTES as u64,
