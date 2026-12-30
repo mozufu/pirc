@@ -61,6 +61,7 @@ class _FakeFontSource implements WebFontSource {
     Set<String> failOnce = const {},
     Set<String> failAlways = const {},
     this.manifestFailures = 0,
+    this.refusedFamilies = const {},
   }) : failOnce = {...failOnce},
        failAlways = {...failAlways};
 
@@ -69,6 +70,9 @@ class _FakeFontSource implements WebFontSource {
   final Map<String, Completer<void>> sliceGates;
   final Set<String> failOnce;
   final Set<String> failAlways;
+
+  /// Families the engine cannot read.
+  final Set<String> refusedFamilies;
   int manifestFailures;
   int manifestCalls = 0;
   int activeSlices = 0;
@@ -118,6 +122,7 @@ class _FakeFontSource implements WebFontSource {
     }
     try {
       registered.add(family);
+      if (refusedFamilies.contains(family)) throw StateError('bad $family');
     } finally {
       activeRegisters--;
     }
@@ -681,6 +686,26 @@ void main() {
       () => container.read(webCjkFontsProvider).families.length == 104,
       reason: 'the loaded slices were not applied',
     );
+    expect(container.read(webCjkFontsProvider).fullReady, isFalse);
+  });
+
+  test('a slice the engine refuses is given up like one that fails', () async {
+    final refused = 'PircWebCjk_${_uiSuffixes.length}';
+    final source = _FakeFontSource(_fullManifest(), refusedFamilies: {refused});
+    final scheduler = _FakeIdleScheduler(auto: true);
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(source, scheduler),
+    );
+    addTearDown(container.dispose);
+    final fonts = container.read(webCjkFontsProvider.notifier);
+
+    await fonts.ensureFull();
+    await _waitFor(
+      () => container.read(webCjkFontsProvider).families.length == 104,
+      reason: 'the loaded slices were not applied',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(source.registered.where((family) => family == refused).length, 2);
     expect(container.read(webCjkFontsProvider).fullReady, isFalse);
   });
 

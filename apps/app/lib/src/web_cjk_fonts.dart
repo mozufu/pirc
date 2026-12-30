@@ -929,7 +929,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         if (!_sinceBatch.isRunning ||
             _sinceBatch.elapsed >=
                 ref.read(webFontBackgroundConfigProvider).batch) {
-          await _registerFetched();
+          await _registerFetched(run);
         }
       }();
       _loads[index] = future;
@@ -944,8 +944,8 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   }
 
   /// Registers the background slices that arrived. One that fails is left to
-  /// be fetched again.
-  Future<void> _registerFetched() async {
+  /// be fetched again, and counts as a failed attempt of [run].
+  Future<void> _registerFetched(_BackgroundRun run) async {
     final source = ref.read(webFontSourceProvider);
     final timeout = ref.read(webFontLoadTimeoutProvider);
     _sinceBatch
@@ -959,6 +959,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         await source.registerFamily(family, bytes).timeout(timeout);
       } catch (_) {
         _loads.remove(index);
+        run.failed(index);
         continue;
       }
       if (!ref.mounted) return;
@@ -997,7 +998,6 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         _publish();
         return;
       }
-      final attempts = <int, int>{};
       var pending = remaining;
       var firstSlice = true;
       while (_canRun(run) && pending.isNotEmpty) {
@@ -1016,7 +1016,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
           } on _BackgroundCancelled {
             return;
           } catch (_) {
-            attempts[index] = (attempts[index] ?? 0) + 1;
+            run.failed(index);
           }
         }
         if (_fetched.isNotEmpty) {
@@ -1024,7 +1024,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
             return;
           }
           if (!await _acquireIdleWindow(run)) return;
-          await _registerFetched();
+          await _registerFetched(run);
           if (!ref.mounted) return;
         }
         final missing = [
@@ -1037,7 +1037,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
           return;
         }
         if (missing.any(
-          (index) => (attempts[index] ?? 0) >= config.maxAttempts,
+          (index) => (run.attempts[index] ?? 0) >= config.maxAttempts,
         )) {
           // What did load is used; the misses are tried again later.
           _publish();
@@ -1063,6 +1063,10 @@ class _BackgroundCancelled implements Exception {
 
 class _BackgroundRun {
   bool cancelled = false;
+
+  /// How often each slice failed to arrive or to register.
+  final Map<int, int> attempts = {};
+  void failed(int index) => attempts[index] = (attempts[index] ?? 0) + 1;
   WebFontIdleTask? idleTask;
   Timer? delayTimer;
   Completer<void>? delayCompleter;
