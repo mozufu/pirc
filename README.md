@@ -11,30 +11,32 @@ A private, self-hosted workspace for persistent coding-agent sessions and named 
 > - The 0.11.0 cutover does not migrate state from 0.10.x or earlier and does not support old clients. Updates starting from 0.11.0 will keep state.
 > - Parts of this repository still describe or contain the old product. The old parts are deleted milestone by milestone.
 >
-> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). To try or test the rewrite, use the pre-release [`v0.11.0-alpha.1`](#pirc-0110-alpha1) rather than the tip of `main`, so that a failure points at one known state. The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
+> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). To try or test the rewrite, use the pre-release [`v0.11.0-alpha.2`](#pirc-0110-alpha2) rather than the tip of `main`, so that a failure points at one known state. The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
 
-## pirc 0.11.0-alpha.1
+## pirc 0.11.0-alpha.2
 
-The first alpha of 0.11.0 (2026-12-25), for trying the rewrite on your own machines. It has the four tabs, pots and groups, Work sessions, the calendar and updates from the app. New since `0.11.0-dev.2`:
+The second alpha of 0.11.0, for trying the rewrite on your own machines. It has the four tabs, pots and groups, Work sessions, the calendar and updates from the app. It is mostly corrections, area by area. New since `0.11.0-alpha.1`:
 
-- **Pair a phone or a Mac from the browser.** Scan the QR code under **Settings → Devices**, approve in the signed-in browser and type the 6-digit code.
-- **A Mac app and an Android app that updates itself.**
-- **Opens with what it last showed**, also with a bad connection, and keeps a message that could not be sent as a draft.
-- **Your own Claude Code or Antigravity CLI in Work**, on a node where you installed it and signed in ([Claude Code](docs/guides/claude-code.md) on Linux, [Antigravity](docs/guides/antigravity.md) on Linux and macOS).
-- **OpenAI's official Sign in with ChatGPT**, and a slider for when long conversations are compacted.
-- **A shorter Docker install**: `setup.sh` writes the settings, secrets and proxy example, and Compose can serve the Web app too.
-- **Many fixes** for stopping, retrying, large images and very long conversations. The [changelog](CHANGELOG.md#0110-alpha1---2026-12-25) lists them all.
+- **A new message box.** Pictures and files show as previews, a tap opens a picture on the whole screen, and Send and Stop are one button.
+- **Steer or queue.** While a run works, hold **Send** and drag up to choose whether the agent sees the message at once or after its work.
+- **Stop ends everything a run started**, and a run that was cut keeps what it had written.
+- **Nothing gets lost.** First messages, questions of pots, answers that were cut off and drafts stay until you decide about them.
+- **Conversations that stay current** after a lost connection, and long ones that open faster.
+- **Updates across several hosts** that finish or go back after an interruption and name each host's state.
+- **More of the app in your language**, with better support for input methods, large text and screen readers.
+
+The [changelog](CHANGELOG.md#0110-alpha2---2026-12-30) lists everything.
 
 | To install                                | Use                                                                                                                            |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Servers with Docker on Linux              | [Docker Compose](docs/deploy/docker.md#install), from a checkout of the tag `v0.11.0-alpha.1`                                  |
+| Servers with Docker on Linux              | [Docker Compose](docs/deploy/docker.md#install), from a checkout of the tag `v0.11.0-alpha.2`                                  |
 | Servers without Docker                    | [Linux quick start](docs/deploy/quickstart-linux.md), [macOS node](docs/deploy/macos-node.md) or [NixOS](docs/deploy/nixos.md) |
-| Android 10 or later, 64-bit ARM           | `pirc-0.11.0-alpha.1-beta.apk` from the [release](https://github.com/mozufu/pirc/releases/tag/v0.11.0-alpha.1)                 |
-| Mac with Apple silicon, macOS 13 or later | `pirc-app-v0.11.0-alpha.1-macos-arm64.zip` from the same release; read [pirc for macOS](docs/deploy/macos-app.md) first        |
+| Android 10 or later, 64-bit ARM           | `pirc-0.11.0-alpha.2-beta.apk` from the [release](https://github.com/mozufu/pirc/releases/tag/v0.11.0-alpha.2)                 |
+| Mac with Apple silicon, macOS 13 or later | `pirc-app-v0.11.0-alpha.2-macos-arm64.zip` from the same release; read [pirc for macOS](docs/deploy/macos-app.md) first        |
 
 Before you install it:
 
-- It is a pre-release: back up first, and expect to start fresh at 0.11.0, which does not take over the state of a pre-release. From `0.11.0-dev.2`, read the [upgrade notes](CHANGELOG.md#upgrade-notes) first.
+- It is a pre-release: back up first, and expect to start fresh at 0.11.0, which does not take over the state of a pre-release. From `0.11.0-alpha.1`, read the [upgrade notes](CHANGELOG.md#0110-alpha2---2026-12-30) first: every node takes part in this update.
 - Antigravity and the new ChatGPT sign-in have not been tried with a real account yet.
 - The Mac app is not signed or notarized by Apple.
 
