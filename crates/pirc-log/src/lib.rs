@@ -324,12 +324,17 @@ pub fn init_file(dir: Option<&Path>, name: &str) {
 
 /// From now on, a panic of this program is also a line: where it happened,
 /// never its message, which can quote what the program was working on. Rust's
-/// own report still goes to stderr alone.
+/// own report still goes to stderr alone. The line is in the file before the
+/// hook returns: a panic of the main thread ends the program.
 pub fn log_panics() {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         report(panic);
         panic_line(panic.location()).emit();
+        // The log thread cannot wait for itself.
+        if std::thread::current().name() != Some(file::WRITER) {
+            flush();
+        }
     }));
 }
 
@@ -632,5 +637,60 @@ mod tests {
         assert!(found.contains(&format!("src/lib.rs:{line}:")), "{found}");
         assert!(found.contains(r#""level":50"#), "{found}");
         assert!(!lines.join("\n").contains("private words"));
+    }
+
+    /// Set for the copy of this test program that the next test starts.
+    const PANIC_DIR: &str = "PIRC_LOG_TEST_PANIC_DIR";
+
+    /// The program of the next test: a log file whose thread is behind, then a
+    /// panic and an end that waits for nothing.
+    #[test]
+    fn a_program_that_panics_and_ends() {
+        let Some(dir) = std::env::var_os(PANIC_DIR) else {
+            return;
+        };
+        let dir = Path::new(&dir);
+        init_file(Some(dir), "panic.jsonl");
+        log_panics();
+        for _ in 0..3000 {
+            info("a line ahead of the panic");
+        }
+        // Held by another writer, so the log thread cannot go on: its own
+        // panic must not wait for it.
+        let held = std::fs::File::open(dir.join("panic.jsonl")).unwrap();
+        held.lock().unwrap();
+        info("one more line behind the lock");
+        let started = Instant::now();
+        let writer = std::thread::Builder::new()
+            .name(file::WRITER.to_owned())
+            .spawn(|| panic!("in the log thread"))
+            .unwrap();
+        assert!(writer.join().is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        held.unlock().unwrap();
+        assert!(std::panic::catch_unwind(|| panic!("in any thread")).is_err());
+        std::process::exit(0);
+    }
+
+    #[test]
+    fn a_panic_s_line_is_in_the_file_when_the_program_ends() {
+        let dir = std::env::temp_dir().join(format!("pirc-log-panic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::a_program_that_panics_and_ends"])
+            .env(PANIC_DIR, &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let text = std::fs::read_to_string(dir.join("panic.jsonl")).unwrap();
+        // Both panics, the second as the last line.
+        assert!(
+            text.lines().last().unwrap().contains(r#""event":"panic""#),
+            "{}",
+            text.lines().count()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

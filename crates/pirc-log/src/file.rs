@@ -24,6 +24,8 @@ const FILES: usize = 5;
 const QUEUE: usize = 4096;
 /// How long the end of the program waits for the writer.
 const FLUSH_WAIT: Duration = Duration::from_secs(2);
+/// The name of the thread that appends the lines.
+pub(super) const WRITER: &str = "log-file";
 
 enum Message {
     Line(String),
@@ -58,7 +60,7 @@ pub(super) fn init(dir: &Path, name: &str) {
         return;
     }
     let writer = std::thread::Builder::new()
-        .name("log-file".to_owned())
+        .name(WRITER.to_owned())
         .spawn(move || write_lines(&mut sink, &receive));
     if let Err(error) = writer {
         report(&error.kind().to_string());
