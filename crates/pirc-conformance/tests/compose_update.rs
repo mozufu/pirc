@@ -240,6 +240,53 @@ fn plan_of(seen: &Value) -> (Option<String>, Option<(String, String)>, bool) {
     (active, last, seen["draining"] == true)
 }
 
+/// The poison workspace of a scenario. The scenarios after it run on the same
+/// install, and a build's migration fails while it is there, so it is removed
+/// however the scenario ends.
+struct Poison {
+    url: String,
+    headers: Vec<(&'static str, String)>,
+    id: Option<String>,
+}
+
+impl Drop for Poison {
+    fn drop(&mut self) {
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let url = self.url.clone();
+        let headers = std::mem::take(&mut self.headers);
+        // Its own runtime on its own thread: `drop` cannot await, also while
+        // the test is failing.
+        let removal = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(async {
+                let api = Api::new(url);
+                let path = format!("/api/workspaces/{id}");
+                // The Gateway may be in the middle of being replaced.
+                let deadline = Instant::now() + Duration::from_secs(180);
+                loop {
+                    let answer = api.try_send("DELETE", &path, &headers, None).await;
+                    if matches!(&answer, Ok(seen) if [204, 404].contains(&seen.status)) {
+                        break;
+                    }
+                    if Instant::now() > deadline {
+                        println!("the poison workspace {id} could not be removed");
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+        });
+        if removal.join().is_err() {
+            println!("removing the poison workspace failed");
+        }
+    }
+}
+
 async fn scenario(name: &str, outcome: Outcome, options: Options) {
     let stack = Stack::open().await;
     if options.kill_at.is_some() && stack.kill.is_none() {
@@ -273,11 +320,14 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
     let base = format!("/home/work/work-{name}");
     let work_name = format!("Work {name}");
     let workspace_id = stack.workspace(&work_name, &base).await;
-    let poison_id = if options.poison {
-        Some(stack.workspace(POISON, &format!("{base}-poison")).await)
-    } else {
-        None
+    let mut poison = Poison {
+        url: env("PIRC_STACK_URL"),
+        headers: stack.headers.clone(),
+        id: None,
     };
+    if options.poison {
+        poison.id = Some(stack.workspace(POISON, &format!("{base}-poison")).await);
+    }
     let started = FirstSend::new(&stack.api, &stack.headers)
         .workspace(workspace_id.clone())
         .operation(format!("compose-update-{name}"))
@@ -543,9 +593,8 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
                     && (!options.poison || names.iter().any(|name| name == POISON)),
                 "the state from before the update is back: {names:?}"
             );
-            // The poison is part of the state that came back; the scenarios
-            // after this one run on the same install, so it goes.
-            if let Some(id) = &poison_id {
+            // The poison is part of the state that came back, and goes.
+            if let Some(id) = &poison.id {
                 let (code, body) = stack
                     .send("DELETE", &format!("/api/workspaces/{id}"), None)
                     .await;
@@ -558,6 +607,7 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
                         .any(|name| name == POISON),
                     "the poison workspace is gone"
                 );
+                poison.id = None;
             }
         }
     }
