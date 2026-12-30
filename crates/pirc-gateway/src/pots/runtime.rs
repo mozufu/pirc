@@ -475,12 +475,16 @@ fn claim(
     if super::guard::delivery_blocked(conn, root.as_deref(), from_pot.as_deref(), pot_id)? {
         return Ok(waiting);
     }
+    // A wake may go out more than once under its id: each send is named, so
+    // that the session's copy of an earlier one is not read as this one.
+    let delivery = new_id("dlv");
     let claimed = conn.execute(
         "UPDATE pot_wakes SET state='delivering',
-           details_json=json_remove(details_json,'$.needs','$.refusal','$.admitted')
+           details_json=json_set(
+             json_remove(details_json,'$.needs','$.refusal','$.admitted'),'$.deliveryId',?3)
          WHERE id=?1 AND state='queued'
          AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
-        params![id, pot_id],
+        params![id, pot_id, delivery],
     );
     let run_trust = match claimed {
         // The wake's input enters the context as it is claimed.
@@ -500,6 +504,7 @@ fn claim(
         }
     }
     details["wakeId"] = json!(id);
+    details["deliveryId"] = json!(delivery);
     details["source"] = json!(source);
     // The envelope shows the run's trust: its input and the context it
     // enters (presentation only; the Gateway decides from its own records).
@@ -971,6 +976,8 @@ struct InFlight {
     state: String,
     stop_acked: bool,
     stop_sent_at: i64,
+    /// The name of its latest send; a wake sent by an older Gateway has none.
+    delivery_id: Option<String>,
 }
 
 /// Why a wake is failed when its delivery stays unknown.
@@ -1059,7 +1066,8 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         let conn = app.db.lock();
         conn.query_row(
             "SELECT w.id, COALESCE(w.delivered_at,w.created_at), r.session_id, w.stop_state,
-                    w.state, w.stop_acked_at IS NOT NULL, COALESCE(w.stop_sent_at,0)
+                    w.state, w.stop_acked_at IS NOT NULL, COALESCE(w.stop_sent_at,0),
+                    json_extract(w.details_json,'$.deliveryId')
              FROM pot_wakes w
              JOIN pot_runtime r ON r.pot_id=w.pot_id
              WHERE w.pot_id=?1 AND w.state IN ('delivering','delivered')",
@@ -1073,6 +1081,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     state: r.get(4)?,
                     stop_acked: r.get(5)?,
                     stop_sent_at: r.get(6)?,
+                    delivery_id: r.get(7)?,
                 })
             },
         )
@@ -1105,6 +1114,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         delivered_at,
         stop_acked: acked,
         stop_sent_at,
+        delivery_id,
         ..
     } = wake;
     let found = app.db.lock().get_session(&session_id);
@@ -1116,11 +1126,16 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         Err(error) => return Err(error),
     };
     let is_ours = |message: &Value| {
-        message
-            .get("details")
-            .and_then(|details| details.get("wakeId"))
-            .and_then(Value::as_str)
-            == Some(id.as_str())
+        let said = |key| {
+            message
+                .get("details")
+                .and_then(|details| details.get(key))
+                .and_then(Value::as_str)
+        };
+        said("wakeId") == Some(id.as_str())
+            && delivery_id
+                .as_deref()
+                .is_none_or(|delivery| said("deliveryId") == Some(delivery))
     };
     let read_at = now_ms();
     let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)

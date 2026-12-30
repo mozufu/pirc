@@ -2773,6 +2773,36 @@ mod runtime {
         );
     }
 
+    /// A wake refused before the model saw it goes out again under the same
+    /// id. Until the Node has written the new copy, the earlier round in the
+    /// session must not settle it.
+    #[tokio::test]
+    async fn an_earlier_copy_of_a_wake_does_not_settle_its_new_delivery() {
+        let (app, _dir, fake, pot) = setup();
+        let first = wake(&app, &pot, "How did the nightly go?");
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let earlier = fake.delivered.lock().unwrap().clone().unwrap();
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_wakes SET state='queued',delivered_at=NULL WHERE id=?1",
+                [&first],
+            )
+            .unwrap();
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let later = fake.delivered.lock().unwrap().replace(earlier).unwrap();
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let waiting = runtime::wake(&app.db.lock(), &first).unwrap();
+        assert_eq!(waiting.state, "delivered", "{waiting:?}");
+        *fake.delivered.lock().unwrap() = Some(later);
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            runtime::wake(&app.db.lock(), &first).unwrap().state,
+            "settled"
+        );
+    }
+
     #[tokio::test]
     async fn the_gateway_assigns_wake_origins_from_routing_metadata() {
         let (app, _dir, _fake, pot) = setup();
