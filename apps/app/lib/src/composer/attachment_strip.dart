@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../work/composer/attachments.dart';
 import 'composer_input.dart';
+import 'image_viewer.dart';
 
 /// The height of a tile, and of one in a short window.
 const attachmentTileHeight = 104.0;
@@ -35,7 +36,8 @@ const _pictureTypes = {'image/png', 'image/jpeg', 'image/webp', 'image/gif'};
 /// The files waiting to be sent, shared by the work composer and a new
 /// conversation: one strip of tiles that scrolls sideways. A picture shows
 /// itself; any other file, and a picture that cannot be read, is a card with
-/// its name. The strip gets lower in a short window, so the field and the
+/// its name. A tap on a picture opens the pictures of the strip on the whole
+/// screen, where they can be removed as well. The strip gets lower in a short window, so the field and the
 /// buttons stay on screen with the keyboard open.
 ///
 /// Adding the first attachment and removing the last one change the height
@@ -63,6 +65,36 @@ class _ComposerAttachmentRowState extends State<ComposerAttachmentRow> {
   /// Files were added and the strip follows its end, where they are, while
   /// their tiles take shape; a drag by the user ends it.
   bool _following = false;
+
+  /// Pictures that did not decode: their tiles are file cards.
+  final _unreadable = <String>{};
+
+  void _open(PendingAttachment tapped) {
+    final l10n = AppLocalizations.of(context);
+    final images = [
+      for (final a in widget.attachments)
+        if (_isPicture(a) && !_unreadable.contains(a.id))
+          ViewerImage(id: a.id, bytes: a.bytes, name: a.name),
+    ];
+    showImageViewer(
+      context,
+      images: images,
+      initial: images.indexWhere((image) => image.id == tapped.id),
+      actions: [
+        ViewerAction(
+          icon: LucideIcons.trash2,
+          label: l10n.imageViewerRemove,
+          removesImage: true,
+          // The row's callback of now: the list changed with every removal.
+          onSelected: (image) {
+            if (!mounted) return false;
+            widget.onDeleted(image.id as String);
+            return true;
+          },
+        ),
+      ],
+    );
+  }
 
   @override
   void didUpdateWidget(ComposerAttachmentRow oldWidget) {
@@ -133,6 +165,8 @@ class _ComposerAttachmentRowState extends State<ComposerAttachmentRow> {
                         short: short,
                         onRemove: () => widget.onDeleted(attachment.id),
                         onShaped: _showEnd,
+                        onUnreadable: () => _unreadable.add(attachment.id),
+                        onOpen: () => _open(attachment),
                       ),
                   ],
                 ),
@@ -204,6 +238,13 @@ class ThumbnailImage extends ImageProvider<ThumbnailImage> {
   int get hashCode => Object.hash(identityHashCode(bytes), box);
 }
 
+/// Whether [a] can be shown as a picture. A file that came back with an unsent
+/// message has no bytes here.
+bool _isPicture(PendingAttachment a) =>
+    a.uploadId == null &&
+    a.bytes.isNotEmpty &&
+    _pictureTypes.contains(a.mimeType);
+
 class _AttachmentTile extends StatefulWidget {
   const _AttachmentTile({
     super.key,
@@ -211,6 +252,8 @@ class _AttachmentTile extends StatefulWidget {
     required this.short,
     required this.onRemove,
     required this.onShaped,
+    required this.onUnreadable,
+    required this.onOpen,
   });
 
   final PendingAttachment attachment;
@@ -219,6 +262,10 @@ class _AttachmentTile extends StatefulWidget {
 
   /// The picture was read and the tile took its shape.
   final VoidCallback onShaped;
+  final VoidCallback onUnreadable;
+
+  /// Opens the picture; a file card has nothing to open.
+  final VoidCallback onOpen;
 
   @override
   State<_AttachmentTile> createState() => _AttachmentTileState();
@@ -233,14 +280,6 @@ class _AttachmentTileState extends State<_AttachmentTile> {
   double? _shape;
   bool _unreadable = false;
   bool _focused = false;
-
-  bool get _isPicture {
-    final a = widget.attachment;
-    // A file that came back with an unsent message has no bytes here.
-    return a.uploadId == null &&
-        a.bytes.isNotEmpty &&
-        _pictureTypes.contains(a.mimeType);
-  }
 
   @override
   void didChangeDependencies() {
@@ -259,7 +298,7 @@ class _AttachmentTileState extends State<_AttachmentTile> {
   }
 
   void _resolve() {
-    if (!_isPicture) {
+    if (!_isPicture(widget.attachment)) {
       _stop();
       _image = null;
       return;
@@ -285,6 +324,7 @@ class _AttachmentTileState extends State<_AttachmentTile> {
       onError: (_, _) {
         if (!mounted) return;
         setState(() => _unreadable = true);
+        widget.onUnreadable();
         widget.onShaped();
       },
     );
@@ -357,6 +397,13 @@ class _AttachmentTileState extends State<_AttachmentTile> {
         SingleActivator(LogicalKeyboardKey.backspace): _RemoveIntent(),
       },
       actions: {
+        if (picture)
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onOpen();
+              return null;
+            },
+          ),
         _RemoveIntent: CallbackAction<_RemoveIntent>(
           onInvoke: (_) {
             widget.onRemove();
@@ -379,6 +426,8 @@ class _AttachmentTileState extends State<_AttachmentTile> {
                 container: true,
                 image: picture,
                 focusable: true,
+                button: picture,
+                onTap: picture ? widget.onOpen : null,
                 label: [attachment.name, if (!picture) ?size].join(', '),
                 child: DecoratedBox(
                   position: DecorationPosition.foreground,
@@ -388,7 +437,15 @@ class _AttachmentTileState extends State<_AttachmentTile> {
                         ? Border.all(color: colors['accent.default'], width: 2)
                         : null,
                   ),
-                  child: ExcludeSemantics(child: body),
+                  child: ExcludeSemantics(
+                    child: picture
+                        ? GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.onOpen,
+                            child: body,
+                          )
+                        : body,
+                  ),
                 ),
               ),
             ),

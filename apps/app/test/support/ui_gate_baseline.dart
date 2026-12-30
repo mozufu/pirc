@@ -11,6 +11,5 @@ const Map<String, Map<String, int>> uiGateBaseline = {
   'apps/app/lib/src/updates/updates.dart': {'overlay': 1},
   'apps/app/lib/src/work/environment/environment_ui.dart': {'overlay': 2},
   'apps/app/lib/src/work/project_screen.dart': {'overlay': 1},
-  'apps/app/lib/src/work/timeline.dart': {'overlay': 1},
   'apps/app/lib/src/work/work_list_screen.dart': {'overlay': 1},
 };

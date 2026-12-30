@@ -7064,6 +7064,12 @@ abstract class AppLocalizations {
   /// **'Image'**
   String get imageLabel;
 
+  /// No description provided for @imageViewerRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get imageViewerRemove;
+
   /// No description provided for @imageUnreadable.
   ///
   /// In en, this message translates to:

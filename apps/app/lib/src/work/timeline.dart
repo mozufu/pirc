@@ -11,6 +11,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../agent_words.dart';
+import '../composer/image_viewer.dart';
 import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
@@ -1440,7 +1441,7 @@ class _AntigravityUsageLine extends StatelessWidget {
 }
 
 /// Images in a message or a tool result: thumbnails up to 240 high; a tap
-/// shows one whole. Data that does not decode shows a note instead.
+/// shows them on the whole screen. Data that does not decode shows a note instead.
 class InlineImages extends StatelessWidget {
   const InlineImages({super.key, required this.images});
 
@@ -1464,30 +1465,29 @@ class InlineImages extends StatelessWidget {
         context,
       ).textTheme.bodySmall?.copyWith(color: colors['text.muted']),
     );
+    final decoded = [for (final image in images) _bytes(image)];
+    final viewable = [
+      for (final (index, bytes) in decoded.indexed)
+        if (bytes != null)
+          ViewerImage(id: index, bytes: bytes, name: l10n.imageLabel),
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: PircSpacing.stackXs),
       child: Wrap(
         spacing: PircSpacing.stackSm,
         runSpacing: PircSpacing.stackSm,
         children: [
-          for (final image in images)
-            if (_bytes(image) case final bytes?)
+          for (final (index, bytes) in decoded.indexed)
+            if (bytes != null)
               Semantics(
                 image: true,
                 button: true,
                 label: l10n.imageLabel,
                 child: GestureDetector(
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => Dialog(
-                      clipBehavior: Clip.antiAlias,
-                      child: InteractiveViewer(
-                        child: Image.memory(
-                          bytes,
-                          errorBuilder: (_, _, _) => unreadable(),
-                        ),
-                      ),
-                    ),
+                  onTap: () => showImageViewer(
+                    context,
+                    images: viewable,
+                    initial: viewable.indexWhere((image) => image.id == index),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(PircRadius.sm),

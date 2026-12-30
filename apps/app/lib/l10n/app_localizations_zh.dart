@@ -3972,6 +3972,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get imageLabel => '圖片';
 
   @override
+  String get imageViewerRemove => '移除';
+
+  @override
   String get imageUnreadable => '無法顯示這張圖片。';
 
   @override

@@ -1184,6 +1184,7 @@
   "recordingSaveFailed": "無法儲存錄影。",
   "recordingPlaybackFailed": "無法播放錄影。",
   "imageLabel": "圖片",
+  "imageViewerRemove": "移除",
   "imageUnreadable": "無法顯示這張圖片。",
   "statusCompleted": "已完成",
   "statusStopped": "已停止",

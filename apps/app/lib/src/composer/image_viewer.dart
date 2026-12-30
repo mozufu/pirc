@@ -1,0 +1,346 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../render_bridge.dart';
+
+/// A picture the viewer shows. [id] tells it from the others in the list.
+@immutable
+class ViewerImage {
+  const ViewerImage({
+    required this.id,
+    required this.bytes,
+    required this.name,
+  });
+
+  final Object id;
+  final Uint8List bytes;
+  final String name;
+}
+
+/// Something that can be done with the picture on screen.
+@immutable
+class ViewerAction {
+  const ViewerAction({
+    required this.icon,
+    required this.label,
+    required this.onSelected,
+    this.removesImage = false,
+  });
+
+  final IconData icon;
+  final String label;
+
+  /// Returns false when what the pictures came from is gone: the viewer then
+  /// closes.
+  final bool Function(ViewerImage image) onSelected;
+
+  /// The picture leaves the viewer once [onSelected] ran.
+  final bool removesImage;
+}
+
+/// Shows [images] on the whole screen, starting at [initial]. Close, Escape
+/// and system Back return to the screen that opened it, with the focus where
+/// it was.
+Future<void> showImageViewer(
+  BuildContext context, {
+  required List<ViewerImage> images,
+  int initial = 0,
+  List<ViewerAction> actions = const [],
+}) async {
+  final policy = PircMotionPolicy.of(context);
+  final previousFocus = FocusManager.instance.primaryFocus;
+  // The backdrop is dark in both themes.
+  final theme = appTheme(
+    Brightness.dark,
+    fontFamilyFallback:
+        Theme.of(context).textTheme.bodyMedium?.fontFamilyFallback ?? const [],
+  );
+  final duration = policy.isOff ? Duration.zero : PircMotion.fast;
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    PageRouteBuilder<void>(
+      settings: const RouteSettings(name: 'image-viewer'),
+      fullscreenDialog: true,
+      transitionDuration: duration,
+      reverseTransitionDuration: duration,
+      pageBuilder: (_, _, _) => Theme(
+        data: theme,
+        child: _ImageViewer(images: images, initial: initial, actions: actions),
+      ),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    ),
+  );
+  if (previousFocus != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (previousFocus.context == null || !previousFocus.canRequestFocus) {
+        return;
+      }
+      previousFocus.requestFocus();
+    });
+  }
+}
+
+class _ImageViewer extends StatefulWidget {
+  const _ImageViewer({
+    required this.images,
+    required this.initial,
+    required this.actions,
+  });
+
+  final List<ViewerImage> images;
+  final int initial;
+  final List<ViewerAction> actions;
+
+  @override
+  State<_ImageViewer> createState() => _ImageViewerState();
+}
+
+class _ImageViewerState extends State<_ImageViewer> {
+  late final _images = List.of(widget.images);
+  late int _index = widget.initial.clamp(0, _images.length - 1);
+  late final _pages = PageController(initialPage: _index);
+  bool _zoomed = false;
+  int _fingers = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _close() => Navigator.of(context).maybePop();
+
+  void _go(int step) {
+    final next = _index + step;
+    if (next < 0 || next >= _images.length) return;
+    final duration = PircMotionPolicy.of(
+      context,
+    ).transition(PircMotion.standard);
+    if (duration == Duration.zero) {
+      _pages.jumpToPage(next);
+    } else {
+      _pages.animateToPage(next, duration: duration, curve: PircMotion.ease);
+    }
+  }
+
+  void _run(ViewerAction action) {
+    final image = _images[_index];
+    if (!action.onSelected(image)) {
+      _close();
+      return;
+    }
+    if (!action.removesImage) return;
+    if (_images.length == 1) {
+      _close();
+      return;
+    }
+    setState(() {
+      _images.removeAt(_index);
+      _index = math.min(_index, _images.length - 1);
+      _zoomed = false;
+    });
+    _pages.jumpToPage(_index);
+  }
+
+  void _setFingers(int change) {
+    final before = _fingers >= 2;
+    _fingers = math.max(0, _fingers + change);
+    if (before != _fingers >= 2) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final image = _images[_index];
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _close,
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            key: const ValueKey('image-viewer'),
+            backgroundColor: colors['surface.page'],
+            body: SafeArea(
+              child: Column(
+                children: [
+                  SizedBox(
+                    // Grows with large text.
+                    height: math.max(
+                      PircSize.topBar,
+                      MediaQuery.textScalerOf(context).scale(36),
+                    ),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: PircSpacing.stackXs),
+                        IconButton(
+                          tooltip: l10n.close,
+                          icon: const Icon(LucideIcons.x),
+                          onPressed: _close,
+                        ),
+                        const SizedBox(width: PircSpacing.stackXs),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  image.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.titleSmall,
+                                ),
+                              ),
+                              if (_images.length > 1)
+                                Flexible(
+                                  child: Text(
+                                    '${_index + 1} / ${_images.length}',
+                                    style: text.bodySmall?.copyWith(
+                                      color: colors['text.muted'],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        for (final action in widget.actions)
+                          IconButton(
+                            tooltip: action.label,
+                            icon: Icon(action.icon),
+                            onPressed: () => _run(action),
+                          ),
+                        const SizedBox(width: PircSpacing.stackXs),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    // Two fingers zoom; they must not turn the page.
+                    child: Listener(
+                      onPointerDown: (_) => _setFingers(1),
+                      onPointerUp: (_) => _setFingers(-1),
+                      onPointerCancel: (_) => _setFingers(-1),
+                      child: PageView.builder(
+                        controller: _pages,
+                        physics: _zoomed || _fingers >= 2
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
+                        itemCount: _images.length,
+                        onPageChanged: (index) => setState(() {
+                          _index = index;
+                          _zoomed = false;
+                        }),
+                        itemBuilder: (context, index) => _ZoomableImage(
+                          key: ValueKey(_images[index].id),
+                          image: _images[index],
+                          onZoomed: (zoomed) {
+                            if (zoomed != _zoomed) {
+                              setState(() => _zoomed = zoomed);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One picture, whole until it is pinched or tapped twice.
+class _ZoomableImage extends StatefulWidget {
+  const _ZoomableImage({
+    super.key,
+    required this.image,
+    required this.onZoomed,
+  });
+
+  final ViewerImage image;
+  final ValueChanged<bool> onZoomed;
+
+  @override
+  State<_ZoomableImage> createState() => _ZoomableImageState();
+}
+
+class _ZoomableImageState extends State<_ZoomableImage> {
+  static const _doubleTapScale = 2.5;
+
+  final _view = TransformationController();
+  Offset _tapped = Offset.zero;
+  bool _zoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _view.addListener(_onTransform);
+  }
+
+  void _onTransform() {
+    final zoomed = _view.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed == _zoomed) return;
+    setState(() => _zoomed = zoomed);
+    widget.onZoomed(zoomed);
+  }
+
+  void _toggle() {
+    if (_zoomed) {
+      _view.value = Matrix4.identity();
+      return;
+    }
+    // The tapped point stays under the finger.
+    final shift = _tapped * (1 - _doubleTapScale);
+    _view.value = Matrix4.identity()
+      ..translateByDouble(shift.dx, shift.dy, 0, 1)
+      ..scaleByDouble(_doubleTapScale, _doubleTapScale, 1, 1);
+  }
+
+  @override
+  void dispose() {
+    _view.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return GestureDetector(
+      onDoubleTapDown: (details) => _tapped = details.localPosition,
+      onDoubleTap: _toggle,
+      child: InteractiveViewer(
+        transformationController: _view,
+        maxScale: 8,
+        // A drag over the whole picture belongs to the page.
+        panEnabled: _zoomed,
+        child: SizedBox.expand(
+          child: Image.memory(
+            widget.image.bytes,
+            fit: BoxFit.contain,
+            semanticLabel: widget.image.name,
+            errorBuilder: (context, _, _) => Center(
+              child: Text(
+                l10n.imageUnreadable,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

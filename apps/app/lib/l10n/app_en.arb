@@ -2183,6 +2183,7 @@
   "recordingSaveFailed": "The recording could not be saved.",
   "recordingPlaybackFailed": "The recording could not be played.",
   "imageLabel": "Image",
+  "imageViewerRemove": "Remove",
   "imageUnreadable": "This image cannot be shown.",
   "statusCompleted": "Completed",
   "statusStopped": "Stopped",

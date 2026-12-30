@@ -142,9 +142,19 @@ differences: [controls.md](controls.md).
   Each tile has a remove button at its top right: a 24 `surface.layer` circle
   with a `line.strong` outline in a 48 touch target (44 on a short tile, standing
   out of the tile by 24). A focused tile has an `accent.default` outline; Delete
-  removes it.
+  removes it. A tap or Enter on a picture opens the ImageViewer with the strip's
+  pictures and a Remove action; a file card does nothing.
 - Variants: new conversation, in conversation, read-only (control elsewhere),
   offline (disconnect row above).
+
+### ImageViewer
+
+- A picture on the whole screen, on the dark `surface.page` in both themes. Used
+  by the pictures waiting to be sent and by the images of a message.
+- Top row: close, the name and the position (2 / 5), then the caller's actions.
+- Pinch or double tap zooms; a swipe or the arrow keys move between the pictures
+  of the same list while not zoomed. Close, Escape and system Back return to the
+  screen with its draft and focus as they were.
 
 ### ModelSheet
 

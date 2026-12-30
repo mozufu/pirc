@@ -168,6 +168,20 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('Enter opens the focused picture', (tester) async {
+    final row = _Row([_file('a', 'a.png', 'image/png', pngBytes(64, 64))]);
+    await row.pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await decodePictures(tester);
+    expect(find.byKey(const ValueKey('image-viewer')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('image-viewer')), findsNothing);
+    expect(row.removed, isEmpty);
+  });
+
   testWidgets('Delete removes the focused tile', (tester) async {
     final row = _Row([
       _file('a', 'a.txt', 'text/plain', Uint8List(1)),

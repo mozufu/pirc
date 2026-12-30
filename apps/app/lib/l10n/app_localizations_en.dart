@@ -4196,6 +4196,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get imageLabel => 'Image';
 
   @override
+  String get imageViewerRemove => 'Remove';
+
+  @override
   String get imageUnreadable => 'This image cannot be shown.';
 
   @override
