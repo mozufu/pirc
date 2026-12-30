@@ -9158,6 +9158,30 @@ abstract class AppLocalizations {
   /// **'Status'**
   String get activityKindStatus;
 
+  /// No description provided for @activityKindUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get activityKindUpdate;
+
+  /// No description provided for @activitySayPircUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc now runs {version}, updated from {from}'**
+  String activitySayPircUpdated(String version, String from);
+
+  /// No description provided for @activitySayPircReturned.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc now runs {version}, gone back from {from}'**
+  String activitySayPircReturned(String version, String from);
+
+  /// No description provided for @activitySayUpdateUndone.
+  ///
+  /// In en, this message translates to:
+  /// **'The update to {to} was undone; pirc runs {version}'**
+  String activitySayUpdateUndone(String version, String to);
+
   /// No description provided for @activitySayCreated.
   ///
   /// In en, this message translates to:

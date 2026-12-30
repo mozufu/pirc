@@ -12,6 +12,8 @@ import 'package:pirc_app/src/work/work_side.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'package:pirc_app/src/updates/about_page.dart';
+
 import 'support/activity_fixtures.dart';
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
@@ -274,6 +276,61 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('activity-kind')));
     await _tap(tester, find.byKey(const ValueKey('kind-filter-all')));
     expect(_reads(gateway).last, {'potId': 'p-travel'});
+  });
+
+  appTest('updates of pirc are rows of their own that open About', (
+    tester,
+  ) async {
+    final (gateway, _) = await _pump(
+      tester,
+      ActivityFixture()..withUpdates(),
+      height: 1600,
+    );
+    expect(_reads(gateway).last, {'includeUpdates': '1'});
+    final row = _row('u1');
+    for (final text in [
+      'pirc',
+      'Update',
+      'pirc now runs 0.12.0, updated from 0.11.0',
+    ]) {
+      expect(
+        find.descendant(of: row, matching: find.text(text)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.text('The update to 0.12.1 was undone; pirc runs 0.12.0'),
+      findsOneWidget,
+    );
+
+    await _tap(tester, find.byKey(const ValueKey('activity-kind')));
+    await _scrollTap(
+      tester,
+      find.byKey(const ValueKey('kind-filter-update')),
+      list: 'kind-filters',
+    );
+    expect(_reads(gateway).last, {'kind': 'update', 'includeUpdates': '1'});
+    expect(_row('u2'), findsOneWidget);
+    expect(_row('e3'), findsNothing);
+
+    // No update is about one pot, so the choice goes with a pot chosen.
+    await _chip(tester, 'p-tester');
+    await _tap(tester, find.byKey(const ValueKey('activity-kind')));
+    expect(find.byKey(const ValueKey('kind-filter-update')), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('kind-filter-all')));
+    await _chip(tester, 'all');
+
+    await _scrollTap(tester, _row('u1'));
+    expect(find.byType(AboutPage), findsOneWidget);
+  });
+
+  appTest('a Gateway without update entries is not asked for them', (
+    tester,
+  ) async {
+    final (gateway, _) = await _pump(tester, ActivityFixture());
+    expect(_reads(gateway).last, isEmpty);
+    await _tap(tester, find.byKey(const ValueKey('activity-kind')));
+    expect(find.byKey(const ValueKey('kind-filter-update')), findsNothing);
   });
 
   group('a row opens its reference', () {

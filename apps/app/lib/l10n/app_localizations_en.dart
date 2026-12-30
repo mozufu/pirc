@@ -5416,6 +5416,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityKindStatus => 'Status';
 
   @override
+  String get activityKindUpdate => 'Update';
+
+  @override
+  String activitySayPircUpdated(String version, String from) {
+    return 'pirc now runs $version, updated from $from';
+  }
+
+  @override
+  String activitySayPircReturned(String version, String from) {
+    return 'pirc now runs $version, gone back from $from';
+  }
+
+  @override
+  String activitySayUpdateUndone(String version, String to) {
+    return 'The update to $to was undone; pirc runs $version';
+  }
+
+  @override
   String activitySayCreated(String name) {
     return '$name was created';
   }

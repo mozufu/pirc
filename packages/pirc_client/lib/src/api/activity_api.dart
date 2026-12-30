@@ -84,7 +84,8 @@ class ActivityText {
   final Map<String, Object?> args;
 }
 
-/// One thing a pot did (`GET /api/activity`).
+/// One thing a pot did, or an update of pirc (kind `update`, no pot), as
+/// `GET /api/activity` lists them.
 @immutable
 class ActivityEntry {
   const ActivityEntry({
@@ -360,7 +361,9 @@ class ActivityApi {
 
   /// Newest first. [kinds] are joined with commas; [since] is inclusive and
   /// [until] exclusive (epoch ms); [before] is the previous page's
-  /// [ActivityPage.nextBefore].
+  /// [ActivityPage.nextBefore]. [includeUpdates] also lists the entries
+  /// about updates of pirc (kind `update`); ask only a Gateway that lists
+  /// them.
   Future<ActivityPage> activity({
     String? potId,
     List<String> kinds = const [],
@@ -368,6 +371,7 @@ class ActivityApi {
     int? until,
     String? before,
     int? limit,
+    bool includeUpdates = false,
   }) async => ActivityPage.fromJson(
     await api.get(
       '/api/activity',
@@ -378,6 +382,7 @@ class ActivityApi {
         'until': ?until?.toString(),
         'before': ?before,
         'limit': ?limit?.toString(),
+        if (includeUpdates) 'includeUpdates': '1',
       },
     ),
   );

@@ -237,6 +237,9 @@ String? activityWords(
     'event_read_refused' => l10n.activitySayEventReadRefused(why()),
     'event_note_refused' => l10n.activitySayEventNoteRefused(why()),
     'budget_request_refused' => l10n.activitySayBudgetRequestRefused(why()),
+    'pirc_updated' => l10n.activitySayPircUpdated(s('version'), s('from')),
+    'pirc_returned' => l10n.activitySayPircReturned(s('version'), s('from')),
+    'update_undone' => l10n.activitySayUpdateUndone(s('version'), s('to')),
     _ => null,
   };
 }

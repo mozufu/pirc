@@ -138,6 +138,44 @@ class ActivityFixture extends ConversationFixture {
     ),
   ];
 
+  /// The Gateway announces `features.updateActivity` and has these two
+  /// entries: a finished update and one that was undone.
+  void withUpdates() {
+    _updates = true;
+    activity = [
+      _update(
+        'u2',
+        at(10, 41),
+        'update_undone',
+        {'version': '0.12.0', 'to': '0.12.1'},
+        'The update to 0.12.1 was undone; pirc runs 0.12.0',
+      ),
+      _update('u1', at(10, 13), 'pirc_updated', {
+        'version': '0.12.0',
+        'from': '0.11.0',
+      }, 'pirc was updated from 0.11.0 to 0.12.0'),
+      ...activity,
+    ]..sort((a, b) => (b['at']! as int).compareTo(a['at']! as int));
+  }
+
+  bool _updates = false;
+
+  static Map<String, Object?> _update(
+    String id,
+    int at,
+    String key,
+    Map<String, Object?> args,
+    String summary,
+  ) => {
+    'id': id,
+    'kind': 'update',
+    'potName': '',
+    'at': at,
+    'summary': summary,
+    'text': {'key': key, 'args': args},
+    'refs': <String, Object?>{},
+  };
+
   /// The first page's cursor; null on a single page.
   String? nextBefore;
 
@@ -314,6 +352,15 @@ class ActivityFixture extends ConversationFixture {
   @override
   FakeGateway install([FakeGateway? gateway]) {
     final g = super.install(gateway);
+    if (_updates) {
+      g.capabilities = {
+        ...g.capabilities,
+        'features': {
+          ...g.capabilities['features']! as Map,
+          'updateActivity': {'supported': true, 'enabled': true, 'version': 1},
+        },
+      };
+    }
     // The DM's first message in the fixture threads list is updated.
     threads[threads.indexWhere((t) => t['id'] == 't-dm')] = dm;
     g.json['GET /api/activity'] = (request) {
@@ -323,10 +370,12 @@ class ActivityFixture extends ConversationFixture {
       }
       final potId = request.query['potId'];
       final kinds = request.query['kind']?.split(',');
+      final includeUpdates = request.query['includeUpdates'] == '1';
       return {
         'activity': [
           for (final row in activity)
-            if ((potId == null || row['potId'] == potId) &&
+            if ((includeUpdates || row['kind'] != 'update') &&
+                (potId == null || row['potId'] == potId) &&
                 (kinds == null || kinds.contains(row['kind'])))
               row,
         ],

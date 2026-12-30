@@ -3,6 +3,9 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 
+/// The kind of an entry about an update of pirc, which no pot did.
+const updateActivityKind = 'update';
+
 /// The lifecycle kinds, all labelled "Status".
 const lifecycleActivityKinds = {
   'created',
@@ -40,6 +43,7 @@ String activityKindLabel(AppLocalizations l10n, String kind) => switch (kind) {
   'effect_approval' => l10n.activityKindEffectApproval,
   'trust_reset' => l10n.activityKindTrustReset,
   'context_external' => l10n.activityKindContextExternal,
+  updateActivityKind => l10n.activityKindUpdate,
   _ when lifecycleActivityKinds.contains(kind) => l10n.activityKindStatus,
   _ => kind,
 };

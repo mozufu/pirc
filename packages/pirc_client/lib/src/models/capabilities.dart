@@ -163,6 +163,15 @@ class Capabilities {
     return offlineNodes.usable && version != null && version >= 1;
   }
 
+  /// Whether `GET /api/activity` lists the entries about updates of pirc
+  /// when asked with `includeUpdates=1` (`features.updateActivity` version 1
+  /// or later).
+  bool get listsUpdateActivity {
+    final feature = features['updateActivity'] ?? const Feature();
+    final version = feature.version;
+    return feature.usable && version != null && version >= 1;
+  }
+
   /// `GET /api/pending-proposals`, the Gateway's own waiting confirmations,
   /// and the `proposals_changed` hint.
   Feature get pendingProposals =>

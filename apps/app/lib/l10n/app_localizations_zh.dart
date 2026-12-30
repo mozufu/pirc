@@ -5157,6 +5157,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityKindStatus => '狀態';
 
   @override
+  String get activityKindUpdate => '更新';
+
+  @override
+  String activitySayPircUpdated(String version, String from) {
+    return 'pirc 已從 $from 更新到 $version';
+  }
+
+  @override
+  String activitySayPircReturned(String version, String from) {
+    return 'pirc 已從 $from 退回到 $version';
+  }
+
+  @override
+  String activitySayUpdateUndone(String version, String to) {
+    return '更新到 $to 已復原；pirc 目前執行 $version';
+  }
+
+  @override
   String activitySayCreated(String name) {
     return '$name已建立';
   }

@@ -7,6 +7,7 @@ import '../cache/snapshot_reads.dart';
 import '../chat/chat_data.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import 'activity_kinds.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
 
@@ -153,10 +154,29 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
       ? const []
       : query.kind!.split(',');
 
+  /// The newest page of this filter, or the one before [before].
+  Future<ActivityPage> _page(ApiClient api, {String? before}) {
+    final capabilities = ref.read(knownCapabilitiesProvider);
+    return ActivityApi(api).activity(
+      potId: query.potId,
+      kinds: _kinds,
+      before: before,
+      includeUpdates:
+          (capabilities?.listsUpdateActivity ?? false) ||
+          _kinds.contains(updateActivityKind),
+    );
+  }
+
   @override
   ActivityFeed build() {
     ref.listen(
       hintRevisionsProvider.select((r) => r['activity_changed'] ?? 0),
+      (_, _) => refresh(),
+    );
+    ref.listen(
+      knownCapabilitiesProvider.select(
+        (capabilities) => capabilities?.listsUpdateActivity ?? false,
+      ),
       (_, _) => refresh(),
     );
     ref.listen(apiProvider, (before, now) {
@@ -178,11 +198,7 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
   }
 
   Future<void> _loadSaved() async {
-    final page = await readSaved(
-      ref,
-      _key,
-      (api) => ActivityApi(api).activity(potId: query.potId, kinds: _kinds),
-    );
+    final page = await readSaved(ref, _key, _page);
     if (page == null || !ref.mounted || state.loaded) return;
     state = ActivityFeed(
       entries: page.entries,
@@ -206,7 +222,7 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
         ref,
         _key,
         api,
-        (api) => ActivityApi(api).activity(potId: query.potId, kinds: _kinds),
+        _page,
         keep: savedActivityFeeds,
       );
       if (!ref.mounted) return;
@@ -259,9 +275,7 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
     state = feed.copyWith(loadingOlder: true, clearOlderError: true);
     try {
       while (true) {
-        final page = await ActivityApi(
-          api,
-        ).activity(potId: query.potId, kinds: _kinds, before: before);
+        final page = await _page(api, before: before);
         if (!ref.mounted) return;
         // The list was read anew meanwhile: this page does not connect to
         // it, so the one after its new cursor is read.
@@ -369,6 +383,11 @@ class OpenLocation extends ActivityOpen {
   final String location;
 }
 
+/// About and updates, above the list.
+class OpenAbout extends ActivityOpen {
+  const OpenAbout();
+}
+
 /// The model approval sheet (step 6).
 class OpenApproval extends ActivityOpen {
   const OpenApproval(this.id);
@@ -403,6 +422,7 @@ ActivityOpen? activityOpenOf(
 }) {
   final refs = entry.refs;
   final kind = entry.kind;
+  if (kind == updateActivityKind) return const OpenAbout();
   if ((kind == 'awaiting_approval' || kind == 'approval_answered') &&
       refs.approval != null) {
     return OpenApproval(refs.approval!);

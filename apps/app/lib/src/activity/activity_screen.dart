@@ -29,6 +29,7 @@ import 'activity_words.dart';
 /// Opens what an activity row points at.
 void openActivity(BuildContext context, ActivityOpen open) => switch (open) {
   OpenLocation(:final location) => context.go(location),
+  OpenAbout() => context.push('/settings/about'),
   OpenApproval(:final id) => showApprovalSheet(context, id),
   OpenBudgetRequest(:final id) => showBudgetRequestSheet(context, id),
   OpenEffectApproval(:final id) => showEffectApprovalSheet(context, id),
@@ -251,6 +252,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 
   Future<void> _pickKind() async {
     final l10n = AppLocalizations.of(context);
+    final updates =
+        ref.read(knownCapabilitiesProvider)?.listsUpdateActivity ?? false;
     final picked = await showPircSheet<String>(
       context,
       title: l10n.activityFilterKind,
@@ -267,6 +270,9 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             (l10n.activityAllKinds, ''),
             for (final kinds in activityKindFilters)
               (activityKindLabel(l10n, kinds.first), kinds.join(',')),
+            // Updates are about no pot: not offered with one chosen.
+            if (updates && _potId == null)
+              (activityKindLabel(l10n, updateActivityKind), updateActivityKind),
           ])
             PircOptionRow(
               key: ValueKey('kind-filter-${value.isEmpty ? 'all' : value}'),
@@ -429,14 +435,18 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             'activity:${entry.id}',
             (context) => LogRow(
               key: ValueKey('activity-${entry.id}'),
-              avatar: summary != null
+              avatar: entry.kind == updateActivityKind
+                  ? const _UpdateAvatar()
+                  : summary != null
                   ? PotAvatar(pot: summary, size: AvatarSize.sm)
                   : Avatar(
                       name: entry.potName,
                       color: entry.potAvatarColor,
                       size: AvatarSize.sm,
                     ),
-              who: summary?.name ?? entry.potName,
+              who: entry.kind == updateActivityKind
+                  ? 'pirc'
+                  : summary?.name ?? entry.potName,
               target: target,
               time: timeLabel,
               tag: LogTag(kindLabel, tone: tone),
@@ -626,6 +636,30 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 }
 
 /// `c-sec`: a day or the "Noticed" title (12.5/600, muted).
+/// In a pot avatar's place on a row about an update of pirc: the update
+/// icon on a neutral disc.
+class _UpdateAvatar extends StatelessWidget {
+  const _UpdateAvatar();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    return Container(
+      width: AvatarSize.sm.diameter,
+      height: AvatarSize.sm.diameter,
+      decoration: BoxDecoration(
+        color: colors['fill.hoverStrong'],
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        LucideIcons.refreshCw,
+        size: 16,
+        color: colors['text.secondary'],
+      ),
+    );
+  }
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);
   final String text;
