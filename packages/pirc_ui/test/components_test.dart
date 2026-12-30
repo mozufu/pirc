@@ -71,6 +71,28 @@ void main() {
       expect(_fill(tester, disc(const Key('bad'))), light['avatar.1']);
     });
 
+    testWidgets('the working dots repaint alone', (tester) async {
+      await _pump(
+        tester,
+        const Avatar(name: 'T', status: AvatarStatus.working),
+      );
+      final dots = find.descendant(
+        of: find.byType(Avatar),
+        matching: find.byType(Opacity),
+      );
+      expect(dots, findsNWidgets(3));
+      expect(
+        find.ancestor(
+          of: dots.first,
+          matching: find.descendant(
+            of: find.byType(Avatar),
+            matching: find.byType(RepaintBoundary),
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('status: a pill when working, a dot when unavailable', (
       tester,
     ) async {

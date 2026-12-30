@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -224,6 +227,23 @@ class _CopyShare extends ConsumerWidget {
   }
 }
 
+/// The versions of a result, equal while none of them changed.
+@immutable
+class _Versions {
+  _Versions(this.list)
+    : _content = [for (final a in list) (a.messageId, jsonEncode(a.data))];
+
+  final List<Artifact> list;
+  final List<(String, String)> _content;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Versions && listEquals(other._content, _content);
+
+  @override
+  int get hashCode => Object.hashAll(_content);
+}
+
 /// `ResultReader`: one result, by version. A newer version shows a note
 /// with "Switch to vN"; the reader never switches by itself, and each
 /// version keeps its own reading position.
@@ -273,13 +293,18 @@ class _ResultReaderState extends ConsumerState<ResultReader> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final messages =
-        ref
-            .watch(sessionControllerProvider(widget.sessionId))
-            .state
-            ?.messages ??
-        const <Message>[];
-    final versions = artifactVersions(messages, widget.artifactId);
+    final versions = ref
+        .watch(
+          sessionControllerProvider(widget.sessionId).select(
+            (view) => _Versions(
+              artifactVersions(
+                view.state?.messages ?? const <Message>[],
+                widget.artifactId,
+              ),
+            ),
+          ),
+        )
+        .list;
     if (versions.isEmpty) {
       return Scaffold(
         appBar: PircTopBar.appBar(

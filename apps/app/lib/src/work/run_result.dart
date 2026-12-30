@@ -768,8 +768,11 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final view = ref.watch(sessionControllerProvider(widget.sessionId));
-    final run = view.state?.run;
+    final run = ref.watch(
+      sessionControllerProvider(
+        widget.sessionId,
+      ).select((view) => view.state?.run),
+    );
     if (run == null || !showsWorkRunResult(run)) {
       if (_identity != null) _clearState();
       return const SizedBox.shrink();

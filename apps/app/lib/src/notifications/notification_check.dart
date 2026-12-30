@@ -430,16 +430,22 @@ class _NotificationAnswerSheetState
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final view = ref.watch(sessionControllerProvider(_a.sessionId));
+    final (interaction, control, holder) = ref.watch(
+      sessionControllerProvider(_a.sessionId).select(
+        (view) => (
+          view.state?.interactions
+              .where((i) => i.id == _a.interactionId)
+              .firstOrNull,
+          view.control,
+          view.lease?.holder?.name,
+        ),
+      ),
+    );
     final questions = ref.watch(questionsProvider(_a.sessionId));
-    final interaction = view.state?.interactions
-        .where((i) => i.id == _a.interactionId)
-        .firstOrNull;
     final ended = interaction != null && interaction.status != 'pending';
     final sending = questions.sending.contains(_a.interactionId);
     final error = questions.errors[_a.interactionId];
-    final other = view.control == ControlState.other;
-    final holder = view.lease?.holder?.name;
+    final other = control == ControlState.other;
     final checked = clockTime(
       context,
       _a.checkedAt,
@@ -493,7 +499,7 @@ class _NotificationAnswerSheetState
                                 ? l10n.anotherDevice
                                 : holder,
                           )
-                        : view.control == ControlState.mine
+                        : control == ControlState.mine
                         ? l10n.answerSheetCheckedHere(checked)
                         : l10n.answerSheetChecked(checked),
                     style: text.bodySmall,

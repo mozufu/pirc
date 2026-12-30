@@ -275,9 +275,11 @@ class _WorkspaceSheet extends ConsumerWidget {
     final workspaces = ref.watch(workspacesProvider).value ?? const [];
     final current = workspaces.where((w) => w.id == workspaceId).firstOrNull;
     final grants = ref.watch(_grantsProvider(sessionId));
-    final controls =
-        ref.watch(sessionControllerProvider(sessionId)).control ==
-        ControlState.mine;
+    final controls = ref.watch(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => view.control == ControlState.mine),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

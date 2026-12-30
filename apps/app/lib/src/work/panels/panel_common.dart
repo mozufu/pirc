@@ -211,8 +211,11 @@ class PanelNote extends StatelessWidget {
 
 /// Whether this device may act in the panel (create, type, stop, recover).
 bool canControl(WidgetRef ref, String sessionId) =>
-    ref.watch(sessionControllerProvider(sessionId)).control ==
-        ControlState.mine &&
+    ref.watch(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => view.control == ControlState.mine),
+    ) &&
     ref.watch(appConnectionStateProvider) == AppConnectionState.online;
 
 /// The read-only note shown where an action needs the control lease.

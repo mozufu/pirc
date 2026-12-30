@@ -437,9 +437,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final control =
-        ref.watch(sessionControllerProvider(widget.sessionId)).control ==
-        ControlState.mine;
+    final control = ref.watch(
+      sessionControllerProvider(
+        widget.sessionId,
+      ).select((view) => view.control == ControlState.mine),
+    );
     ref.listen(
       sessionControllerProvider(widget.sessionId).select((v) => v.control),
       (_, next) {

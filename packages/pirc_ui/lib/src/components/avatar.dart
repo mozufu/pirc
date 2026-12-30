@@ -251,27 +251,30 @@ class _WorkingPillState extends State<_WorkingPill>
         borderRadius: BorderRadius.circular(small ? 7 : 8),
         boxShadow: [BoxShadow(color: widget.ring, spreadRadius: 2.5)],
       ),
-      child: AnimatedBuilder(
-        animation: _pulse,
-        builder: (context, _) => Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: small ? 2 : 2.5,
-          children: [
-            for (var i = 0; i < 3; i++)
-              Opacity(
-                opacity: still
-                    ? 1
-                    : _opacity((_pulse.value - i * stagger) % 1.0),
-                child: Container(
-                  width: dot,
-                  height: dot,
-                  decoration: BoxDecoration(
-                    color: colors['status.workingDot'],
-                    shape: BoxShape.circle,
+      // The dots move every frame; nothing around them is painted again.
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (context, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: small ? 2 : 2.5,
+            children: [
+              for (var i = 0; i < 3; i++)
+                Opacity(
+                  opacity: still
+                      ? 1
+                      : _opacity((_pulse.value - i * stagger) % 1.0),
+                  child: Container(
+                    width: dot,
+                    height: dot,
+                    decoration: BoxDecoration(
+                      color: colors['status.workingDot'],
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
