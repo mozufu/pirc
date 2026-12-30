@@ -48,6 +48,18 @@ an English sentence that older apps show. The app holds the words in both langua
 - Thread notices, confirmation titles and other fixed sentences:
   `lib/src/known_text.dart`. Rows stored in English are recognised when they are
   shown, not rewritten.
+- The cards of memory, calendar and schedule proposals: `lib/src/proposal_words.dart`
+  words `request.proposal`. A card without it, or with a code or value this app
+  cannot read, shows the English body whole.
+- A refused project config: `lib/src/config_words.dart` words the `problem` beside
+  the `error` sentence.
+- Sentences with no code, matched as written: the agent's warnings
+  (`lib/src/agent_words.dart`), and why a pot did not answer, why the phone could
+  not register for pushes and the shipped modes (`lib/src/reason_words.dart`).
+  Tests read most of them from the sources.
+- Push notifications: the keys in `crates/pirc-gateway/src/push/text.rs` need words
+  in the app, in the Android app (`KnownText.kt` and its string resources) and in
+  `apps/app/web/sw.js`; `push_words_test.dart` fails when one is missing.
 
 A code or sentence the app does not know shows as sent. Some error details come
 from other programs and stay in their language. Provider and model names, code

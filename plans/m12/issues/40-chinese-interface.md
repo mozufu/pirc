@@ -65,8 +65,7 @@ again.
 1. Teammates' states and the fixed titles and buttons of confirmation cards are
    worded by the app. The states of file operations and of jobs in the checkpoint
    panel were already translated. The bodies of memory, calendar and schedule
-   proposals are still the sentences the Gateway writes; wording them needs their
-   values as data.
+   proposals are covered below.
 2. A thread notice is a card of kind `notice` with a code, the pot's ID and its
    values beside the English sentence. It is stored in the existing card column of
    new messages; sentences stored before are recognised when shown. A dismissed
@@ -89,5 +88,16 @@ Also done:
 - The first field's label is whole in a form dialog.
 - A scheduled run's reason for having no answer is worded by the app.
 
-Still in English: activity summaries, the bodies of proposals named under 1, the
-text of push notifications, and errors that come from other programs.
+Done later (P101):
+
+- Memory, calendar and schedule proposals send their values as data and the app
+  words their cards.
+- Confirmation pushes and the titles listed in the daily summary have keys, with
+  words in the app, the Android app and the web service worker. The Android
+  overlay words a confirmation's title and asks to open the conversation for a
+  proposal's details.
+- A refused project config, the agent's warnings, why a pot did not answer, push
+  setup errors and the two shipped modes read in Chinese.
+
+Still in English: the answers of slash commands, the Gateway's permission refusals
+given as a reply's reason, and errors and details that come from other programs.
