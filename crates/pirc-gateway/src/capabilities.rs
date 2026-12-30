@@ -312,6 +312,15 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": app.config.updater_socket.is_some(),
                 "version": 1,
             },
+            // `clientAddress`: whether the Gateway is told the address a
+            // pairing request comes from (`PIRC_CLIENT_ADDRESS_HEADER`).
+            // Absent from an older Gateway, which says nothing either way.
+            "pairing": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+                "clientAddress": app.config.auth.client_address_header.is_some(),
+            },
         },
     })
 }

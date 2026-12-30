@@ -75,3 +75,26 @@ fn websocket_upgrades_may_name_the_client_in_the_query() {
     // A header, when present, wins and must itself be valid.
     assert!(require(&headers(&["web/1"]), &path, true).is_err());
 }
+
+/// The app shows a hint to an owner whose Gateway was not told where a
+/// pairing request comes from.
+#[tokio::test]
+async fn pairing_says_whether_the_gateway_can_tell_a_requests_address() {
+    for (env, known) in [
+        (vec![], false),
+        (
+            vec![("PIRC_CLIENT_ADDRESS_HEADER", "x-pirc-client-address")],
+            true,
+        ),
+    ] {
+        let (app, _dir) = crate::test_support::app_with_env(json!({}), &env);
+        let (status, body) =
+            crate::test_support::call(&app, "GET", "/api/capabilities", Some("alice"), None, None)
+                .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            body["features"]["pairing"]["clientAddress"], known,
+            "{env:?}"
+        );
+    }
+}

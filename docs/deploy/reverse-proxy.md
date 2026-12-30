@@ -106,6 +106,8 @@ The Gateway shares the open requests fairly between the addresses they come from
 | nginx        | `proxy_set_header X-Pirc-Client-Address $remote_addr;` in both pairing locations | `PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address` |
 | Traefik      | Sets `X-Real-Ip` itself and drops the client's                                   | `PIRC_CLIENT_ADDRESS_HEADER=x-real-ip`             |
 
+Set this up with any proxy configuration other than the ones in the table. Without it the Gateway cannot tell one source from another, so all pairing requests share the same 20 places, and a new one may have to wait up to ten minutes for a place. `PIRC_CLIENT_ADDRESS_HEADER` is the setting.
+
 **With an existing proxy configuration**, add the nginx line (or nothing, for Traefik) and then the Gateway setting, in that order: name a header only once the proxy replaces it, because the Gateway believes what it says. If you add neither, pairing works as before: every request is of unknown source, the only limit is the 20 open requests, and the approval page says that the address is unknown.
 
 Behind another proxy, the address the pairing proxy sees is that other one's, so set it up to use the real one as for the rate limits above (nginx: `set_real_ip_from` and `real_ip_header`). Traefik keeps the `X-Real-Ip` of a peer in `forwardedHeaders.trustedIPs`; that peer must then replace the client's itself. Otherwise everyone shares one address and its 8 open requests.

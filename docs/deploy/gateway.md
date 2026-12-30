@@ -29,6 +29,8 @@ The gateway trusts an identity header only when the TCP peer is a listed proxy. 
 | `PIRC_PROXY_SECRET`          | yes      | —             | Shared secret (≥ 32 characters) the proxy must send as `x-pirc-proxy-secret`; see below. Keep it in a secret file. `PIRC_PROXY_SECRET_REQUIRED=false` waives it, for development without a proxy only.                                                                                                                                                                              |
 | `PIRC_CLIENT_ADDRESS_HEADER` | no       | —             | Header in which the proxy states the client's address on the pairing routes. Name it only when the proxy replaces that header, since the Gateway believes it ([Client address](reverse-proxy.md#client-address)).                                                                                                                                                                   |
 
+Set `PIRC_CLIENT_ADDRESS_HEADER` with any proxy configuration that does not already come with it (the NixOS module sets it). Without it the Gateway cannot tell where a pairing request comes from, so all of them share 20 open places, and a new request may have to wait up to ten minutes for one.
+
 A browser WebSocket upgrade (the events, hints, terminal and browser-view sockets) must carry an allowed `Origin`: one without it is refused with HTTP 403, like one that is not listed. Browsers always send it, so the proxy must pass `Origin` through unchanged. Connections with a device token (which may omit `Origin`, but must not send a disallowed one) and node connections to `/node/connect` are not affected.
 
 ### Proxy shared secret
