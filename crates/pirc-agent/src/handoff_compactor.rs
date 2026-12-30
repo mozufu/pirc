@@ -305,6 +305,19 @@ async fn build_snapshot(
             end += 1;
         }
         if end == offset {
+            // What the request repeats leaves this page no room. A smaller
+            // one may fit; only the pages still to be read are split again.
+            let size = units_to_tokens(weighted_text_units(
+                pages[offset]["text"].as_str().unwrap_or(""),
+            ));
+            if halvings < MAX_HALVINGS && size.min(page_tokens) > 64 {
+                halvings += 1;
+                chunks -= 1;
+                page_tokens = (size.min(page_tokens) / 2).max(64);
+                let rest = pages.split_off(offset);
+                pages.extend(rest.iter().flat_map(|page| halved(page, page_tokens)));
+                continue;
+            }
             return Err("handoff_input_budget_exceeded".into());
         }
         let call = crate::signal::AbortController::child_of(signal);

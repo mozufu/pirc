@@ -1015,3 +1015,25 @@ async fn a_pots_instructions_after_the_users_work_are_compacted() {
     assert_eq!(kept.len(), 3, "{kept:?}");
     assert!(matches!(&kept[1].1, Message::Custom { content, .. } if *content == last));
 }
+
+/// What every request repeats can leave a full page no room: the page is
+/// halved until it fits beside it.
+#[tokio::test]
+async fn a_page_too_large_beside_what_every_request_repeats_is_halved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, model) = make(dir.path(), Action::Valid, json!({}));
+    say(&agent, "original evidence ".repeat(2000));
+    say(&agent, "Continue".into());
+    let focus = "keep the evidence ".repeat(900);
+    let result = run(
+        &agent,
+        CompactionReason::Manual,
+        &AbortSignal::never(),
+        Some(focus),
+        &settings(&agent),
+    )
+    .await
+    .unwrap();
+    assert!(result.ok, "{:?}", result.error);
+    assert!(model.calls.get() > 1, "{}", model.calls.get());
+}
