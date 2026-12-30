@@ -755,6 +755,36 @@ async fn aborts_shell_commands_and_caps_output() {
     assert_eq!(env.exit_code, Some(0));
 }
 
+/// Output that ends inside a UTF-8 sequence shows it as a replacement
+/// character, and only output that was cut is reported as truncated.
+#[tokio::test]
+async fn output_ending_inside_a_character_is_kept_and_not_called_cut() {
+    let f = Fixture::new();
+    for (command, expected) in [
+        ("printf 'ab\\344\\270'", "ab\u{FFFD}"),
+        ("printf 'ab\\377c'", "ab\u{FFFD}c"),
+    ] {
+        let result = run_shell(
+            &bash(),
+            command,
+            ShellOptions {
+                cwd: &f.ws(),
+                env: &[],
+                timeout_ms: 60_000,
+                max_bytes: 1000,
+                ends_with_shell: false,
+                max_escaped_bytes: usize::MAX,
+                signal: &AbortSignal::never(),
+                on_output: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.output, expected);
+        assert!(!result.truncated, "{command}");
+    }
+}
+
 /// A shell command whose output is also held open by a helper in a session
 /// of its own, blocked on a FIFO. The shell itself exits after the helper
 /// has entered its session and written its pid.

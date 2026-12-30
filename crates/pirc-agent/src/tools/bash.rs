@@ -234,7 +234,8 @@ pub async fn run_shell(
     let mut pipe = Some(reader);
     let mut output = String::new();
     let mut units = 0usize;
-    let mut captured = 0usize;
+    // Whether the window below has dropped output.
+    let mut windowed = false;
     let mut decoded = 0usize;
     // Everything read, in UTF-16 units, however much of it is kept.
     let mut written = 0usize;
@@ -318,7 +319,6 @@ pub async fn run_shell(
             units += added;
             written += added;
             output.push_str(&piece);
-            captured += n;
             decoded += piece.len();
             // Keep a bounded head+tail window; the final cut trims to max_bytes.
             if units > cap {
@@ -328,6 +328,7 @@ pub async fn run_shell(
                     js::tail16(&output, cap / 2)
                 );
                 units = js::len16(&output);
+                windowed = true;
             }
             unreported = options.on_output.is_some();
         }
@@ -340,6 +341,10 @@ pub async fn run_shell(
             report_at = Instant::now() + REPORT_EVERY;
         }
     }
+    // Nothing more is read: what was held back of a last sequence shows.
+    let last = decoder.finish();
+    decoded += last.len();
+    output.push_str(&last);
     let mut left_running = false;
     if !timed_out && !aborted {
         left_running = group_alive(pid);
@@ -360,7 +365,7 @@ pub async fn run_shell(
         exit_code: if timed_out || aborted { None } else { status },
         timed_out,
         aborted,
-        truncated: cut || captured > output.len(),
+        truncated: cut || windowed,
         left_running,
     })
 }
