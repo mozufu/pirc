@@ -127,9 +127,9 @@ pub type Credentials = Map<String, Value>;
 const CODEX_ACCOUNT: &str = "openai-codex";
 
 /// The reply detail in that account's record, beside the sign-in's own
-/// values. Absent means low. It is kept here, not at the top of the file,
-/// because a Gateway from before it refuses unknown keys there, but passes
-/// an account's extra values through.
+/// values. Absent means the default, medium. It is kept here, not at the top
+/// of the file, because a Gateway from before it refuses unknown keys there,
+/// but passes an account's extra values through.
 const TEXT_VERBOSITY_KEY: &str = "textVerbosity";
 
 /// The key of the account record that serves `oauth:<id>`: a ChatGPT

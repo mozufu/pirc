@@ -198,8 +198,8 @@ pub struct Context<'a> {
 /// sends it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextVerbosity {
-    #[default]
     Low,
+    #[default]
     Medium,
     High,
 }
@@ -244,7 +244,7 @@ impl Default for RequestOptions<'_> {
             thinking: ThinkingLevel::Off,
             session_id: "",
             codex_user_agent: "",
-            text_verbosity: TextVerbosity::Low,
+            text_verbosity: TextVerbosity::default(),
             max_tokens: None,
             tool_choice: None,
             resolve_variable: &|_| None,

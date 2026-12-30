@@ -801,9 +801,9 @@ mod tests {
             };
             build_body(&pi, request, &prepared).map(|body| body["text"].clone())
         };
-        assert_eq!(body(&request), Ok(json!({ "verbosity": "low" })));
+        assert_eq!(body(&request), Ok(json!({ "verbosity": "medium" })));
         for (level, name) in [
-            (crate::TextVerbosity::Medium, "medium"),
+            (crate::TextVerbosity::Low, "low"),
             (crate::TextVerbosity::High, "high"),
         ] {
             request.options.text_verbosity = level;

@@ -1648,13 +1648,13 @@ async fn the_codex_account_keeps_its_reply_detail() {
     assert_eq!(shown_verbosity(&backends), None);
     assert_eq!(backends.save_account(id, &high).unwrap_err(), not_found());
     sign_in_codex(&backends).await;
-    assert_eq!(shown_verbosity(&backends).as_deref(), Some("low"));
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("medium"));
     let file = dir.path().join("backends/settings.json");
     let before = fs::read(&file).unwrap();
     let model = crate::catalog::catalog_models("openai-codex")[0].id.clone();
     assert_eq!(
         resolve(&backends, id, &model).await.text_verbosity,
-        TextVerbosity::Low
+        TextVerbosity::Medium
     );
 
     for bad in [
@@ -1703,16 +1703,21 @@ async fn the_codex_account_keeps_its_reply_detail() {
     sign_in_codex(&backends).await;
     assert_eq!(shown_verbosity(&backends).as_deref(), Some("high"));
 
-    // Low is the default, so it leaves no key behind.
+    // Low is kept as chosen; medium is the default and leaves no key behind.
     backends
         .save_account(id, &json!({ "textVerbosity": "low" }))
+        .unwrap();
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("low"));
+    assert!(fs::read_to_string(&file).unwrap().contains("textVerbosity"));
+    backends
+        .save_account(id, &json!({ "textVerbosity": "medium" }))
         .unwrap();
     assert!(!fs::read_to_string(&file).unwrap().contains("textVerbosity"));
     backends.save_account(id, &high).unwrap();
     backends.delete_provider(id).unwrap();
     assert_eq!(shown_verbosity(&backends), None);
     sign_in_codex(&backends).await;
-    assert_eq!(shown_verbosity(&backends).as_deref(), Some("low"));
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("medium"));
 }
 
 #[tokio::test]
@@ -1736,13 +1741,13 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
         until(|| backends.auth_status("me", &id).unwrap()["status"] == "succeeded").await;
     }
     backends
-        .save_account("oauth:openai-codex", &json!({ "textVerbosity": "medium" }))
+        .save_account("oauth:openai-codex", &json!({ "textVerbosity": "high" }))
         .unwrap();
     let model = crate::catalog::catalog_models("openai-codex")[0].id.clone();
     let resolved = resolve(&backends, "oauth:openai-codex", &model).await;
     assert_eq!(resolved.api_key.as_deref(), Some("new"));
-    assert_eq!(resolved.text_verbosity, TextVerbosity::Medium);
-    assert_eq!(shown_verbosity(&backends).as_deref(), Some("medium"));
+    assert_eq!(resolved.text_verbosity, TextVerbosity::High);
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("high"));
     let model = crate::catalog::catalog_models("github-copilot")[0]
         .id
         .clone();
@@ -1750,7 +1755,7 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
         resolve(&backends, "oauth:github-copilot", &model)
             .await
             .text_verbosity,
-        TextVerbosity::Low
+        TextVerbosity::Medium
     );
 }
 

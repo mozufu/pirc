@@ -9,6 +9,9 @@
 //! guessing, and complete arguments that are no object arrive as `value`
 //! (`malformed_tool_args`, `pi_malformed_tool_args`, `resp_tool_args`), as
 //! the native routes always did.
+//!
+//! The TS gateway always asked for low reply detail, which is no longer the
+//! default, so the replay asks for it.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
@@ -20,7 +23,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use pirc_protocol::{AssistantDelta, InferenceRequest, Models};
-use pirc_providers::Inference;
+use pirc_providers::{Inference, Resolve, Resolved, TextVerbosity};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
@@ -33,6 +36,17 @@ struct Server {
 }
 
 type Shared = Arc<Mutex<Server>>;
+
+/// The recorded providers, with the reply detail the TS gateway asked for.
+struct Recorded(Models);
+
+impl Resolve for Recorded {
+    async fn resolve(&self, provider: &str, model: &str) -> Result<Resolved, String> {
+        let mut resolved = self.0.resolve(provider, model).await?;
+        resolved.text_verbosity = TextVerbosity::Low;
+        Ok(resolved)
+    }
+}
 
 async fn handle(
     State(server): State<Shared>,
@@ -221,8 +235,9 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
         let _ = axum::serve(listener, app).await;
     });
 
-    let models: Models =
-        serde_json::from_value(substitute(&scenario["models"])).map_err(|e| e.to_string())?;
+    let models = Recorded(
+        serde_json::from_value(substitute(&scenario["models"])).map_err(|e| e.to_string())?,
+    );
     let request: InferenceRequest =
         serde_json::from_value(substitute(&scenario["request"])).map_err(|e| e.to_string())?;
     let node_id = scenario

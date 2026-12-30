@@ -189,7 +189,7 @@ After a rollback to an earlier Gateway, every account and provider still loads, 
 
 ## Reply detail (ChatGPT/Codex)
 
-A signed-in **ChatGPT** account has a **Reply detail** setting under **Accounts**: **Low** (the default), **Medium** or **High**. The gateway sends it as the Responses `text.verbosity` of every request that uses the account, from Work, Chat, pots and subagents, and for `/recap`. The next request uses a new value, without a restart.
+A signed-in **ChatGPT** account has a **Reply detail** setting under **Accounts**: **Low**, **Medium** (the default) or **High**. The gateway sends it as the Responses `text.verbosity` of every request that uses the account, from Work, Chat, pots and subagents, and for `/recap`. The next request uses a new value, without a restart.
 
 Internal requests whose output has a fixed shape and size always ask for low: session titles, the approval classifier, a pot's external content reader, and compaction and memory records.
 
