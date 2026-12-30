@@ -106,6 +106,23 @@
     <string name="push_schedule_result_body">Scheduled run: open it to read the result.</string>
     <string name="push_update_undone_title">An update was undone</string>
     <string name="push_update_undone_body">pirc runs the version it had before. Open About and updates for details.</string>
+    <string name="push_confirm_memory_add_body">Add USER memory?</string>
+    <string name="push_confirm_memory_replace_body">Replace USER memory?</string>
+    <string name="push_confirm_memory_remove_body">Remove USER memory?</string>
+    <string name="push_confirm_memory_change_body">Change USER memory?</string>
+    <string name="push_confirm_event_create_body">Create this event?</string>
+    <string name="push_confirm_event_update_body">Save these event changes?</string>
+    <string name="push_confirm_event_delete_body">Delete this event?</string>
+    <string name="push_confirm_event_review_body">Review this calendar change?</string>
+    <string name="push_confirm_schedule_create_body">Schedule this task?</string>
+    <string name="push_confirm_schedule_change_body">Change the schedule “%1$s”?</string>
+    <string name="push_confirm_schedule_delete_body">Delete the schedule “%1$s”?</string>
+    <string name="push_confirm_goal_replace_body">Replace goal</string>
+    <string name="push_confirm_goal_clear_body">Clear goal</string>
+    <string name="push_confirm_todos_clear_body">Clear todos</string>
+    <string name="push_confirm_browser_take_over_body">接手瀏覽器 / Take over the browser</string>
+    <string name="push_confirm_claude_code_session_body">Start a new Claude Code session?</string>
+    <string name="push_confirm_antigravity_session_body">Start a new Antigravity session?</string>
     <string name="push_calendar_title">Event reminder: %1$s</string>
     <string name="push_calendar_now_body">This event is happening now (%1$s %2$s).</string>
     <string name="push_calendar_starts_body">This event starts at %1$s (%2$s).</string>
@@ -120,4 +137,7 @@
     <string name="approval_label_input">Input</string>
     <string name="approval_label_script">Script</string>
     <string name="approval_label_command">Command</string>
+    <!-- Whether the body of a proposal card is shown as the Gateway sends it (English). -->
+    <bool name="proposal_body_as_sent">true</bool>
+    <string name="overlay_proposal_details">Open the conversation to see the details.</string>
 </resources>

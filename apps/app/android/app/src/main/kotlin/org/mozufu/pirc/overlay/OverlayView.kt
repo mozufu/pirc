@@ -245,7 +245,7 @@ class OverlayView(context: Context, private val actions: OverlayActions) {
         header(state.sessionName)
         state.title?.let { title(it) }
         val text = if (state.deviceName != null && state.at != null) {
-            string(R.string.overlay_answered_on, state.deviceName, DateFormat.getTimeFormat(ctx).format(Date(state.at)))
+            string(R.string.overlay_answered_on, KnownText.deviceName(ctx, state.deviceName), DateFormat.getTimeFormat(ctx).format(Date(state.at)))
         } else {
             string(R.string.overlay_answered)
         }

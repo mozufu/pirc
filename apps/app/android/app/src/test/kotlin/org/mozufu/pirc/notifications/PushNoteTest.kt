@@ -60,6 +60,14 @@ class PushNoteTest {
             """{"title":"2 new updates","body":"a · b","tag":"summary","target":{"activity":true,"summary":{"count":2,"categories":{}}},"at":1}""",
         )!!
         assertEquals(PushText(PushNote.SUMMARY_KEY, mapOf("count" to "2")), summary.text)
+        val listed = parse(
+            """{"title":"2 new updates","body":"a · b","tag":"summary","target":{"activity":true,"summary":{"count":2,"categories":{}}},"at":1,
+               "text":{"key":"summary","args":{"count":"2","more":"1"},"items":[{"key":"potReplied","args":{"pot":"a"}},7]}}""",
+        )!!
+        assertEquals(
+            PushText(PushNote.SUMMARY_KEY, mapOf("count" to "2", "more" to "1"), listOf(PushText("potReplied", mapOf("pot" to "a")))),
+            listed.text,
+        )
         assertNull(parse("""{"title":"T","body":"B","tag":"test","target":{"schedules":true},"at":1}""")!!.text)
     }
 

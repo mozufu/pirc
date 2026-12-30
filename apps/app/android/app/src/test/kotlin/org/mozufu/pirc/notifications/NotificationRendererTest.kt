@@ -265,6 +265,49 @@ class NotificationRendererTest {
     }
 
     @Test @Config(qualifiers = "zh-rTW")
+    fun aConfirmationsPushIsWordedByItsKeyOrItsTitle() {
+        fun body(sent: String, text: PushText? = null) =
+            renderer.build(spec().copy(waitingSession = "CI", body = sent, text = text)).text()
+        val change = "Change the schedule “Nightly” now?"
+        assertEquals("要變更排程「Nightly」嗎？", body(change, PushText("confirmScheduleChange", mapOf("schedule" to "Nightly"))))
+        // The state read after the push names the question by its title alone.
+        assertEquals("要刪除排程「A “b” c」嗎？", body("Delete the schedule “A “b” c”?"))
+        assertEquals("要新增使用者記憶嗎？", body("Add USER memory?", PushText("confirmMemoryAdd", emptyMap())))
+        // A name that is missing leaves the English.
+        assertEquals("Sent", body("Sent", PushText("confirmScheduleDelete", emptyMap())))
+    }
+
+    @Test @Config(qualifiers = "zh-rTW")
+    fun theDigestsListIsWordedTitleByTitle() {
+        val items = listOf(
+            PushText("potReplied", mapOf("pot" to "Butler")),
+            PushText("scheduleWaiting", mapOf("schedule" to "New session")),
+            PushText("calendarStarts", mapOf("event" to "Dentist")),
+            PushText("asSent", mapOf("title" to "A pot noticed something")),
+        )
+        val built = renderer.build(
+            plain("4 new updates", "English", PushText(PushNote.SUMMARY_KEY, mapOf("count" to "5", "more" to "1"), items)),
+        )
+        assertEquals("5 則新動態", built.title())
+        assertEquals("Butler 回覆了 · 新對話 正在等你回覆 · 事件提醒：Dentist · 有個 pot 注意到一件事 …", built.text())
+        // A title this app has no words for leaves the list as sent.
+        val newer = PushText(PushNote.SUMMARY_KEY, mapOf("count" to "1"), listOf(PushText("later", emptyMap())))
+        assertEquals("English", renderer.build(plain("1 new update", "English", newer)).text())
+    }
+
+    @Test @Config(qualifiers = "zh-rTW")
+    fun theQuickReplyWindowShowsNoEnglishCard() {
+        assertEquals("開啟對話查看完整內容。", KnownText.questionMessage(context, "Create this event?", "Proposed event: x"))
+        assertEquals("Sent", KnownText.questionMessage(context, "Deploy?", "Sent"))
+        assertEquals("另一台裝置", KnownText.deviceName(context, "Another device"))
+    }
+
+    @Test
+    fun theQuickReplyWindowShowsAnEnglishCardAsSent() {
+        assertEquals("Proposed event: x", KnownText.questionMessage(context, "Create this event?", "Proposed event: x"))
+    }
+
+    @Test @Config(qualifiers = "zh-rTW")
     fun anApprovalsFrameFollowsTheSystemLanguage() {
         val message = "Command (bash, in /repo):\n\nrm -rf build\n\nReason: x\n\nReason: deletes files"
         assertEquals(

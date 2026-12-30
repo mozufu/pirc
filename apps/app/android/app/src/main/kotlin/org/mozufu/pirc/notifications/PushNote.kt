@@ -55,7 +55,12 @@ sealed interface PushKind {
  * and the names that go into them ([KnownText.pushTitle]). The digest's comes from its
  * count (`target.summary.count`).
  */
-data class PushText(val key: String, val args: Map<String, String>)
+data class PushText(
+    val key: String,
+    val args: Map<String, String>,
+    /** The titles the digest's body lists, as far as it holds them whole. */
+    val items: List<PushText> = emptyList(),
+)
 
 /** One decrypted push. It holds no secret and no answer; the app reads the state first. */
 data class PushNote(
@@ -101,18 +106,29 @@ data class PushNote(
         }
 
         private fun textOf(json: JSONObject, kind: PushKind, target: JSONObject): PushText? {
+            val text = json.optJSONObject("text")
             if (kind is PushKind.Summary) {
                 val count = target.optJSONObject("summary")?.long("count") ?: return null
-                return PushText(SUMMARY_KEY, mapOf("count" to count.toString()))
+                // An older Gateway lists no words for the body.
+                val words = text?.let { words(it) }?.takeIf { it.key == SUMMARY_KEY }
+                val items = text?.optJSONArray("items")
+                return PushText(
+                    SUMMARY_KEY,
+                    words?.args.orEmpty() + ("count" to count.toString()),
+                    (0 until (items?.length() ?: 0)).mapNotNull { i -> items?.optJSONObject(i)?.let { words(it) } },
+                )
             }
-            val text = json.optJSONObject("text") ?: return null
+            return text?.let { words(it) }
+        }
+
+        private fun words(text: JSONObject): PushText? {
             val key = text.text("key") ?: return null
             val args = text.optJSONObject("args") ?: JSONObject()
             val names = args.keys().asSequence().mapNotNull { name -> (args.opt(name) as? String)?.let { name to it } }
             return PushText(key, names.toMap())
         }
 
-        /** Not a Gateway key: the digest's title from its count. */
+        /** The digest's words: its title from its count, its body from the listed titles. */
         const val SUMMARY_KEY = "summary"
 
         private val CATEGORIES = setOf("needs_you", "done", "progress", "calendar")

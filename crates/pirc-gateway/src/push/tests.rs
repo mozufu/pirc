@@ -687,6 +687,22 @@ async fn pushes_when_a_session_starts_waiting_for_its_user() {
     assert_eq!(untitled.body, "It needs your answer to go on.");
     let (_, no_data) = waiting_message(&conn, &session.id, None).unwrap();
     assert_eq!(no_data.body, "It needs your answer to go on.");
+    assert_eq!(no_data.text, None);
+    // A confirmation with fixed words carries its key and name.
+    let (_, change) = waiting_message(
+        &conn,
+        &session.id,
+        Some(&json!({ "request": { "title": "Change the schedule “CI”?" } })),
+    )
+    .unwrap();
+    assert_eq!(change.body, "Change the schedule “CI”?");
+    assert_eq!(
+        change.text,
+        Some(text::PushText::new(
+            text::CONFIRM_SCHEDULE_CHANGE,
+            &[("schedule", "CI")]
+        ))
+    );
 }
 
 #[tokio::test]
@@ -1120,6 +1136,11 @@ async fn the_digest_goes_out_at_its_time_and_after_the_gateway_was_offline() {
     let summary = received(&service, &phone).pop().unwrap();
     assert_eq!(summary["title"], "2 new updates");
     assert_eq!(summary["body"], "done item · done item");
+    let item = json!({ "key": "asSent", "args": { "title": "done item" } });
+    assert_eq!(
+        summary["text"],
+        json!({ "key": "summary", "args": { "count": "2" }, "items": [item, item] })
+    );
     assert_eq!(summary["target"]["summary"]["categories"]["done"], 2);
     // Nothing new at the next digest time: no summary.
     assert_eq!(
@@ -1512,4 +1533,36 @@ async fn a_change_during_a_summary_send_keeps_its_mark_and_flag() {
         )
         .unwrap();
     assert_eq!((mark, now), (T0 + 40 * MINUTE, 0));
+}
+
+/// The summary words each title its body holds whole, and none it cuts.
+#[test]
+fn a_summary_payload_words_only_the_titles_in_its_body() {
+    let titles = [
+        format!("{} replied", "a".repeat(100)),
+        format!("{} failed", "b".repeat(110)),
+        "Butler opened work".to_owned(),
+    ];
+    let mut words = text::PushText::new(text::SUMMARY, &[("count", "3")]);
+    words.items = titles
+        .iter()
+        .map(|title| (title.clone(), text::title_text(title)))
+        .collect();
+    let message = PushMessage {
+        title: "3 new updates".into(),
+        body: titles.join(" · "),
+        tag: "summary".into(),
+        target: json!({ "activity": true }),
+        category: None,
+        interaction: None,
+        text: Some(words),
+    };
+    let sent: Value = serde_json::from_str(&payload(&message, 1, Delivery::default())).unwrap();
+    let body = sent["body"].as_str().unwrap();
+    assert_eq!(body.chars().count(), BODY_UNITS);
+    assert_eq!(sent["text"]["args"], json!({ "count": "3", "more": "1" }));
+    let items = sent["text"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["key"], "potReplied");
+    assert_eq!(items[1]["key"], "scheduleFailed");
 }

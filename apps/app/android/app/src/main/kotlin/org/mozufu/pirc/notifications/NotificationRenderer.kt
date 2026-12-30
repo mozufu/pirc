@@ -147,7 +147,7 @@ class NotificationRenderer(
 
     fun build(spec: NotificationSpec): Notification {
         val body = if (spec.general) context.getString(R.string.notification_general_body) else spec.answeredOn?.let { name ->
-            context.getString(R.string.notification_answered_on, name.ifEmpty { context.getString(R.string.notification_another_device) })
+            context.getString(R.string.notification_answered_on, KnownText.deviceName(context, name).ifEmpty { context.getString(R.string.notification_another_device) })
         } ?: spec.text?.let { KnownText.pushBody(context, it) } ?: KnownText.pushFixed(context, spec.body)
         val title = spec.waitingSession?.let { context.getString(R.string.notification_waiting_title, KnownText.sessionName(context, it)) }
             ?: spec.text?.let { KnownText.pushTitle(context, it) }

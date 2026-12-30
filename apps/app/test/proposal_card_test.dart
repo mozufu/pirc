@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
-import 'package:pirc_app/src/preferences.dart';
 
 import 'support/harness.dart';
 import 'support/proposal_cards.dart';

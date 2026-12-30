@@ -102,6 +102,23 @@
     <string name="push_schedule_result_body">排程執行：開啟查看結果。</string>
     <string name="push_update_undone_title">更新已復原</string>
     <string name="push_update_undone_body">pirc 目前執行更新前的版本。詳情請看「關於與更新」。</string>
+    <string name="push_confirm_memory_add_body">要新增使用者記憶嗎？</string>
+    <string name="push_confirm_memory_replace_body">要修改使用者記憶嗎？</string>
+    <string name="push_confirm_memory_remove_body">要移除使用者記憶嗎？</string>
+    <string name="push_confirm_memory_change_body">要變更使用者記憶嗎？</string>
+    <string name="push_confirm_event_create_body">要建立這個活動嗎？</string>
+    <string name="push_confirm_event_update_body">要儲存活動的變更嗎？</string>
+    <string name="push_confirm_event_delete_body">要刪除這個活動嗎？</string>
+    <string name="push_confirm_event_review_body">請檢查這項行事曆變更</string>
+    <string name="push_confirm_schedule_create_body">要排定這個任務嗎？</string>
+    <string name="push_confirm_schedule_change_body">要變更排程「%1$s」嗎？</string>
+    <string name="push_confirm_schedule_delete_body">要刪除排程「%1$s」嗎？</string>
+    <string name="push_confirm_goal_replace_body">取代目標</string>
+    <string name="push_confirm_goal_clear_body">清除目標</string>
+    <string name="push_confirm_todos_clear_body">清除待辦</string>
+    <string name="push_confirm_browser_take_over_body">接手瀏覽器</string>
+    <string name="push_confirm_claude_code_session_body">要開始新的 Claude Code 工作階段嗎？</string>
+    <string name="push_confirm_antigravity_session_body">要開始新的 Antigravity 工作階段嗎？</string>
     <string name="push_calendar_title">事件提醒：%1$s</string>
     <string name="push_calendar_now_body">這個事件正在進行（%1$s %2$s）。</string>
     <string name="push_calendar_starts_body">這個事件將於 %1$s 開始（%2$s）。</string>
@@ -115,4 +132,7 @@
     <string name="approval_label_input">輸入</string>
     <string name="approval_label_script">腳本</string>
     <string name="approval_label_command">指令</string>
+    <!-- Whether the body of a proposal card is shown as the Gateway sends it (English). -->
+    <bool name="proposal_body_as_sent">false</bool>
+    <string name="overlay_proposal_details">開啟對話查看完整內容。</string>
 </resources>

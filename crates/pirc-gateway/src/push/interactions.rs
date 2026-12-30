@@ -128,8 +128,8 @@ pub(super) fn waiting_message(
             target,
             category: Some(Category::NeedsYou),
             interaction,
-            // The title is worded from `sessionName`.
-            text: None,
+            // The title is worded from `sessionName`, the body from this.
+            text: asked.and_then(super::text::confirmation_text),
         },
     ))
 }

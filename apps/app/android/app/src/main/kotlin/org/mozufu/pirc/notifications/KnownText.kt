@@ -24,8 +24,47 @@ object KnownText {
     fun questionTitle(context: Context, text: String): String = when (text) {
         AUTO_MODE_APPROVAL_TITLE -> context.getString(R.string.approval_auto_mode_title)
         READ_ONLY_APPROVAL_TITLE -> context.getString(R.string.approval_read_only_title)
-        else -> text
+        else -> confirmation(text)?.let { pushBody(context, it) } ?: text
     }
+
+    /**
+     * The confirmations with fixed words (`CONFIRMATIONS` in the Gateway's
+     * `push/text.rs`): their key and English title, `{schedule}` standing for its name.
+     */
+    private val CONFIRMATIONS = listOf(
+        "confirmMemoryAdd" to "Add USER memory?",
+        "confirmMemoryReplace" to "Replace USER memory?",
+        "confirmMemoryRemove" to "Remove USER memory?",
+        "confirmMemoryChange" to "Change USER memory?",
+        "confirmEventCreate" to "Create this event?",
+        "confirmEventUpdate" to "Save these event changes?",
+        "confirmEventDelete" to "Delete this event?",
+        "confirmEventReview" to "Review this calendar change?",
+        "confirmScheduleCreate" to "Schedule this task?",
+        "confirmScheduleChange" to "Change the schedule “{schedule}”?",
+        "confirmScheduleDelete" to "Delete the schedule “{schedule}”?",
+        "confirmGoalReplace" to "Replace goal",
+        "confirmGoalClear" to "Clear goal",
+        "confirmTodosClear" to "Clear todos",
+        "confirmBrowserTakeOver" to "接手瀏覽器 / Take over the browser",
+        "confirmClaudeCodeSession" to "Start a new Claude Code session?",
+        "confirmAntigravitySession" to "Start a new Antigravity session?",
+    )
+
+    private fun confirmation(title: String): PushText? = CONFIRMATIONS.firstNotNullOfOrNull { (key, english) ->
+        val before = english.substringBefore("{schedule}")
+        val after = english.substringAfter("{schedule}", "")
+        when {
+            before == english -> PushText(key, emptyMap()).takeIf { title == english }
+            title.length > before.length + after.length && title.startsWith(before) && title.endsWith(after) ->
+                PushText(key, mapOf("schedule" to title.substring(before.length, title.length - after.length)))
+            else -> null
+        }
+    }
+
+    /** Who answered, for display: the Gateway's name for a device it does not know in our words. */
+    fun deviceName(context: Context, name: String): String =
+        if (name == "Another device") context.getString(R.string.notification_another_device) else name
 
     /**
      * An approval question's message for display. The agent writes
@@ -35,6 +74,12 @@ object KnownText {
      * else, or a message under another title, is shown as sent.
      */
     fun questionMessage(context: Context, title: String, message: String): String {
+        // A proposal's card is worded by the app's conversation; the quick reply
+        // window, which cannot answer it, says where to read it instead of English.
+        val proposal = confirmation(title)?.key?.let { key -> PROPOSAL_KEYS.any(key::startsWith) } == true
+        if (proposal && !context.resources.getBoolean(R.bool.proposal_body_as_sent)) {
+            return context.getString(R.string.overlay_proposal_details)
+        }
         if (title != AUTO_MODE_APPROVAL_TITLE && title != READ_ONLY_APPROVAL_TITLE) return message
         val cut = message.lastIndexOf(REASON_MARK).takeIf { it >= 0 } ?: return message
         val head = message.substring(0, cut)
@@ -55,6 +100,7 @@ object KnownText {
         )
     }
 
+    private val PROPOSAL_KEYS = listOf("confirmMemory", "confirmEvent", "confirmSchedule")
     private const val REASON_MARK = "\n\nReason: "
     private val APPROVAL_LABELS = mapOf(
         "File change" to R.string.approval_label_file_change,
@@ -110,7 +156,10 @@ object KnownText {
             "scheduleFinished" -> named(R.string.push_schedule_finished_title, "schedule")
             "scheduleFailed" -> named(R.string.push_schedule_failed_title, "schedule")
             "scheduleMissed" -> named(R.string.push_schedule_missed_title, "schedule")
-            "scheduleWaiting" -> named(R.string.push_schedule_waiting_title, "schedule")
+            // A session that waits reads like a schedule, and may have no name yet.
+            "scheduleWaiting" -> a["schedule"]?.let {
+                context.getString(R.string.push_schedule_waiting_title, sessionName(context, it))
+            }
             "calendarNow", "calendarStarts" -> named(R.string.push_calendar_title, "event")
             PushNote.SUMMARY_KEY -> a["count"]?.toIntOrNull()?.let {
                 context.resources.getQuantityString(R.plurals.push_summary_title, it, it)
@@ -119,10 +168,45 @@ object KnownText {
         }
     }
 
+    /** The confirmations' bodies by key. */
+    private val CONFIRMATION_BODIES = mapOf(
+        "confirmMemoryAdd" to R.string.push_confirm_memory_add_body,
+        "confirmMemoryReplace" to R.string.push_confirm_memory_replace_body,
+        "confirmMemoryRemove" to R.string.push_confirm_memory_remove_body,
+        "confirmMemoryChange" to R.string.push_confirm_memory_change_body,
+        "confirmEventCreate" to R.string.push_confirm_event_create_body,
+        "confirmEventUpdate" to R.string.push_confirm_event_update_body,
+        "confirmEventDelete" to R.string.push_confirm_event_delete_body,
+        "confirmEventReview" to R.string.push_confirm_event_review_body,
+        "confirmScheduleCreate" to R.string.push_confirm_schedule_create_body,
+        "confirmScheduleChange" to R.string.push_confirm_schedule_change_body,
+        "confirmScheduleDelete" to R.string.push_confirm_schedule_delete_body,
+        "confirmGoalReplace" to R.string.push_confirm_goal_replace_body,
+        "confirmGoalClear" to R.string.push_confirm_goal_clear_body,
+        "confirmTodosClear" to R.string.push_confirm_todos_clear_body,
+        "confirmBrowserTakeOver" to R.string.push_confirm_browser_take_over_body,
+        "confirmClaudeCodeSession" to R.string.push_confirm_claude_code_session_body,
+        "confirmAntigravitySession" to R.string.push_confirm_antigravity_session_body,
+    )
+
+    /** The digest's body: each listed title, and a mark where the English goes on. */
+    private fun summaryBody(context: Context, text: PushText): String? {
+        val items = text.items.map { item ->
+            pushTitle(context, item) ?: item.args["title"]?.let { pushFixed(context, it) } ?: return null
+        }
+        if (items.isEmpty()) return null
+        return items.joinToString(" · ") + if (text.args["more"] == "1") " …" else ""
+    }
+
     /** A push's body from its [PushText], or null to show the one sent (through [pushFixed]). */
     fun pushBody(context: Context, text: PushText): String? {
         val a = text.args
+        CONFIRMATION_BODIES[text.key]?.let { id ->
+            if (!context.getString(id).contains("%1\$s")) return context.getString(id)
+            return a["schedule"]?.let { context.getString(id, it) }
+        }
         return when (text.key) {
+            PushNote.SUMMARY_KEY -> summaryBody(context, text)
             "calendarNow", "calendarStarts" -> {
                 val whenText = a["when"] ?: return null
                 val zone = a["timezone"] ?: return null

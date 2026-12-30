@@ -591,16 +591,7 @@ fn payload_text(message: &PushMessage, at: i64, delivery: Delivery, body_units: 
         })
         .unwrap_or_default();
     if let Some(text) = &message.text {
-        let args: Vec<String> = text
-            .args
-            .iter()
-            .map(|(name, value)| format!("\"{name}\":{}", js_json_string(&clip(value, 120))))
-            .collect();
-        extra.push_str(&format!(
-            ",\"text\":{{\"key\":\"{}\",\"args\":{{{}}}}}",
-            text.key,
-            args.join(",")
-        ));
+        extra.push_str(&format!(",\"text\":{}", text_json(text, body_units)));
     }
     format!(
         r#"{{"title":{},"body":{},"tag":{},"target":{},"at":{at}{extra}{interaction}}}"#,
@@ -608,6 +599,41 @@ fn payload_text(message: &PushMessage, at: i64, delivery: Delivery, body_units: 
         js_json_string(&clip(&message.body, body_units)),
         js_json_string(&tag),
         serde_json::to_string(&message.target).unwrap_or_else(|_| "null".into()),
+    )
+}
+
+/// `{key, args, items}` of a push's words. Only the items whose title the
+/// body of `body_units` holds whole are listed, so the words say nothing the
+/// English does not; `more` says that titles are left.
+fn text_json(text: &text::PushText, body_units: usize) -> String {
+    let mut used = 0;
+    let items: Vec<String> = text
+        .items
+        .iter()
+        .enumerate()
+        .take_while(|(index, (title, _))| {
+            used += utf16_len(title) + if *index > 0 { 3 } else { 0 };
+            used <= body_units
+        })
+        .map(|(_, (_, item))| text_json(item, body_units))
+        .collect();
+    let mut args: Vec<String> = text
+        .args
+        .iter()
+        .map(|(name, value)| format!("\"{name}\":{}", js_json_string(&clip(value, 120))))
+        .collect();
+    if items.len() < text.items.len() {
+        args.push("\"more\":\"1\"".to_owned());
+    }
+    let listed = if text.items.is_empty() {
+        String::new()
+    } else {
+        format!(",\"items\":[{}]", items.join(","))
+    };
+    format!(
+        "{{\"key\":\"{}\",\"args\":{{{}}}{listed}}}",
+        text.key,
+        args.join(",")
     )
 }
 

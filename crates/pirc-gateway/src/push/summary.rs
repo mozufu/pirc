@@ -10,6 +10,7 @@ use std::time::Duration;
 use rusqlite::{Connection, params};
 use serde_json::json;
 
+use super::text::PushText;
 use super::{Delivery, Push, PushMessage, SubscriptionRow, clip, payload, prune, topic_of};
 use crate::util::now_ms;
 
@@ -187,6 +188,11 @@ fn summary_message(items: &[DigestItem]) -> PushMessage {
         .map(|(_, _, title)| title.as_str())
         .filter(|title| !title.is_empty())
         .collect();
+    let mut text = PushText::new(super::text::SUMMARY, &[("count", &count.to_string())]);
+    text.items = titles
+        .iter()
+        .map(|title| ((*title).to_owned(), super::text::title_text(title)))
+        .collect();
     let mut categories: BTreeMap<&str, usize> = BTreeMap::new();
     for (_, category, _) in items {
         *categories.entry(category.as_str()).or_default() += 1;
@@ -202,8 +208,7 @@ fn summary_message(items: &[DigestItem]) -> PushMessage {
         target: json!({ "activity": true, "summary": { "count": count, "categories": categories } }),
         category: None,
         interaction: None,
-        // The app words the title from `target.summary.count`.
-        text: None,
+        text: Some(text),
     }
 }
 

@@ -283,6 +283,27 @@ const ZH_WORDS = {
   scheduleWaiting: { title: '{schedule} 正在等你回覆' },
   calendarNow: { title: '事件提醒：{event}', body: '這個事件正在進行（{when} {timezone}）。' },
   calendarStarts: { title: '事件提醒：{event}', body: '這個事件將於 {when} 開始（{timezone}）。' },
+  // The daily summary's title, and a title in its list with no key of its own.
+  summary: { title: '{count} 則新動態' },
+  asSent: { title: '{title}' },
+  // The body of a confirmation with fixed words.
+  confirmMemoryAdd: { body: '要新增使用者記憶嗎？' },
+  confirmMemoryReplace: { body: '要修改使用者記憶嗎？' },
+  confirmMemoryRemove: { body: '要移除使用者記憶嗎？' },
+  confirmMemoryChange: { body: '要變更使用者記憶嗎？' },
+  confirmEventCreate: { body: '要建立這個活動嗎？' },
+  confirmEventUpdate: { body: '要儲存活動的變更嗎？' },
+  confirmEventDelete: { body: '要刪除這個活動嗎？' },
+  confirmEventReview: { body: '請檢查這項行事曆變更' },
+  confirmScheduleCreate: { body: '要排定這個任務嗎？' },
+  confirmScheduleChange: { body: '要變更排程「{schedule}」嗎？' },
+  confirmScheduleDelete: { body: '要刪除排程「{schedule}」嗎？' },
+  confirmGoalReplace: { body: '取代目標' },
+  confirmGoalClear: { body: '清除目標' },
+  confirmTodosClear: { body: '清除待辦' },
+  confirmBrowserTakeOver: { body: '接手瀏覽器' },
+  confirmClaudeCodeSession: { body: '要開始新的 Claude Code 工作階段嗎？' },
+  confirmAntigravitySession: { body: '要開始新的 Antigravity 工作階段嗎？' },
 };
 /** The fixed English titles and bodies, and the two approval questions of the
  * agent (`pirc_protocol`), in Traditional Chinese. */
@@ -316,8 +337,6 @@ const ZH_FIXED = {
  * before it gets one (`PLACEHOLDER_SESSION_NAME`). */
 const ZH_WAITING = '{name} 正在等你回覆';
 const ZH_UNTITLED = { 'New session': '新對話' };
-/** The digest's title from `target.summary.count`. */
-const ZH_SUMMARY = '{count} 則新動態';
 
 const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const object = (value) =>
@@ -448,6 +467,27 @@ function locationOf(open) {
   }
 }
 
+/** A title of the digest's list in Traditional Chinese, or undefined. */
+function itemWords(item) {
+  const key = string(object(item).key) ?? '';
+  let args = object(object(item).args);
+  // A session that waits reads like a schedule, and may have no name yet.
+  if (key === 'scheduleWaiting')
+    args = { schedule: own(ZH_UNTITLED, args.schedule) ?? args.schedule };
+  if (key === 'asSent') return own(ZH_FIXED, args.title) ?? string(args.title);
+  const words = own(ZH_WORDS, key)?.title;
+  return words && fill(words, args);
+}
+
+/** The digest's list in Traditional Chinese; undefined unless every title of
+ * it has words. */
+function summaryBody(text) {
+  if (!Array.isArray(text.items) || text.items.length === 0) return undefined;
+  const items = text.items.map(itemWords);
+  if (!items.every(string)) return undefined;
+  return items.join(' · ') + (object(text.args).more === '1' ? ' …' : '');
+}
+
 /** The title and body to show: as sent, or in the app's language. */
 function wordsOf(message, open, chinese) {
   const title = string(message.title) ?? '';
@@ -460,10 +500,17 @@ function wordsOf(message, open, chinese) {
   const name = string(message.sessionName);
   if (open.type === 'question' && name)
     worded = fill(ZH_WAITING, { name: own(ZH_UNTITLED, name) ?? name });
-  if (message.tag === 'summary') worded = fill(ZH_SUMMARY, object(object(message.target).summary));
+  let list;
+  if (message.tag === 'summary') {
+    worded = fill(ZH_WORDS.summary.title, object(object(message.target).summary));
+    list = summaryBody(text);
+  }
   return {
     title: clip(worded || (own(ZH_FIXED, title) ?? title), 200),
-    body: clip((words.body && fill(words.body, args)) || (own(ZH_FIXED, body) ?? body), 500),
+    body: clip(
+      list || (words.body && fill(words.body, args)) || (own(ZH_FIXED, body) ?? body),
+      500,
+    ),
   };
 }
 

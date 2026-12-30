@@ -844,6 +844,38 @@ describe('a push', () => {
     expect(later.notifications[1]!.title).toBe('Butler replied');
   });
 
+  it('words a confirmation by its key and the digest title by title', async () => {
+    const s = scope(source, server());
+    await s.dispatch('message', chinese);
+    await s.push(
+      question({
+        body: 'Change the schedule “CI”?',
+        text: { key: 'confirmScheduleChange', args: { schedule: 'CI' } },
+      }),
+    );
+    const digest = (items: unknown[], tag = 'summary') => ({
+      title: '3 new updates',
+      body: 'As sent',
+      tag,
+      target: { activity: true, summary: { count: 3 } },
+      text: { key: 'summary', args: { count: '3', more: '1' }, items },
+    });
+    await s.push(
+      digest([
+        { key: 'potReplied', args: { pot: 'Butler' } },
+        { key: 'scheduleWaiting', args: { schedule: 'New session' } },
+        { key: 'asSent', args: { title: 'A pot noticed something' } },
+      ]),
+    );
+    expect(s.notifications.map((n) => n.body)).toEqual([
+      '要變更排程「CI」嗎？',
+      'Butler 回覆了 · 新對話 正在等你回覆 · 有個 pot 注意到一件事 …',
+    ]);
+    // A title without words leaves the list as sent (in the same notification).
+    await s.push(digest([{ key: 'later', args: {} }]));
+    expect(s.notifications.map((n) => n.body)).toEqual(['要變更排程「CI」嗎？', 'As sent']);
+  });
+
   it('keeps the English words for a key or an argument it does not have', async () => {
     const s = scope(source, server());
     await s.dispatch('message', chinese);
@@ -1253,11 +1285,18 @@ describe('the Traditional Chinese words', () => {
   it('words each key as the Android app does', () => {
     const resource = (template: string) =>
       template.replace(/\{(pot|schedule|event|when)\}/g, '%1$$s').replace('{timezone}', '%2$$s');
-    const words = table<Record<string, { title: string; body?: string }>>('ZH_WORDS');
+    const words = table<Record<string, { title?: string; body?: string }>>('ZH_WORDS');
     for (const [key, entry] of Object.entries(words)) {
+      // The digest's title is a plural; a title as sent has no words.
+      if (key === 'summary' || key === 'asSent') continue;
       const name = key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+      if (key.startsWith('confirm')) {
+        expect(entry.title).toBeUndefined();
+        expect(resource(entry.body!)).toBe(android.get(`push_${name}_body`)!);
+        continue;
+      }
       const calendar = key.startsWith('calendar');
-      expect(resource(entry.title)).toBe(
+      expect(resource(entry.title!)).toBe(
         android.get(calendar ? 'push_calendar_title' : `push_${name}_title`)!,
       );
       if (calendar) expect(resource(entry.body!)).toBe(android.get(`push_${name}_body`)!);
@@ -1282,7 +1321,7 @@ describe('the Traditional Chinese words', () => {
     );
     expect(table<string>("ZH_UNTITLED['New session']")).toBe(android.get('session_untitled')!);
     expect(read('apps/app/android/app/src/main/res/values-zh-rTW/strings.xml')).toContain(
-      `<item quantity="other">${table<string>('ZH_SUMMARY').replace('{count}', '%d')}</item>`,
+      `<item quantity="other">${table<string>('ZH_WORDS.summary.title').replace('{count}', '%d')}</item>`,
     );
   });
 });
