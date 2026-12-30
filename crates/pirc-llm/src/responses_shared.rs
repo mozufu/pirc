@@ -369,6 +369,15 @@ fn append_to_part(part: &mut Value, key: &str, delta: &str) -> Result<(), String
     Ok(())
 }
 
+/// Whether the terminal `event` says the content filter cut the reply. pi-ai
+/// reads that as a length stop; the routes end it as a refusal.
+pub fn content_filtered(event: &Value) -> bool {
+    let event = Some(event);
+    get(event, "type").and_then(Value::as_str) != Some("response.failed")
+        && get(get(get(event, "response"), "incomplete_details"), "reason").and_then(Value::as_str)
+            == Some("content_filter")
+}
+
 /// `mapStopReason`.
 fn map_stop_reason(status: Option<&Value>) -> Result<StopReason, String> {
     if !truthy(status) {

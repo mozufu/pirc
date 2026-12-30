@@ -649,3 +649,60 @@ async fn a_refused_or_filtered_answer_is_an_error_that_keeps_its_text() {
         );
     }
 }
+
+/// The Responses APIs cut a reply with `response.incomplete`: by the content
+/// filter it is a refusal, by the output limit a length stop.
+#[cfg(all(feature = "openai-responses", feature = "openai-codex-responses"))]
+#[tokio::test(flavor = "current_thread")]
+async fn a_filtered_responses_reply_is_an_error_and_a_full_one_a_length_stop() {
+    use pirc_llm::types::{AssistantContent, PROVIDER_REFUSED_MESSAGE, StopReason};
+    let body = |reason: &str| {
+        [
+            serde_json::json!({"type":"response.output_item.added","output_index":0,
+                "item":{"type":"message","id":"msg_1","role":"assistant","content":[]}}),
+            serde_json::json!({"type":"response.content_part.added",
+                "part":{"type":"output_text","text":""}}),
+            serde_json::json!({"type":"response.output_text.delta","delta":"So far"}),
+            serde_json::json!({"type":"response.incomplete","response":{"status":"incomplete",
+                "incomplete_details":{"reason":reason}}}),
+        ]
+        .iter()
+        .map(|event| {
+            format!(
+                "event: {}\ndata: {event}\n\n",
+                event["type"].as_str().unwrap()
+            )
+        })
+        .collect::<String>()
+    };
+    for (route, api) in [
+        (Route::Responses, ModelApi::OpenaiResponses),
+        (Route::Codex, ModelApi::OpenaiCodexResponses),
+    ] {
+        for (reason, stop, message) in [
+            (
+                "content_filter",
+                StopReason::Error,
+                Some(PROVIDER_REFUSED_MESSAGE),
+            ),
+            ("max_output_tokens", StopReason::Length, None),
+        ] {
+            let server = server(StatusCode::OK, &body(reason)).await;
+            let endpoint = ResolvedEndpoint::new(api, "synthetic", &server.base);
+            let model = ResolvedModel::new("synthetic", 64);
+            let mut request = RunRequest::new("host", &endpoint, &model);
+            request.auth = Auth::Key(key(route));
+            let outcome = execute(route, &request).await;
+            assert_eq!(outcome.message.stop_reason, stop, "{route:?} {reason}");
+            assert!(
+                matches!(&outcome.message.content[..], [AssistantContent::Text { text, .. }] if text == "So far"),
+                "{route:?} {reason}"
+            );
+            assert_eq!(
+                outcome.into_legacy_message().error_message.as_deref(),
+                message,
+                "{route:?} {reason}"
+            );
+        }
+    }
+}

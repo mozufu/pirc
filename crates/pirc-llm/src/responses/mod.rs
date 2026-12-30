@@ -10,7 +10,7 @@ use crate::responses_common::{Failure, tool_choice_name};
 use crate::responses_shared as shared;
 
 use indexmap::IndexMap;
-use pirc_llm_types::{AssistantMessage, StopReason};
+use pirc_llm_types::{AssistantMessage, PROVIDER_REFUSED_MESSAGE, StopReason};
 use serde_json::{Map, Value, json};
 
 use crate::http::Headers;
@@ -358,6 +358,13 @@ impl ResponsesRun {
                 if let Some(delta) = delta {
                     emit.emit(delta, &self.shell.out)
                         .map_err(|Cancelled| Failure::Cancelled)?;
+                }
+                if terminal && shared::content_filtered(&parsed) {
+                    emit.record_error(LlmError::diagnostic(
+                        ErrorKind::Provider,
+                        PROVIDER_REFUSED_MESSAGE,
+                    ));
+                    return Err(Failure::upstream(PROVIDER_REFUSED_MESSAGE));
                 }
             }
             if ended {

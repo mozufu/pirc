@@ -12,7 +12,7 @@ use crate::runtime::RunRequest as StreamRequest;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use pirc_llm_types::{AssistantMessage, StopReason};
+use pirc_llm_types::{AssistantMessage, PROVIDER_REFUSED_MESSAGE, StopReason};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
@@ -21,7 +21,7 @@ use crate::js::{self, get, truthy};
 use crate::pi::{PiModel, reasoning_effort};
 use crate::responses_common::{Failure, tool_choice_name};
 use crate::responses_shared::{
-    Prepared, Processor, Shell, TYPE_ERROR, convert_messages, convert_tools,
+    Prepared, Processor, Shell, TYPE_ERROR, content_filtered, convert_messages, convert_tools,
 };
 use crate::stream::{Cancelled, Emitter, now_ms};
 
@@ -624,6 +624,13 @@ impl CodexRun {
         if let Some(delta) = delta {
             emit.emit(delta, &self.shell.out)
                 .map_err(|Cancelled| Failure::Cancelled)?;
+        }
+        if last && content_filtered(&event) {
+            emit.record_error(LlmError::diagnostic(
+                ErrorKind::Provider,
+                PROVIDER_REFUSED_MESSAGE,
+            ));
+            return Err(Failure::upstream(PROVIDER_REFUSED_MESSAGE));
         }
         Ok(last)
     }
