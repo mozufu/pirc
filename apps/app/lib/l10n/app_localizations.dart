@@ -6692,6 +6692,90 @@ abstract class AppLocalizations {
   /// **'The project config is not valid.'**
   String get projectConfigInvalid;
 
+  /// No description provided for @configUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot read {file}: {detail}'**
+  String configUnreadable(String file, String detail);
+
+  /// No description provided for @configJson.
+  ///
+  /// In en, this message translates to:
+  /// **'{file} is not valid JSON (line {line}, column {column}): {detail}'**
+  String configJson(String file, int line, int column, String detail);
+
+  /// No description provided for @configRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'required ({expected})'**
+  String configRequired(String expected);
+
+  /// No description provided for @configType.
+  ///
+  /// In en, this message translates to:
+  /// **'expected {expected}, received {received}'**
+  String configType(String expected, String received);
+
+  /// No description provided for @configInteger.
+  ///
+  /// In en, this message translates to:
+  /// **'expected an integer'**
+  String get configInteger;
+
+  /// No description provided for @configOption.
+  ///
+  /// In en, this message translates to:
+  /// **'expected one of {options}, received ’{received}’'**
+  String configOption(String options, String received);
+
+  /// No description provided for @configAtMost.
+  ///
+  /// In en, this message translates to:
+  /// **'must be at most {value}'**
+  String configAtMost(String value);
+
+  /// No description provided for @configUnder.
+  ///
+  /// In en, this message translates to:
+  /// **'must be less than {value}'**
+  String configUnder(String value);
+
+  /// No description provided for @configCharactersAtLeast.
+  ///
+  /// In en, this message translates to:
+  /// **'at least {value} characters'**
+  String configCharactersAtLeast(String value);
+
+  /// No description provided for @configCharactersOver.
+  ///
+  /// In en, this message translates to:
+  /// **'more than {value} characters'**
+  String configCharactersOver(String value);
+
+  /// No description provided for @configCharactersAtMost.
+  ///
+  /// In en, this message translates to:
+  /// **'at most {value} characters'**
+  String configCharactersAtMost(String value);
+
+  /// No description provided for @configCharactersUnder.
+  ///
+  /// In en, this message translates to:
+  /// **'fewer than {value} characters'**
+  String configCharactersUnder(String value);
+
+  /// No description provided for @configUnknownKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown keys: {keys}'**
+  String configUnknownKeys(String keys);
+
+  /// No description provided for @errorProjectConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'The project config is invalid: {detail}'**
+  String errorProjectConfig(String detail);
+
   /// No description provided for @projectConfigEmpty.
   ///
   /// In en, this message translates to:

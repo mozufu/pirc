@@ -853,7 +853,7 @@ fn project_summary(node: &Node, workspace: &Workspace) -> ApiResult<Map<String, 
     use pirc_agent::config as agent;
     let trusted_hash = node.db.lock().get_workspace_trust(&workspace.id)?;
     let mut summary = Map::new();
-    match agent::read_project_config(&workspace.canonical_path) {
+    match agent::read_project_config_described(&workspace.canonical_path) {
         Ok(project) => {
             let fields = agent::project_trust_fields(&project);
             let hash = agent::project_trust_hash(&fields);
@@ -891,7 +891,11 @@ fn project_summary(node: &Node, workspace: &Workspace) -> ApiResult<Map<String, 
             );
         }
         Err(error) => {
-            summary.insert("error".into(), Value::from(head16(&error, 2000)));
+            summary.insert("error".into(), Value::from(head16(&error.message, 2000)));
+            // Only beside the whole sentence: the app must not show less.
+            if head16(&error.message, 2000) == error.message {
+                summary.insert("problem".into(), error.problem);
+            }
             summary.insert("hash".into(), Value::Null);
             summary.insert("trustedHash".into(), json!(trusted_hash));
             summary.insert("trusted".into(), Value::Bool(false));

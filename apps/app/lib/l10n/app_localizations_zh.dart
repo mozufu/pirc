@@ -3738,6 +3738,74 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectConfigInvalid => '專案設定無效。';
 
   @override
+  String configUnreadable(String file, String detail) {
+    return '無法讀取 $file：$detail';
+  }
+
+  @override
+  String configJson(String file, int line, int column, String detail) {
+    return '$file 不是有效的 JSON（第 $line 行第 $column 欄）：$detail';
+  }
+
+  @override
+  String configRequired(String expected) {
+    return '必填（$expected）';
+  }
+
+  @override
+  String configType(String expected, String received) {
+    return '類型應為 $expected，實際是 $received';
+  }
+
+  @override
+  String get configInteger => '必須是整數';
+
+  @override
+  String configOption(String options, String received) {
+    return '必須是 $options 其中之一，實際是 \'$received\'';
+  }
+
+  @override
+  String configAtMost(String value) {
+    return '最多是 $value';
+  }
+
+  @override
+  String configUnder(String value) {
+    return '必須小於 $value';
+  }
+
+  @override
+  String configCharactersAtLeast(String value) {
+    return '至少要 $value 個字元';
+  }
+
+  @override
+  String configCharactersOver(String value) {
+    return '必須多於 $value 個字元';
+  }
+
+  @override
+  String configCharactersAtMost(String value) {
+    return '最多 $value 個字元';
+  }
+
+  @override
+  String configCharactersUnder(String value) {
+    return '必須少於 $value 個字元';
+  }
+
+  @override
+  String configUnknownKeys(String keys) {
+    return '不認得的欄位：$keys';
+  }
+
+  @override
+  String errorProjectConfig(String detail) {
+    return '專案設定無效：$detail';
+  }
+
+  @override
   String get projectConfigEmpty => '這個專案沒有需要信任的設定。';
 
   @override

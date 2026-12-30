@@ -19,6 +19,7 @@ Future<FakeGateway> _project(
   WidgetTester tester, {
   bool rules = true,
   double width = 1300,
+  Map<String, Object?>? config,
 }) async {
   final fixture = WorkFixture();
   final g = fixture.install();
@@ -68,6 +69,11 @@ Future<FakeGateway> _project(
   g.json['POST /api/workspaces/laptop%3Apirc/project-trust'] = (_) => {
     'project': {'hash': 'a' * 64, 'trusted': true, 'empty': false},
   };
+  if (config != null) {
+    g.json['GET /api/workspaces/laptop%3Apirc/project-config'] = (_) => {
+      'project': config,
+    };
+  }
   await pumpApp(
     tester,
     gateway: g,
@@ -168,6 +174,52 @@ void main() {
       {'trusted': true, 'hash': 'a' * 64},
     );
   });
+
+  const english =
+      'allowedPaths: Expected array, received string\n'
+      '(root): Unknown key(s): \'other\'';
+  for (final (language, issues, shown) in [
+    ('en', true, english),
+    ('zh', true, 'allowedPaths：類型應為 array，實際是 string\n(root)：不認得的欄位：\'other\''),
+    // A code this app does not know: the whole English sentence.
+    ('zh', false, english),
+  ]) {
+    appTest('rules: a refused config says why ($language, $issues)', (
+      tester,
+    ) async {
+      tester.platformDispatcher.localesTestValue = [Locale(language)];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await _project(
+        tester,
+        config: {
+          'error': english,
+          'problem': {
+            'code': 'config_invalid',
+            'values': {
+              'issues': [
+                {
+                  'code': 'type',
+                  'field': 'allowedPaths',
+                  'expected': 'array',
+                  'received': 'string',
+                },
+                {
+                  'code': issues ? 'unknownKeys' : 'somethingNewer',
+                  'field': '(root)',
+                  'keys': '\'other\'',
+                },
+              ],
+            },
+          },
+          'empty': true,
+          'trusted': false,
+        },
+      );
+      await tester.tap(find.text(language == 'en' ? 'Rules' : '規則'));
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+    });
+  }
 
   appTest('a mode without a project config has no Rules tab', (tester) async {
     await _project(tester, rules: false);

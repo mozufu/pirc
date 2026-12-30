@@ -3954,6 +3954,74 @@ class AppLocalizationsEn extends AppLocalizations {
   String get projectConfigInvalid => 'The project config is not valid.';
 
   @override
+  String configUnreadable(String file, String detail) {
+    return 'Cannot read $file: $detail';
+  }
+
+  @override
+  String configJson(String file, int line, int column, String detail) {
+    return '$file is not valid JSON (line $line, column $column): $detail';
+  }
+
+  @override
+  String configRequired(String expected) {
+    return 'required ($expected)';
+  }
+
+  @override
+  String configType(String expected, String received) {
+    return 'expected $expected, received $received';
+  }
+
+  @override
+  String get configInteger => 'expected an integer';
+
+  @override
+  String configOption(String options, String received) {
+    return 'expected one of $options, received ’$received’';
+  }
+
+  @override
+  String configAtMost(String value) {
+    return 'must be at most $value';
+  }
+
+  @override
+  String configUnder(String value) {
+    return 'must be less than $value';
+  }
+
+  @override
+  String configCharactersAtLeast(String value) {
+    return 'at least $value characters';
+  }
+
+  @override
+  String configCharactersOver(String value) {
+    return 'more than $value characters';
+  }
+
+  @override
+  String configCharactersAtMost(String value) {
+    return 'at most $value characters';
+  }
+
+  @override
+  String configCharactersUnder(String value) {
+    return 'fewer than $value characters';
+  }
+
+  @override
+  String configUnknownKeys(String keys) {
+    return 'unknown keys: $keys';
+  }
+
+  @override
+  String errorProjectConfig(String detail) {
+    return 'The project config is invalid: $detail';
+  }
+
+  @override
   String get projectConfigEmpty => 'This project has no config to trust.';
 
   @override

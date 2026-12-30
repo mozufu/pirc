@@ -1025,3 +1025,48 @@ fn the_compaction_percent_is_clamped_to_the_offered_range() {
         assert_eq!(config.compaction_percent(), used, "{sent:?}");
     }
 }
+
+#[test]
+fn a_refused_project_config_also_says_why_as_data() {
+    let setup = workspace_with(json!({
+        "allowedPaths": "no",
+        "defaultModel": { "provider": "p", "thinking": "huge" },
+        "other": 1,
+    }));
+    let error = read_project_config_described(&text(&setup.workspace)).unwrap_err();
+    assert_eq!(
+        error.problem,
+        json!({ "code": "config_invalid", "values": { "issues": [
+            { "code": "required", "field": "defaultModel.id", "expected": "string" },
+            { "code": "option", "field": "defaultModel.thinking",
+              "options": "'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'",
+              "received": "huge" },
+            { "code": "type", "field": "allowedPaths", "expected": "array", "received": "string" },
+            { "code": "unknownKeys", "field": "(root)", "keys": "'other'" },
+        ] } }),
+    );
+    assert_eq!(
+        error.message,
+        "defaultModel.id: Required (string)\n\
+         defaultModel.thinking: Expected one of 'off', 'minimal', 'low', 'medium', 'high', \
+         'xhigh', 'max', received 'huge'\n\
+         allowedPaths: Expected array, received string\n\
+         (root): Unknown key(s): 'other'"
+    );
+
+    let file = setup.workspace.join(".pirc/config.json");
+    fs::write(&file, "{\n  nope").unwrap();
+    let error = read_project_config_described(&text(&setup.workspace)).unwrap_err();
+    assert_eq!(error.problem["code"], "config_json");
+    let values = &error.problem["values"];
+    assert_eq!(values["file"], text(&file));
+    assert_eq!((&values["line"], &values["column"]), (&json!(2), &json!(3)));
+    assert_eq!(
+        error.message,
+        format!(
+            "Invalid JSON in {}: {}",
+            text(&file),
+            values["detail"].as_str().unwrap()
+        )
+    );
+}

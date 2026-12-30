@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../config_words.dart';
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
@@ -521,7 +522,9 @@ class _RulesState extends ConsumerState<_Rules> {
             ListTile(
               leading: const Icon(LucideIcons.circleAlert),
               title: Text(l10n.projectConfigInvalid),
-              subtitle: Text('${value['error']}'),
+              subtitle: Text(
+                configProblem(l10n, value['problem']) ?? '${value['error']}',
+              ),
             )
           else if (value['empty'] == true)
             ListTile(title: Text(l10n.projectConfigEmpty))

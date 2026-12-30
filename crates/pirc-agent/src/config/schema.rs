@@ -1,7 +1,7 @@
 //! Checking `config.json` values: every problem is collected (not just the
 //! first), each with the path of the value it is about.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::messages::js;
 
@@ -107,6 +107,50 @@ impl Issue {
                 format!("Unknown key(s): {}", join_values(keys, ", "))
             }
         }
+    }
+
+    /// What [`message`](Self::message) says, as data: the app words it.
+    pub fn value(&self) -> Value {
+        let (code, mut value) = match &self.kind {
+            IssueKind::InvalidType { expected, received }
+            | IssueKind::EnumType { expected, received } => {
+                if *received == "nothing" {
+                    ("required", json!({ "expected": expected }))
+                } else {
+                    (
+                        "type",
+                        json!({ "expected": expected, "received": received }),
+                    )
+                }
+            }
+            IssueKind::NotInteger => ("integer", json!({})),
+            IssueKind::InvalidEnum { received, options } => (
+                "option",
+                json!({ "options": join_values(options, ", "), "received": received }),
+            ),
+            IssueKind::TooSmall {
+                minimum,
+                kind,
+                inclusive,
+            } => (
+                if *inclusive { "atLeast" } else { "moreThan" },
+                json!({ "bound": js::number_text(*minimum), "characters": *kind == "string" }),
+            ),
+            IssueKind::TooBig {
+                maximum,
+                kind,
+                inclusive,
+            } => (
+                if *inclusive { "atMost" } else { "lessThan" },
+                json!({ "bound": js::number_text(*maximum), "characters": *kind == "string" }),
+            ),
+            IssueKind::UnrecognizedKeys { keys } => {
+                ("unknownKeys", json!({ "keys": join_values(keys, ", ") }))
+            }
+        };
+        value["code"] = json!(code);
+        value["field"] = json!(self.path_text());
+        value
     }
 
     /// The path as `a.b[0].c` (`(root)` for the value itself).

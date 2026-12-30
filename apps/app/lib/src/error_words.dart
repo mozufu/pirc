@@ -48,6 +48,10 @@ const _broad = {
 /// The sentences that hold a value.
 final valuedReasons = <(String, String Function(AppLocalizations, String))>[
   (
+    r'The project config is invalid: ([\s\S]*)',
+    (l10n, value) => l10n.errorProjectConfig(value),
+  ),
+  (
     r'A picture is at most (\d+) px on either side',
     (l10n, value) => l10n.errorPictureSize(value),
   ),

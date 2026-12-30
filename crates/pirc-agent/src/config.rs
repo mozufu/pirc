@@ -15,7 +15,7 @@ use pirc_protocol::{
     COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN, Mode, ModelRef, Models, QuestionLanguage,
     ThinkingLevel,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::context::PromptSection;
@@ -176,8 +176,41 @@ pub fn expand_home(value: &str) -> String {
     }
 }
 
+/// Why a config file was refused: the English sentence, and the same as a
+/// code with values for the app to word.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigError {
+    pub message: String,
+    /// `{code, values}`.
+    pub problem: Value,
+}
+
+impl ConfigError {
+    fn issues(issues: &[schema::Issue]) -> Self {
+        Self {
+            message: schema::error_message(issues),
+            problem: json!({ "code": "config_invalid", "values": {
+                "issues": issues.iter().map(schema::Issue::value).collect::<Vec<_>>(),
+            } }),
+        }
+    }
+
+    fn unreadable(file: &str, error: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("Cannot read {file}: {error}"),
+            problem: json!({ "code": "config_unreadable", "values": {
+                "file": file, "detail": error.to_string(),
+            } }),
+        }
+    }
+}
+
 /// `readJson(file)`: `{}` when missing.
 fn read_json(file: &str) -> Result<Value, String> {
+    read_json_described(file).map_err(|error| error.message)
+}
+
+fn read_json_described(file: &str) -> Result<Value, ConfigError> {
     let path = Path::new(file);
     // Only a file that is not there means "no settings". A link to nothing or a
     // folder that cannot be searched is a mistake, and going on without the
@@ -192,11 +225,19 @@ fn read_json(file: &str) -> Result<Value, String> {
         {
             return Ok(Value::Object(Map::new()));
         }
-        Err(error) => return Err(format!("Cannot read {file}: {error}")),
+        Err(error) => return Err(ConfigError::unreadable(file, error)),
         Ok(_) => {}
     }
-    let text = js::read_text(path).map_err(|error| format!("Cannot read {file}: {error}"))?;
-    serde_json::from_str(&text).map_err(|error| format!("Invalid JSON in {file}: {error}"))
+    let text = js::read_text(path).map_err(|error| ConfigError::unreadable(file, error))?;
+    serde_json::from_str(&text).map_err(|error: serde_json::Error| ConfigError {
+        message: format!("Invalid JSON in {file}: {error}"),
+        problem: json!({ "code": "config_json", "values": {
+            "file": file,
+            "line": error.line(),
+            "column": error.column(),
+            "detail": error.to_string(),
+        } }),
+    })
 }
 
 /// `readText(file)`: trimmed, empty when missing.
@@ -368,9 +409,13 @@ pub struct ProjectConfig {
 
 /// `projectSchema.parse(raw)`.
 pub fn parse_project_config(raw: &Value) -> Result<ProjectConfig, String> {
+    check_project_config(raw).map_err(|error| error.message)
+}
+
+fn check_project_config(raw: &Value) -> Result<ProjectConfig, ConfigError> {
     let mut checker = Checker::default();
     let Some(map) = checker.object(Some(raw)) else {
-        return Err(schema::error_message(&checker.issues));
+        return Err(ConfigError::issues(&checker.issues));
     };
     let default_model = checker.key(map, "defaultModel", |c, v| v.and_then(|_| model_ref(c, v)));
     let allowed_paths = defaulted(&mut checker, map, "allowedPaths", Checker::string_array);
@@ -378,7 +423,7 @@ pub fn parse_project_config(raw: &Value) -> Result<ProjectConfig, String> {
     let hooks = checker.key(map, "hooks", hooks);
     checker.strict(map, &["defaultModel", "allowedPaths", "env", "hooks"]);
     if !checker.issues.is_empty() {
-        return Err(schema::error_message(&checker.issues));
+        return Err(ConfigError::issues(&checker.issues));
     }
     Ok(ProjectConfig {
         default_model,
@@ -390,7 +435,16 @@ pub fn parse_project_config(raw: &Value) -> Result<ProjectConfig, String> {
 
 /// `readProjectConfig(root)`: `<root>/.pirc/config.json`, parsed.
 pub fn read_project_config(root: &str) -> Result<ProjectConfig, String> {
-    parse_project_config(&read_json(&js::path_join(&[root, ".pirc", "config.json"]))?)
+    read_project_config_described(root).map_err(|error| error.message)
+}
+
+/// [`read_project_config`] with what a refusal says as data too.
+pub fn read_project_config_described(root: &str) -> Result<ProjectConfig, ConfigError> {
+    check_project_config(&read_json_described(&js::path_join(&[
+        root,
+        ".pirc",
+        "config.json",
+    ]))?)
 }
 
 /// `ProjectTrustFields`: the project config fields that run code, widen
