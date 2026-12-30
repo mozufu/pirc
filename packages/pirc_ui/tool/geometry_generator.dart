@@ -94,6 +94,21 @@ String generateGeometry(String source) {
     final exclusive = exclusiveRaw == null
         ? null
         : _string(exclusiveRaw, '$path.exclusiveAnim');
+    final highlightRaw = shape['highlight'];
+    String? highlight;
+    if (highlightRaw != null) {
+      final spot = _map(highlightRaw, '$path.highlight');
+      final d = _string(spot['d'], '$path.highlight.d');
+      _validateSvgPath(d, '$path.highlight.d');
+      final fill = _color(_string(spot['fill'], '$path.highlight.fill'));
+      final alpha = _number(spot['opacity'], '$path.highlight.opacity');
+      if (alpha <= 0 || alpha > 1) {
+        throw FormatException('$path.highlight.opacity must be in (0, 1]');
+      }
+      final argb = ((alpha * 255).round() << 24) | (fill & 0xFFFFFF);
+      highlight =
+          'PircPotHighlight(path: ${_str(d)}, color: Color(${_hex(argb)}))';
+    }
     _writeShapeConst(
       shapeSql,
       ident,
@@ -106,6 +121,7 @@ String generateGeometry(String source) {
       eyeScale: eyeScale,
       badge: badge,
       exclusiveAnim: exclusive,
+      highlight: highlight,
     );
   }
 
@@ -337,6 +353,13 @@ String generateGeometry(String source) {
     ..writeln('  final Offset? pivot;')
     ..writeln('}')
     ..writeln()
+    ..writeln('class PircPotHighlight {')
+    ..writeln('  const PircPotHighlight({required this.path, ')
+    ..writeln('    required this.color});')
+    ..writeln('  final String path;')
+    ..writeln('  final Color color;')
+    ..writeln('}')
+    ..writeln()
     ..writeln('class PircPotShape {')
     ..writeln('  const PircPotShape({')
     ..writeln('    required this.id,')
@@ -348,6 +371,7 @@ String generateGeometry(String source) {
     ..writeln('    required this.eyeScale,')
     ..writeln('    required this.badgeAnchor,')
     ..writeln('    this.exclusiveAnim,')
+    ..writeln('    this.highlight,')
     ..writeln('  });')
     ..writeln('  final String id;')
     ..writeln('  final String label;')
@@ -358,6 +382,7 @@ String generateGeometry(String source) {
     ..writeln('  final double eyeScale;')
     ..writeln('  final Offset badgeAnchor;')
     ..writeln('  final String? exclusiveAnim;')
+    ..writeln('  final PircPotHighlight? highlight;')
     ..writeln('}')
     ..writeln()
     ..writeln('class PircPotEyeSide {')
@@ -569,6 +594,7 @@ void _writeShapeConst(
   required double eyeScale,
   required _Point badge,
   required String? exclusiveAnim,
+  required String? highlight,
 }) {
   out.writeln('const $ident = PircPotShape(');
   out.writeln('  id: ${_str(id)},');
@@ -582,6 +608,7 @@ void _writeShapeConst(
   if (exclusiveAnim != null) {
     out.writeln('  exclusiveAnim: ${_str(exclusiveAnim)},');
   }
+  if (highlight != null) out.writeln('  highlight: $highlight,');
   out.writeln(');');
   out.writeln();
 }

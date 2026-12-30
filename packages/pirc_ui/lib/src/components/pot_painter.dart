@@ -21,10 +21,10 @@ const double _potMaxBrightnessLift = 0.18;
 const double _potBrightnessLiftStep = 0.02;
 
 /// The only shape whose 1.3 small-eye enlargement comes closer than one
-/// logical pixel to the body edge: `star4` at 20 px leaves 4.14 grid units at
-/// the received pose (270 ms, eye group up 4 and scaled 1.2). This checked cap
-/// leaves 5.43 grid units (1.09 px at 20 px); every other shape keeps 1.3.
-const double _star4SmallEyeFactor = 1.146484375;
+/// logical pixel to the body edge at 20 px, in the received pose (180 ms, eye
+/// group up and scaled 1.2). This checked cap keeps the pixel; every other
+/// shape keeps 1.3.
+const double _star4SmallEyeFactor = 1.1;
 
 /// Resolved display colors for a pot body. [body] may be slightly lightened on
 /// a dark background; [eye] and [letter] follow the automatic contrast rules;
@@ -390,11 +390,21 @@ class PotPainter extends CustomPainter {
       );
     }
 
-    if (creature) body.restore();
-
-    // 5. Eyes (creature only).
+    // 5. Highlight and eyes (creature only). Both sit on the body, so they
+    // stay inside its transform and follow every squash, hop and tilt.
     if (creature) {
-      _paintEyes(canvas, pose, shape, diameter, resolved, colors);
+      final highlight = shape.highlight;
+      if (highlight != null) {
+        body.drawPath(
+          paths.highlight!,
+          Paint()
+            ..color = highlight.color.withValues(
+              alpha: highlight.color.a * (grayscale ? opacity : 1),
+            ),
+        );
+      }
+      _paintEyes(body, pose, shape, diameter, resolved, colors);
+      body.restore();
     }
 
     // 6. Expression symbols (creature only; list and history resolve null).
@@ -445,6 +455,16 @@ class PotPainter extends CustomPainter {
       PircPotGeometry.eyeRightCenter,
       smallFactor,
     );
+    final leftHole = _scalePoints(
+      pose.leftEyeHole,
+      PircPotGeometry.eyeLeftCenter,
+      smallFactor,
+    );
+    final rightHole = _scalePoints(
+      pose.rightEyeHole,
+      PircPotGeometry.eyeRightCenter,
+      smallFactor,
+    );
     final groupOrigin = _pointsBounds(<Offset>[
       ...leftPoints,
       ...rightPoints,
@@ -470,8 +490,8 @@ class PotPainter extends CustomPainter {
     canvas.scale(pose.eyeGroupScale);
     canvas.translate(-groupOrigin.dx, -groupOrigin.dy);
 
-    _drawEye(canvas, leftPoints, pose.leftEye, fill);
-    _drawEye(canvas, rightPoints, pose.rightEye, fill);
+    _drawEye(canvas, leftPoints, leftHole, pose.leftEye, fill);
+    _drawEye(canvas, rightPoints, rightHole, pose.rightEye, fill);
 
     // Dizzy spirals replace the tiny eyes as a separate stroke overlay.
     if (pose.expression == 'dizzy' && pose.spiralOpacity > 0) {
@@ -508,6 +528,7 @@ class PotPainter extends CustomPainter {
   void _drawEye(
     Canvas canvas,
     List<Offset> points,
+    List<Offset> hole,
     PotEyePose transform,
     Paint fill,
   ) {
@@ -518,7 +539,7 @@ class PotPainter extends CustomPainter {
     canvas.scale(transform.scaleX, transform.scaleY);
     if (transform.rotation != 0) canvas.rotate(transform.rotation);
     canvas.translate(-origin.dx, -origin.dy);
-    canvas.drawPath(PotEyes.path(points), fill);
+    canvas.drawPath(PotEyes.path(points, hole: hole), fill);
     canvas.restore();
   }
 

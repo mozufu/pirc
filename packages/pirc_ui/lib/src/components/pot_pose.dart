@@ -7,10 +7,12 @@ import '../tokens.g.dart';
 import 'pot_eyes.dart';
 import 'pot_state.dart';
 
-/// The 13 short expressions from `docs/design/data/pot-avatar.json`.
+/// The 15 short expressions from `docs/design/data/pot-avatar.json`.
 const Set<String> potExpressions = <String>{
   'question',
   'puzzled',
+  'hollow',
+  'soft',
   'exclaim',
   'dizzy',
   'bean',
@@ -114,6 +116,8 @@ class PotPose {
     required this.rightForm,
     required this.leftEyePoints,
     required this.rightEyePoints,
+    required this.leftEyeHole,
+    required this.rightEyeHole,
     required this.eyeGroupOffset,
     required this.eyeGroupScale,
     required this.leftEye,
@@ -153,6 +157,10 @@ class PotPose {
   /// Current morphed raw 12-point outlines in the 100-grid.
   final List<Offset> leftEyePoints;
   final List<Offset> rightEyePoints;
+
+  /// Current morphed holes in the eyes; see [PotEyes.hole].
+  final List<Offset> leftEyeHole;
+  final List<Offset> rightEyeHole;
 
   /// Eye-group translation in local grid units and uniform scale around the
   /// combined eye bounding-box center.
@@ -739,8 +747,12 @@ class PotFrameDriver extends ChangeNotifier {
         const <String>['base', 'base'];
   }
 
-  static List<Offset> _targetPoints(String form, {required bool left}) =>
-      PotEyes.points(form, left: left);
+  /// The outline and the hole of [form] in one list, so both morph together
+  /// from whatever is on screen.
+  static List<Offset> _targetPoints(String form, {required bool left}) => [
+    ...PotEyes.points(form, left: left),
+    ...PotEyes.hole(form, left: left),
+  ];
 
   /// Advances the driver's elapsed clock. Time is monotonic since creation;
   /// seeking to the same or earlier time does nothing.
@@ -759,7 +771,7 @@ class PotFrameDriver extends ChangeNotifier {
 
   /// Current eye points for one side (morphed raw 12-point outline).
   List<Offset> eyePoints({required bool left}) =>
-      _currentEyePoints(left: left, now: _elapsed);
+      _currentEyeOutline(left: left, now: _elapsed);
 
   /// The pose at the current elapsed time.
   PotPose get pose => _poseAt(_elapsed);
@@ -772,8 +784,8 @@ class PotFrameDriver extends ChangeNotifier {
     final creature = _mode == PotMode.creature;
     final history = _surface == PotSurface.history;
     final staticIdentity = history || !creature;
-    final leftPoints = _currentEyePoints(left: true, now: now);
-    final rightPoints = _currentEyePoints(left: false, now: now);
+    final leftPoints = _currentEyeOutline(left: true, now: now);
+    final rightPoints = _currentEyeOutline(left: false, now: now);
     final group = staticIdentity
         ? const _GroupValue(Offset.zero, 1)
         : _currentGroup(now);
@@ -793,6 +805,8 @@ class PotFrameDriver extends ChangeNotifier {
       rightForm: _rightForm,
       leftEyePoints: leftPoints,
       rightEyePoints: rightPoints,
+      leftEyeHole: _currentEyeHole(left: true, now: now),
+      rightEyeHole: _currentEyeHole(left: false, now: now),
       eyeGroupOffset: group.offset,
       eyeGroupScale: group.scale,
       leftEye: eyes.$1,
@@ -820,6 +834,17 @@ class PotFrameDriver extends ChangeNotifier {
     );
   }
 
+  List<Offset> _currentEyeOutline({required bool left, required Duration now}) {
+    final points = _currentEyePoints(left: left, now: now);
+    return points.sublist(0, points.length ~/ 2);
+  }
+
+  List<Offset> _currentEyeHole({required bool left, required Duration now}) {
+    final points = _currentEyePoints(left: left, now: now);
+    return points.sublist(points.length ~/ 2);
+  }
+
+  /// The outline followed by the hole.
   List<Offset> _currentEyePoints({required bool left, required Duration now}) {
     final from = left ? _leftFrom : _rightFrom;
     final target = left ? _leftTarget : _rightTarget;
@@ -1268,6 +1293,7 @@ class PotFrameDriver extends ChangeNotifier {
       case 'wink':
         return _BodyValue(rotation: 5 * math.pi / 180);
       case 'sleep':
+      case 'soft':
         final p = _positiveMod(ms, 3600) / 3600.0;
         final u = _track(
           const <double>[0, .5, 1],
@@ -1605,6 +1631,7 @@ class PotFrameDriver extends ChangeNotifier {
     if (_expression != null) {
       switch (_expression) {
         case 'wink':
+        case 'hollow':
         case 'meh':
           return (ticker: false, wake: null);
         default:

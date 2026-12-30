@@ -54,7 +54,7 @@ steps. The pot being interacted with is the motion focus.
 - **Resolution:** filter by surface scope, pick one primary state by priority, then
   consider short expression. Pure function, unit-tested; display priority never
   changes backend state, permissions, unread counts or work results.
-- **Expression library:** 13 internal forms. Default real-event expressions are
+- **Expression library:** 15 internal forms. Default real-event expressions are
   only question = asks you and exclamation = failure needs handling; asleep and
   sweating are not used by default. Short expressions last 1-2 s; only latest valid
   one plays; repeated event plays once; unknown values ignored; history backfill

@@ -156,6 +156,8 @@ void main() {
       'chev',
       'heart',
       'star',
+      'ring',
+      'thin',
     ]);
     expect(PircPotGeometry.eyeForms['heart'], contains('sin³u'));
 
@@ -183,7 +185,9 @@ void main() {
       PircPotGeometry.expressionToEyes.keys.toSet(),
       PircPotGeometry.expressions.keys.toSet(),
     );
-    expect(PircPotGeometry.expressions.length, 13);
+    expect(PircPotGeometry.expressions.length, 15);
+    expect(PircPotGeometry.expressionToEyes['hollow'], ['ring', 'ring']);
+    expect(PircPotGeometry.expressionToEyes['soft'], ['thin', 'thin']);
     expect(PircPotGeometry.expressionToEyes['puzzled'], ['small', 'big']);
     expect(PircPotGeometry.expressionToEyes['strain'], ['chev', 'chev']);
     expect(PircPotGeometry.expressionToEyes['wink'], ['happy', 'base']);

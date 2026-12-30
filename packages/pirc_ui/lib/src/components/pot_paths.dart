@@ -12,8 +12,12 @@ import '../tokens.g.dart';
 /// as immutable; use `Path.transform` for individual transforms and [union]
 /// when parts have moved.
 class PotPaths {
-  PotPaths._({required this.shape, required this.body, required this.parts})
-    : outline = _union(body, parts);
+  PotPaths._({
+    required this.shape,
+    required this.body,
+    required this.parts,
+    this.highlight,
+  }) : outline = _union(body, parts);
 
   /// The resolved shape description. For `random` this includes the generated
   /// body path, eye scale and badge anchor for the requested seed.
@@ -24,6 +28,9 @@ class PotPaths {
 
   /// Part paths in the same order as [PircPotShape.parts].
   final List<Path> parts;
+
+  /// A light spot drawn over the body and under the eyes, if the shape has one.
+  final Path? highlight;
 
   /// Static union of [body] and [parts] for stacked or ringed avatars.
   final Path outline;
@@ -75,7 +82,13 @@ class PotPaths {
       for (var index = 0; index < shape.parts.length; index++)
         _part(shapeId, index, _parse(shape.parts[index].path)),
     ]);
-    return PotPaths._(shape: shape, body: body, parts: parts);
+    final highlight = shape.highlight;
+    return PotPaths._(
+      shape: shape,
+      body: body,
+      parts: parts,
+      highlight: highlight == null ? null : _parse(highlight.path),
+    );
   }
 
   /// Runtime root overlap for the cat ears. The generated ear base ends on

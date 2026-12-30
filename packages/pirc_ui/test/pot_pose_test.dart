@@ -64,8 +64,8 @@ void main() {
       }
     });
 
-    test('expressions are limited to the 13 whitelisted ids', () {
-      expect(potExpressions.length, 13);
+    test('expressions are limited to the 15 whitelisted ids', () {
+      expect(potExpressions.length, 15);
       expect(potExpressions, PircPotGeometry.expressions.keys.toSet());
       for (final id in potExpressions) {
         expect(sanitizePotExpression(id), id);
@@ -879,7 +879,7 @@ void main() {
           driver.pose.rightForm,
           PircPotGeometry.expressionToEyes[expression]![1],
         );
-        final hasLoop = expression != 'wink' && expression != 'meh';
+        final hasLoop = !const {'wink', 'hollow', 'meh'}.contains(expression);
         expect(driver.needsTicker, hasLoop, reason: expression);
       }
     });
@@ -965,6 +965,20 @@ void main() {
       sleep.seek(const Duration(milliseconds: 1800));
       expect(sleep.pose.bodyScaleX, closeTo(1.045, 1e-9));
       expect(sleep.pose.bodyScaleY, closeTo(1.035, 1e-9));
+
+      final soft = _driver(
+        presentation: const PotPresentation(expression: 'soft'),
+      );
+      expect(soft.pose.eyeGroupOffset, const Offset(0, 2));
+      soft.seek(const Duration(milliseconds: 1800));
+      expect(soft.pose.bodyScaleX, closeTo(1.045, 1e-9));
+      expect(soft.pose.bodyScaleY, closeTo(1.035, 1e-9));
+
+      final hollow = _driver(
+        presentation: const PotPresentation(expression: 'hollow'),
+      );
+      expect(hollow.pose.eyeGroupOffset, const Offset(0, -1));
+      expect(hollow.pose.leftForm, 'ring');
 
       final strain = _driver(
         presentation: const PotPresentation(expression: 'strain'),

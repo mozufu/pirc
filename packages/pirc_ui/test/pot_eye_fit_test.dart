@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,9 +12,8 @@ import 'package:pirc_ui/src/tokens.g.dart';
 /// One logical pixel on the smallest 20 px avatar in the 100-grid.
 const double _minClearanceUnits = 5.0;
 
-/// Checked cap in `pot_painter.dart`; gives 5.43 grid units at `star4`'s
-/// limiting pose (received at 270 ms, 20 px) instead of 4.14 at 1.3.
-const double _star4SmallEyeFactor = 1.146484375;
+/// Checked cap in `pot_painter.dart`; the limiting pose is received at 180 ms.
+const double _star4SmallEyeFactor = 1.1;
 
 double _smallFactorFor(PircPotShape shape, double diameter) {
   if (diameter > PircPot.smallEyeMaxSize) return 1.0;
@@ -150,26 +148,6 @@ Rect _pointsBounds(List<Offset> points) {
   return Rect.fromLTRB(minX, minY, maxX, maxY);
 }
 
-Path _transformedBody(PotPose pose, String shapeId, int seed) {
-  final paths = PotPaths.resolve(shapeId, seed: seed);
-  var bounds = paths.body.getBounds();
-  for (final part in paths.parts) {
-    bounds = bounds.expandToInclude(part.getBounds());
-  }
-  final origin = pose.bodyOriginBottom
-      ? Offset(bounds.center.dx, bounds.bottom)
-      : bounds.center;
-  final matrix = Matrix4.identity()
-    ..translateByDouble(pose.bodyOffset.dx, pose.bodyOffset.dy, 0, 1)
-    ..translateByDouble(origin.dx, origin.dy, 0, 1);
-  if (pose.bodySkewX != 0) matrix.multiply(Matrix4.skewX(pose.bodySkewX));
-  matrix
-    ..scaleByDouble(pose.bodyScaleX, pose.bodyScaleY, 1, 1)
-    ..rotateZ(pose.bodyRotation)
-    ..translateByDouble(-origin.dx, -origin.dy, 0, 1);
-  return paths.body.transform(Float64List.fromList(matrix.storage));
-}
-
 Offset _eyePoint(Offset point, Offset origin, PotEyePose pose) {
   final dx = point.dx - origin.dx;
   final dy = point.dy - origin.dy;
@@ -231,6 +209,8 @@ class _BodyClearance {
   static int _key(int x, int y) => (x + 128) * 512 + (y + 128);
 }
 
+/// The eyes move, stretch and turn with the body, so both are compared before
+/// the body's own transform.
 bool _eyesStayClear({
   required PotPose pose,
   required PircPotShape shape,
@@ -296,19 +276,16 @@ void main() {
       expect(_smallFactorFor(shape, 36), 1.0);
     }
 
-    // Limiting pose measured for the cap: star4 at 20 px, received at 270 ms.
+    // Limiting pose measured for the cap: star4 at 20 px, received at 180 ms.
     final paths = PotPaths.resolve('star4');
     final pose = _pose(
       shapeId: 'star4',
       diameter: 20,
       mood: PotMood.received,
       motion: true,
-      ms: 270,
+      ms: 180,
     );
-    final clearance = _BodyClearance(
-      _transformedBody(pose, 'star4', 1),
-      _minClearanceUnits,
-    );
+    final clearance = _BodyClearance(paths.body, _minClearanceUnits);
     expect(
       _eyesStayClear(
         pose: pose,
@@ -350,10 +327,7 @@ void main() {
             motion: spec.motion,
             ms: spec.ms,
           );
-          final clearance = _BodyClearance(
-            _transformedBody(pose, shape.id, seed),
-            _minClearanceUnits,
-          );
+          final clearance = _BodyClearance(paths.body, _minClearanceUnits);
           expect(
             _eyesStayClear(
               pose: pose,

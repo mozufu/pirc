@@ -197,6 +197,109 @@ int _darkPixelsInRow(_Rendered image, int row, int from, int to) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('eyes and highlight belong to the body', () {
+    /// The middle of the dark pixels, in the 100-grid.
+    Offset eyes(_Rendered image) {
+      var x = 0.0, y = 0.0, count = 0;
+      for (var row = 0; row < image.size; row++) {
+        for (var column = 0; column < image.size; column++) {
+          final pixel = image.pixel(column, row);
+          final luma = .299 * pixel.r + .587 * pixel.g + .114 * pixel.b;
+          if (luma < .3) {
+            x += column + .5;
+            y += row + .5;
+            count++;
+          }
+        }
+      }
+      return Offset(x, y) / count.toDouble() * 100 / image.size.toDouble();
+    }
+
+    Future<Offset> eyesAt(String shapeId, String expression, int ms) async {
+      final setup = _setupPainter(
+        shapeId: shapeId,
+        diameter: 200,
+        motion: true,
+        presentation: PotPresentation(expression: expression),
+      );
+      addTearDown(setup.driver.dispose);
+      setup.driver.seek(Duration(milliseconds: ms));
+      return eyes(await _render(setup.painter, size: 200));
+    }
+
+    testWidgets('a squash moves the eyes with every shape', (tester) async {
+      await tester.runAsync(() async {
+        for (final shape in PircPotGeometry.shapes) {
+          final paths = PotPaths.resolve(shape.id);
+          var bounds = paths.body.getBounds();
+          for (final part in paths.parts) {
+            bounds = bounds.expandToInclude(part.getBounds());
+          }
+          final origin = const {'slime', 'pudding'}.contains(shape.id)
+              ? bounds.bottom
+              : bounds.center.dy;
+          // Straining squashes the body to 0.93 at 250 ms and is at rest at
+          // 500 ms; the eyes have no movement of their own.
+          final rest = await eyesAt(shape.id, 'strain', 500);
+          final squashed = await eyesAt(shape.id, 'strain', 250);
+          expect(
+            squashed.dy,
+            closeTo(origin + (rest.dy - origin) * .93, .4),
+            reason: shape.id,
+          );
+        }
+      });
+    });
+
+    testWidgets('a tilt turns the eyes with the body', (tester) async {
+      await tester.runAsync(() async {
+        // Winking leans the body by 5 degrees around its middle.
+        final straight = _setupPainter(shapeId: 'round', diameter: 400);
+        final leaning = _setupPainter(
+          shapeId: 'round',
+          diameter: 400,
+          presentation: const PotPresentation(expression: 'wink'),
+        );
+        addTearDown(straight.driver.dispose);
+        addTearDown(leaning.driver.dispose);
+        double rightEdge(_Rendered image, int row) {
+          // Start inside the body, between the eye and the edge.
+          for (var x = 300; x > 0; x--) {
+            if (image.pixel(x, row).b < .3) return x.toDouble();
+          }
+          return 0;
+        }
+
+        final before = await _render(straight.painter, size: 400);
+        final after = await _render(leaning.painter, size: 400);
+        // The right eye keeps its form; its straight side leans to the right.
+        expect(
+          rightEdge(after, 178) - rightEdge(after, 206),
+          greaterThan(rightEdge(before, 178) - rightEdge(before, 206)),
+        );
+      });
+    });
+
+    testWidgets('the slime has a light spot as a creature only', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (final mode in [PotMode.creature, PotMode.solid]) {
+          final setup = _setupPainter(shapeId: 'slime', mode: mode);
+          addTearDown(setup.driver.dispose);
+          final image = await _render(setup.painter, size: 100);
+          final body = image.pixel(50, 80);
+          final spot = image.pixel(27, 46);
+          expect(
+            spot.r > body.r + .1,
+            mode == PotMode.creature,
+            reason: mode.name,
+          );
+        }
+      });
+    });
+  });
+
   group('colors and contrast', () {
     test('automatic eye and letter contrast follows body luminance', () {
       final pale = resolvePotColors(

@@ -15,11 +15,101 @@ const _forms = <String>[
   'chev',
   'heart',
   'star',
+  'ring',
+  'thin',
 ];
+
+/// Reference hole of the `ring` form, from the prototype's eyeHole.
+const _ringHole = <String, List<Offset>>{
+  'L:ring': <Offset>[
+    Offset(37, 42.8),
+    Offset(39.1, 43.3626933041054),
+    Offset(40.6373066958946, 44.9),
+    Offset(41.2, 47),
+    Offset(40.6373066958946, 49.1),
+    Offset(39.1, 50.6373066958946),
+    Offset(37, 51.2),
+    Offset(34.9, 50.6373066958946),
+    Offset(33.3626933041054, 49.1),
+    Offset(32.8, 47),
+    Offset(33.3626933041054, 44.9),
+    Offset(34.9, 43.3626933041054),
+  ],
+  'R:ring': <Offset>[
+    Offset(63, 42.8),
+    Offset(65.1, 43.3626933041054),
+    Offset(66.6373066958946, 44.9),
+    Offset(67.2, 47),
+    Offset(66.6373066958946, 49.1),
+    Offset(65.1, 50.6373066958946),
+    Offset(63, 51.2),
+    Offset(60.9, 50.6373066958946),
+    Offset(59.3626933041054, 49.1),
+    Offset(58.8, 47),
+    Offset(59.3626933041054, 44.9),
+    Offset(60.9, 43.3626933041054),
+  ],
+};
 
 /// Reference normalized points from the F prototype
 /// (`BotF.dc.html` eyeForm + eyePath) for the long capsule at scale 1.
 const _reference = <String, List<Offset>>{
+  'L:ring': <Offset>[
+    Offset(37, 39.5),
+    Offset(40.75, 40.5048094716167),
+    Offset(43.4951905283833, 43.25),
+    Offset(44.5, 47),
+    Offset(43.4951905283833, 50.75),
+    Offset(40.75, 53.4951905283833),
+    Offset(37, 54.5),
+    Offset(33.25, 53.4951905283833),
+    Offset(30.5048094716167, 50.75),
+    Offset(29.5, 47),
+    Offset(30.5048094716167, 43.25),
+    Offset(33.25, 40.5048094716167),
+  ],
+  'L:thin': <Offset>[
+    Offset(31.0073564766381, 45.3562449914293),
+    Offset(34.1961158508618, 47.6332538169186),
+    Offset(37, 48.3),
+    Offset(39.8038841491382, 47.6332538169186),
+    Offset(42.9926435233619, 45.3562449914293),
+    Offset(44.9437550085707, 45.6926435233619),
+    Offset(44.6073564766381, 47.6437550085707),
+    Offset(40.9961158508618, 50.1667461830814),
+    Offset(37, 51.1),
+    Offset(33.0038841491382, 50.1667461830814),
+    Offset(29.3926435233619, 47.6437550085707),
+    Offset(29.0562449914293, 45.6926435233619),
+  ],
+  'R:ring': <Offset>[
+    Offset(63, 39.5),
+    Offset(66.75, 40.5048094716167),
+    Offset(69.4951905283833, 43.25),
+    Offset(70.5, 47),
+    Offset(69.4951905283833, 50.75),
+    Offset(66.75, 53.4951905283833),
+    Offset(63, 54.5),
+    Offset(59.25, 53.4951905283833),
+    Offset(56.5048094716167, 50.75),
+    Offset(55.5, 47),
+    Offset(56.5048094716167, 43.25),
+    Offset(59.25, 40.5048094716167),
+  ],
+  'R:thin': <Offset>[
+    Offset(57.0073564766381, 45.3562449914293),
+    Offset(60.1961158508618, 47.6332538169186),
+    Offset(63, 48.3),
+    Offset(65.8038841491382, 47.6332538169186),
+    Offset(68.9926435233619, 45.3562449914293),
+    Offset(70.9437550085707, 45.6926435233619),
+    Offset(70.6073564766381, 47.6437550085707),
+    Offset(66.9961158508618, 50.1667461830814),
+    Offset(63, 51.1),
+    Offset(59.0038841491382, 50.1667461830814),
+    Offset(55.3926435233619, 47.6437550085707),
+    Offset(55.0562449914293, 45.6926435233619),
+  ],
   'L:base': <Offset>[
     Offset(37, 38.5),
     Offset(40.4022009233237, 40.2372720659124),
@@ -411,6 +501,36 @@ void main() {
       expect(points[i].dy, closeTo(vector[i].dy, 0.005));
     }
   });
+
+  test(
+    'only the ring form has a visible hole, and it opens from the middle',
+    () {
+      for (final left in [true, false]) {
+        final hole = PotEyes.hole('ring', left: left);
+        final expected = _ringHole[left ? 'L:ring' : 'R:ring']!;
+        for (var i = 0; i < 12; i++) {
+          expect((hole[i] - expected[i]).distance, lessThan(1e-8));
+        }
+        final center = Offset(left ? 37 : 63, 47);
+        Path ring(List<Offset> hole) =>
+            PotEyes.path(PotEyes.points('ring', left: left), hole: hole);
+        expect(ring(hole).contains(center), isFalse);
+        expect(ring(hole).contains(center + const Offset(6, 0)), isTrue);
+
+        for (final form in _forms.where((form) => form != 'ring')) {
+          final points = PotEyes.points(form, left: left);
+          final hole = PotEyes.hole(form, left: left);
+          expect(hole, hasLength(12), reason: form);
+          expect(hole.toSet(), hasLength(1), reason: form);
+          expect(
+            PotEyes.path(points, hole: hole).computeMetrics(),
+            hasLength(1),
+            reason: form,
+          );
+        }
+      }
+    },
+  );
 
   test('all forms and both sides match the prototype vectors', () {
     for (final form in _forms) {

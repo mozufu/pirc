@@ -257,6 +257,20 @@ Forms (values match `eyes.forms` in JSON):
     `r = 9.5s * (0.3 + 0.7 * |cos(2theta)|^4)`;
     point = `(cx + r * sin(theta), cy - r * cos(theta))`.
 
+15. **ring (taken aback):** a 15x15 circle centered 1 up, with the hole of §3.2a.
+16. **thin (softly closed):** centerline `u = -1, -0.5, 0, 0.5, 1`;
+    `x = cx + 6.8u * s`, `y = cy - 1.5s + 3.2s * (1 - u^2)`; `T = 2.8s`, as a thick
+    line outline.
+
+### 3.2a The hole
+
+- Each eye path has two sub-paths, the outline and a hole of 12 points, filled
+  even-odd.
+- The hole of `ring` is an 8.4x8.4 circle with the same center. The hole of every
+  other form is the outline's centroid twelve times, which shows nothing.
+- Outline and hole morph together, so the hole opens from the middle of the eye and
+  closes back into it. The hole needs no normalizing.
+
 Mood and expression eye forms: `moodToEyes` and `expressionToEyes` in JSON.
 
 ### 3.3 Normalize and smooth path
@@ -291,8 +305,13 @@ Mood and expression eye forms: `moodToEyes` and `expressionToEyes` in JSON.
 
 ### 4.1 Rules
 
-- Apply transforms in two groups: **body group** (body + parts + outline) and
-  **eye group** (both eyes). Each eye has its own scale (blink, talk).
+- Apply transforms in two groups: **body group** (body + parts + outline +
+  highlight + eyes) and **eye group** (both eyes). The eye group is **inside** the
+  body group: the eyes follow every breath, hop, squash, tilt and float of the body,
+  and their own movement comes on top. Each eye has its own scale (blink, talk).
+  Symbols (`?`, `!`, `zz`, sweat drop) are outside the body group.
+- **Highlight** (only the slime, JSON `highlight`): white at 0.4, above the parts
+  and under the eyes, for the creature only.
 - **Origins:** body group at body bounding-box center; slime and pudding use bottom
   center. Eye group at combined eye bounding-box center. Single eye at its center.
 - Translation is grid units; times multiply by motion style `k` (natural 1).
@@ -332,6 +351,8 @@ and symbols are in JSON `expressions`.
   offset right 2.
 - **Exclamation:** wide form; body 1.8 s cycle hops up 6 at 10%; `!` pops
   0.3 -> 1.15 -> 1.
+- **Taken aback:** ring form, eyes up 1, no body motion.
+- **Softly closed:** thin form, eyes down 2, slow breathing 3.6 s.
 - Others follow JSON.
 
 Symbol font: weight 800, 30 grid units; zz 20 units, color `text.primary`. Sweat
@@ -642,7 +663,7 @@ with badge, 28, dark 48; footer reset, change image.
 5. **Eye points:** §3.3 12-point vector.
 6. **Timing:** use controlled `pump(Duration)` to check keyframes: received at
    270 ms eyes scale about 1.2; capture received 270 ms, morph midpoint and end.
-7. **States/expressions:** nine states, 13 expressions, badges, stacking, special
+7. **States/expressions:** nine states, 15 expressions, badges, stacking, special
    parts, light/dark, small sizes, intermediate frames; seed groups from §2.4; work
    with fixed clock/random source so tests deterministic and animation randomness
    does not change appearance seed.

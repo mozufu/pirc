@@ -13,6 +13,8 @@
 .fb-body,.fb-main{fill:var(--c)}
 .fb.shape-eyes .fb-main{fill:var(--fb-plate)}
 .fb .sp,.fb .img{display:none}
+.fb .fb-hl{fill:#fff;fill-opacity:.4}
+.fb:is(.mode-mono,.mode-image) .fb-hl{display:none}
 .fb.special .fb-main{display:none}
 .fb.special.shape-robot .sp-robot,.fb.special.shape-dots .sp-dots{display:inline}
 .fb.mode-image .sp-image,.fb.im1 .img1,.fb.im2 .img2,.fb.im3 .img3,.fb.im4 .img4,.fb.im5 .img5{display:inline}
@@ -515,3 +517,7 @@
 .f-pv .av{position:relative;line-height:0}
 .f-pv .av svg{display:block;overflow:visible}
 .f-adj-foot{display:flex;justify-content:center;gap:8px;padding:12px 16px 6px;margin-top:auto;flex:none}
+/* 愣住（空心圓）：眼睛外圈變成圓、中間從中心開洞（同一條路徑的第二個子路徑）；瞇眼：細線 */
+.fb.x-hollow .fb-eyes{transform:translateY(-1px)}
+.fb.x-soft .fb-eyes{transform:translateY(2px)}
+.fb.x-soft .fb-bodyw{animation:fb-breathe 3.6s ease-in-out infinite}

@@ -27,6 +27,8 @@ const _specialPaletteIndex = <String, int>{
 const _expressionSpecs = <String, (String, int)>{
   'question': ('blob', 0),
   'puzzled': ('sprout', 1),
+  'hollow': ('slime', 1),
+  'soft': ('cat', 2),
   'exclaim': ('round', 2),
   'dizzy': ('cloud', 3),
   'bean': ('blob', 4),
@@ -222,7 +224,7 @@ Widget _expressionsBoard(Brightness brightness) {
   return potLegendBoard(
     brightness: brightness,
     width: 592,
-    title: 'Expressions - 13 short forms',
+    title: 'Expressions - 15 short forms',
     subtitle:
         'Static expression look at 88 px on surface profile; shapes and colors vary as in the F lab.',
     builder: (context) => potLegendGrid(
@@ -838,7 +840,7 @@ void main() {
       8,
     );
     expect(PotMood.values.length, 9);
-    expect(PircPotGeometry.expressions.length, 13);
+    expect(PircPotGeometry.expressions.length, 15);
     expect(PotBadge.values.length, 7);
     expect(PotMode.values.length, 3);
     expect(PotSurface.values.length, 7);

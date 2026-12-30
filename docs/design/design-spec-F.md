@@ -90,7 +90,7 @@ times and limited by the narrowest point of the shape.
 
 Internal forms used by states, expressions and the F lab include dot, short
 capsule, long capsule, line and tilted head, plus expression forms (wide, bean,
-tiny, flat, small, big, happy crescent, chevron, heart and star). They are not a
+tiny, flat, small, big, happy crescent, chevron, heart, star, ring and thin). They are not a
 user setting. The geometry and 12-point paths are specified in `flutter-F.md`.
 
 ### 1.5 Outline
@@ -158,7 +158,9 @@ unread counts or work results.
 
 ### 2.2 Expression library
 
-The 13 short expressions are: question, puzzled, exclamation, dizzy, bean eyes,
+The 15 short expressions are: question, puzzled, taken aback (`hollow`: hollow
+round eyes whose hole opens from the middle), eyes softly closed (`soft`: a thin
+line curving down), exclamation, dizzy, bean eyes,
 happy, wink, heart eyes, star eyes, asleep, strain, sweat, speechless (`meh`).
 Each lasts 1-2 seconds and then returns to the state. They are internal forms;
 there is no expression-binding editor in settings.
@@ -180,6 +182,8 @@ there is no expression-binding editor in settings.
 
 ### 2.3 Switching: eyes morph directly
 
+- The eyes belong to the body: every breath, hop, squash and tilt of the body
+  moves them too, and their own movement comes on top.
 - When state or expression changes, the eyes themselves morph between two
   12-point closed paths with the same direction and start point. Morph takes
   320 ms with the `eyeMorph` curve, interpolating from the current on-screen path
@@ -201,7 +205,7 @@ and while the app is in the background.
 | ---------- | ----------------------------------------------------------------- |
 | Flower pot | None                                                              |
 | Pudding    | Occasional jiggle; stronger shake when received                   |
-| Slime      | Occasional squash and bounce back                                 |
+| Slime      | A low, wide dome with a small highlight; occasional squash and bounce back |
 | Ghost      | Slow up-and-down float                                            |
 | Sprout     | Leaves sway; leaves perk up when received                         |
 | Apple      | Leaf sways gently                                                 |

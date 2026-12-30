@@ -33,15 +33,43 @@ abstract final class PotEyes {
     return _normalize(raw);
   }
 
+  /// The 12-point hole of [form]: a circle for `ring`, and for every other
+  /// form the centroid of the outline twelve times, which shows nothing. The
+  /// hole morphs with the outline, so it opens from the middle of the eye.
+  static List<Offset> hole(String form, {required bool left}) {
+    if (form == 'ring') {
+      final center = left
+          ? PircPotGeometry.eyeLeftCenter
+          : PircPotGeometry.eyeRightCenter;
+      return List<Offset>.unmodifiable(
+        _stadium(center.dx, center.dy - 1, _ringHole, _ringHole),
+      );
+    }
+    final outline = points(form, left: left);
+    final centroid =
+        outline.reduce((a, b) => a + b) / outline.length.toDouble();
+    return List<Offset>.unmodifiable(
+      List<Offset>.filled(outline.length, centroid),
+    );
+  }
+
+  static const double _ringHole = 8.4;
+
   /// Closed smooth path through [points] using the prototype's cyclic
-  /// Catmull-Rom cubic conversion.
+  /// Catmull-Rom cubic conversion, with [hole] left open.
   ///
   /// [points] are not reordered here so an intermediate morph frame keeps its
   /// matching indices.
-  static Path path(List<Offset> points) {
-    final result = Path();
+  static Path path(List<Offset> points, {List<Offset> hole = const []}) {
+    final result = Path()..fillType = PathFillType.evenOdd;
+    _addSmooth(result, points);
+    if (hole.any((point) => point != hole.first)) _addSmooth(result, hole);
+    return result;
+  }
+
+  static void _addSmooth(Path result, List<Offset> points) {
     final count = points.length;
-    if (count == 0) return result;
+    if (count == 0) return;
     result.moveTo(points[0].dx, points[0].dy);
     for (var i = 0; i < count; i++) {
       final p0 = points[(i - 1 + count) % count];
@@ -55,7 +83,6 @@ abstract final class PotEyes {
       result.cubicTo(c1x, c1y, c2x, c2y, p2.dx, p2.dy);
     }
     result.close();
-    return result;
   }
 
   static List<Offset> _formPoints(
@@ -69,6 +96,7 @@ abstract final class PotEyes {
   ) {
     switch (form) {
       case 'wide':
+      case 'ring':
         return _stadium(cx, cy - 1, 15 * s, 15 * s);
       case 'bean':
         return _stadium(cx, cy + 1, 6.8 * s, 6.8 * s);
@@ -82,6 +110,11 @@ abstract final class PotEyes {
         return _stadium(cx, cy + 2, w * 0.58, h * 0.58);
       case 'big':
         return _stadium(cx, cy - 2, w * 1.1, h * 1.1);
+      case 'thin':
+        return _outline([
+          for (final u in const <double>[-1, -0.5, 0, 0.5, 1])
+            Offset(cx + 6.8 * u * s, cy - 1.5 * s + 3.2 * s * (1 - u * u)),
+        ], 2.8 * s);
       case 'happy':
         return _outline([
           for (final u in const <double>[-1, -0.5, 0, 0.5, 1])

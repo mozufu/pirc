@@ -13,6 +13,12 @@ class PircPotShapePart {
   final Offset? pivot;
 }
 
+class PircPotHighlight {
+  const PircPotHighlight({required this.path, required this.color});
+  final String path;
+  final Color color;
+}
+
 class PircPotShape {
   const PircPotShape({
     required this.id,
@@ -24,6 +30,7 @@ class PircPotShape {
     required this.eyeScale,
     required this.badgeAnchor,
     this.exclusiveAnim,
+    this.highlight,
   });
   final String id;
   final String label;
@@ -34,6 +41,7 @@ class PircPotShape {
   final double eyeScale;
   final Offset badgeAnchor;
   final String? exclusiveAnim;
+  final PircPotHighlight? highlight;
 }
 
 class PircPotEyeSide {
@@ -306,13 +314,18 @@ const _shapeSlime = PircPotShape(
   label: '史萊姆',
   kind: PircPotShapeKind.special,
   bodyPath:
-      'M50 12C66 12 70 30 74 40C88 50 94 62 92 74C90 86 70 90 50 90C30 90 10 86 8 74C6 62 12 50 26 40C30 30 34 12 50 12Z',
+      'M50 30C76 30 94 46 95 64C96 78 88 86 74 87H26C12 86 4 78 5 64C6 46 24 30 50 30Z',
   parts: <PircPotShapePart>[],
-  eyeDy: 16.0,
-  eyeScale: 0.85,
-  badgeAnchor: Offset(84.0, 80.0),
+  eyeDy: 14.0,
+  eyeScale: 0.9,
+  badgeAnchor: Offset(86.0, 82.0),
   exclusiveAnim:
       'idle: squash 3.6s（scale 1→(1.07,0.92)→(0.97,1.04)，70%–100%；原點在底部中央）',
+  highlight: PircPotHighlight(
+    path:
+        'M20 52C21.5 46.5 26.5 42 32 41C34.5 40.6 35.2 42.8 33.2 44.3C29.5 47 26.5 50.2 24.5 53.5C23 55.8 19.5 54.8 20 52Z',
+    color: Color(0x66FFFFFF),
+  ),
 );
 
 const _shapeGhost = PircPotShape(
@@ -518,6 +531,9 @@ abstract final class PircPotGeometry {
     'heart':
         'u=2πi/12：x=cx+8s·sin³u，y=cy+1.5s−0.5s(13cos u−5cos2u−2cos3u−cos4u)',
     'star': 'θ=πi/6：r=9.5s(0.3+0.7|cos2θ|⁴)，點=(cx+r·sinθ, cy−r·cosθ)',
+    'ring': '愣住用：外圈是 15×15 的圓（中心上移 1），洞是 8.4×8.4 的圓（同一中心）',
+    'thin':
+        '瞇眼用：中心線 u∈{-1,-0.5,0,0.5,1}，x=cx+6.8u·s，y=cy−1.5s+3.2s(1−u²)（往下彎），粗 2.8s，兩端圓頭',
   };
   static const moodToEyes = <String, List<String>>{
     'idle': <String>['base', 'base'],
@@ -533,6 +549,8 @@ abstract final class PircPotGeometry {
   static const expressionToEyes = <String, List<String>>{
     'question': <String>['base', 'base'],
     'puzzled': <String>['small', 'big'],
+    'hollow': <String>['ring', 'ring'],
+    'soft': <String>['thin', 'thin'],
     'exclaim': <String>['wide', 'wide'],
     'dizzy': <String>['tiny', 'tiny'],
     'bean': <String>['bean', 'bean'],
@@ -557,6 +575,18 @@ abstract final class PircPotGeometry {
       label: '疑惑',
       body: '歪頭 -9°，在 -9°～-5° 間擺 2.4s',
       eyesOffset: Offset(2.0, 0.0),
+      defaultTrigger: 'pots',
+    ),
+    'hollow': PircPotExpression(
+      label: '愣住',
+      body: '無',
+      eyesOffset: Offset(0.0, -1.0),
+      defaultTrigger: 'pots',
+    ),
+    'soft': PircPotExpression(
+      label: '瞇眼',
+      body: '慢呼吸 3.6s（scale 1→(1.045,1.035)）',
+      eyesOffset: Offset(0.0, 2.0),
       defaultTrigger: 'pots',
     ),
     'exclaim': PircPotExpression(
