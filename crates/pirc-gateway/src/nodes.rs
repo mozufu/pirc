@@ -1582,8 +1582,8 @@ fn sanitized_host(mut host: pirc_protocol::HostReport) -> Option<pirc_protocol::
     Some(host)
 }
 
-const MAX_WORKSPACES: usize = 100;
-const MAX_ROLES: usize = 50;
+const MAX_WORKSPACES: usize = 200;
+const MAX_ROLES: usize = 100;
 
 fn valid_registration(registration: &Registration) -> bool {
     let chars = |text: &str| text.chars().count();
@@ -5116,8 +5116,8 @@ mod tests {
     async fn registration_limits_accept_exact_bounds_and_explain_excess() {
         let (app, _dir) = crate::test_support::app_with_models(json!({}));
         let exact = registration_frame(
-            (0..100)
-                .map(|index| workspace_frame(index, (index == 0).then(|| roles_frames(50))))
+            (0..200)
+                .map(|index| workspace_frame(index, (index == 0).then(|| roles_frames(100))))
                 .collect(),
         );
         let (mut session, mut receiver) = detached_link_session(&app, "node-exact");
@@ -5126,7 +5126,7 @@ mod tests {
         assert!(drain_registration(&mut receiver).1.is_none());
 
         let over_workspaces =
-            registration_frame((0..101).map(|index| workspace_frame(index, None)).collect());
+            registration_frame((0..201).map(|index| workspace_frame(index, None)).collect());
         let (mut session, mut receiver) = detached_link_session(&app, "node-over-workspaces");
         session.register(over_workspaces);
         assert!(!session.registered);
@@ -5138,7 +5138,7 @@ mod tests {
         assert_eq!(error["status"], 409);
         assert_eq!(error["code"], "workspace_limit");
         let message = error["message"].as_str().unwrap();
-        for needle in ["101", "100", "workspace", "archive"] {
+        for needle in ["201", "200", "workspace", "archive"] {
             assert!(
                 message.contains(needle),
                 "{needle:?} missing from {message:?}"
@@ -5146,14 +5146,14 @@ mod tests {
         }
         let (code, reason) = closed.expect("a close frame");
         assert_eq!(code, 1008);
-        for needle in ["100", "archive", "workspace"] {
+        for needle in ["200", "archive", "workspace"] {
             assert!(
                 reason.contains(needle),
                 "{needle:?} missing from {reason:?}"
             );
         }
 
-        let over_roles = registration_frame(vec![workspace_frame(0, Some(roles_frames(51)))]);
+        let over_roles = registration_frame(vec![workspace_frame(0, Some(roles_frames(101)))]);
         let (mut session, mut receiver) = detached_link_session(&app, "node-over-roles");
         session.register(over_roles);
         assert!(!session.registered);
@@ -5165,7 +5165,7 @@ mod tests {
         assert_eq!(error["status"], 409);
         assert_eq!(error["code"], "role_limit");
         let message = error["message"].as_str().unwrap();
-        for needle in ["51", "50", "role", "remove", "ws-000"] {
+        for needle in ["101", "100", "role", "remove", "ws-000"] {
             assert!(
                 message.contains(needle),
                 "{needle:?} missing from {message:?}"
@@ -5173,11 +5173,42 @@ mod tests {
         }
         let (code, reason) = closed.expect("a close frame");
         assert_eq!(code, 1008);
-        for needle in ["50", "remove", "role"] {
+        for needle in ["100", "remove", "role"] {
             assert!(
                 reason.contains(needle),
                 "{needle:?} missing from {reason:?}"
             );
         }
+    }
+
+    /// Every workspace a node may register, each with every role it may have,
+    /// as a node's roles are usually written, still goes in one frame.
+    #[tokio::test]
+    async fn a_registration_at_both_limits_fits_one_frame() {
+        let roles: Vec<Value> = (0..100)
+            .map(|index| {
+                json!({
+                    "name": format!("release-reviewer-{index:03}"),
+                    "description": "d".repeat(200),
+                    "models": ["anthropic/claude-sonnet-latest", "openai/gpt-latest-codex"],
+                    "thinking": "medium",
+                    "tools": ["read", "write", "edit", "bash", "grep", "find", "ls", "web_fetch"],
+                    "source": "workspace",
+                    "overrides": "builtin",
+                })
+            })
+            .collect();
+        let text = registration_frame(
+            (0..200)
+                .map(|index| workspace_frame(index, Some(roles.clone())))
+                .collect(),
+        )
+        .to_string();
+        assert!(text.len() <= NODE_FRAME_MAX_BYTES, "{} bytes", text.len());
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let (mut session, mut receiver) = detached_link_session(&app, "node-full");
+        session.handle(Received::Text(text));
+        assert!(session.registered);
+        assert!(drain_registration(&mut receiver).1.is_none());
     }
 }
