@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/platform/time_zone.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/chat/pot_draft.dart';
 import 'package:pirc_app/src/format.dart';
@@ -24,6 +25,7 @@ Future<(FakeGateway, ProviderContainer)> _pump(
   double width = 375,
   double height = 1800,
   FakeGateway? base,
+  String? deviceZone,
 }) async {
   final gateway = fixture.install(base);
   final container = await pumpApp(
@@ -35,6 +37,7 @@ Future<(FakeGateway, ProviderContainer)> _pump(
     overrides: [
       clockProvider.overrideWithValue(() => fixedNow),
       avatarPicturePickerProvider.overrideWithValue(() async => _picture),
+      initialDeviceZoneProvider.overrideWithValue(deviceZone),
     ],
     reduceMotion: true,
   );
@@ -73,6 +76,27 @@ void main() {
       expect(read.query['tz'], zoneOffset(fixedNow));
     }
   });
+
+  for (final offsets in [true, false]) {
+    appTest('usage is asked for in the zone of this device by name'
+        '${offsets ? '' : ', also without the offset feature'}', (
+      tester,
+    ) async {
+      final (gateway, _) = await _pump(
+        tester,
+        MeFixture(),
+        deviceZone: 'America/New_York',
+        base: FakeGateway(
+          capabilities: capabilitiesJson(usageZoneOffset: offsets),
+        ),
+      );
+      final reads = gateway.sent('GET', '/api/usage');
+      expect(reads, isNotEmpty);
+      for (final read in reads) {
+        expect(read.query['tz'], 'America/New_York');
+      }
+    });
+  }
 
   appTest('the six numbers come from the shown range and this month', (
     tester,

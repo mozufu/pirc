@@ -10,6 +10,7 @@ import '../calendar/calendar_data.dart' show zoneOffset;
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
+import '../platform/time_zone.dart';
 
 /// The signed-in user's profile (`GET /api/me`). There is no hint for it:
 /// it is read again after this device saves it.
@@ -41,17 +42,20 @@ DateTime weekStart(DateTime day) =>
   );
 }
 
-/// The device's offset, so that the days shown are the device's own. Null on a
-/// Gateway that takes only zone names, which then uses its own zone.
-String? _deviceZone(Ref ref) =>
-    ref.watch(
-      connectionProvider.select(
-        (state) =>
-            state.connection?.capabilities.supportsUsageZoneOffset ?? false,
-      ),
-    )
-    ? zoneOffset(ref.watch(clockProvider)())
-    : null;
+/// The device's zone by name, which follows daylight saving through the whole
+/// range. Where the platform names none, its offset today, or null on a Gateway
+/// that takes only zone names, which then uses its own zone.
+String? _deviceZone(Ref ref) {
+  final name = ref.watch(deviceZoneProvider);
+  if (name != null) return name;
+  final offsets = ref.watch(
+    connectionProvider.select(
+      (state) =>
+          state.connection?.capabilities.supportsUsageZoneOffset ?? false,
+    ),
+  );
+  return offsets ? zoneOffset(ref.watch(clockProvider)()) : null;
+}
 
 /// The owner's usage over the shown range of [weeks] weeks. No usage hint
 /// exists; it is read when the page opens.
