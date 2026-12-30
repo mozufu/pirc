@@ -139,7 +139,8 @@ They are used unless the owner says otherwise:
 - Compaction runs again only after a fifth of the window is free, and after a failure when
   the conversation has grown by 5%.
 - The app reconnects after 45 seconds without a frame and shows no banner under 3 seconds.
-- A pot with only a money limit gets a default token limit for models without a price.
+- A pot with only a money limit gets a limit of 5,000,000 tokens a day for models without
+  a price (owner, 2026-12-30).
 - A folder outside the home folder that was a project before can be added again.
 - Bringing back memory offers "Start from the Node's copy" and "Start from the Gateway's
   copy".

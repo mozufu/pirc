@@ -125,8 +125,8 @@ Done:
    once, the message shows it waits and can be taken back, and a raised limit, another
    model or a new window wakes it.
 3. A catalog price of zero is unknown; an owner's own zero is free. The usage page names
-   the models without a price, and a pot with only a money limit gets a default daily
-   token limit and a notice, once. A backend without an API key is treated as free.
+   the models without a price, and a pot with only a money limit gets a daily limit of
+   5,000,000 tokens (owner, 2026-12-30) and a notice, once. A backend without an API key is treated as free.
 4. An answer without usage is recorded with an estimate and marked (schema 1143).
 5. A picture is reserved by a fixed bound, not by its encoded size.
 6. The warning also fires once half a limit is used and the rest does not cover two

@@ -519,7 +519,7 @@ pub fn nearly_exhausted(
 
 /// The daily token limit a pot gets when only a money limit would hold a
 /// model whose price is not known.
-const UNPRICED_TOKENS_DAY: i64 = 2_000_000;
+const UNPRICED_TOKENS_DAY: i64 = 5_000_000;
 const UNPRICED_OPENING: &str = "No price is known for this model";
 
 /// A money limit cannot stop a model without a price. A pot that has only one

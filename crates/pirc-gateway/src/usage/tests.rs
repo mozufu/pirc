@@ -1600,7 +1600,7 @@ fn a_model_without_a_price_brings_a_token_limit_once() {
     clear();
     let request = inference("custom", "house-model", Some(100));
     admission::begin(&app, "node", "remote-pot", &request).unwrap();
-    assert_eq!(limit(), Some(2_000_000));
+    assert_eq!(limit(), Some(5_000_000));
     clear();
     admission::begin(&app, "node", "remote-pot", &request).unwrap();
     assert_eq!(limit(), None);

@@ -21,7 +21,7 @@ enum _Notice {
   nearly("This pot's daily token limit is nearly used up: 12000 tokens left."),
   unpriced(
     'No price is known for this model, so the money limit cannot count it. A '
-    "daily limit of 2000000 tokens was set; change it in this pot's settings.",
+    "daily limit of 5000000 tokens was set; change it in this pot's settings.",
   );
 
   const _Notice(this.text);
