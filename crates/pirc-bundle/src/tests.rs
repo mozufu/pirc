@@ -1044,12 +1044,13 @@ fn a_restore_that_may_not_give_files_to_the_service_shares_its_group() {
     share(&file, gid).unwrap();
     share(&tree, gid).unwrap();
     assert_eq!(std::fs::metadata(&file).unwrap().mode() & 0o7777, 0o660);
-    // Directories are setgid on Linux; macOS keeps no such bit for them.
-    let setgid = if cfg!(target_os = "linux") { 0o2000 } else { 0 };
-    assert_eq!(
-        std::fs::metadata(&tree).unwrap().mode() & 0o7777,
-        0o770 | setgid
-    );
+    // Directories are setgid. macOS drops the bit without an error when the
+    // caller is not in the group, which the temporary directory decides here.
+    let mode = std::fs::metadata(&tree).unwrap().mode();
+    assert_eq!(mode & 0o777, 0o770);
+    if cfg!(target_os = "linux") {
+        assert_eq!(mode & 0o7000, 0o2000);
+    }
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&file, &link).unwrap();
     assert!(share(&link, gid).is_err());
