@@ -167,7 +167,9 @@ Owner decision P80. Done on branch `startup-cache`.
   uncompressed) and the 143 font slices the first time they are asked for. It answers
   only a `GET` of this origin for such a file, from the cache, and a page navigation:
   network first for three seconds, then the cached page; a redirect or an error page is
-  never stored. It never sees `/api/`, `/node/`, the auth endpoint, sockets, other
+  never stored. A file is stored, at install or later, only when it is no page and its
+  bytes are those this build has (the worker holds a hash of every listed file); what
+  cannot be stored is still answered from the network. It never sees `/api/`, `/node/`, the auth endpoint, sockets, other
   origins or range requests, and caches no API answer. A new build installs next to
   the old and never takes over by itself (no `clients.claim`, and `skipWaiting` only
   on a message): it waits until the old build's pages are closed or until the user

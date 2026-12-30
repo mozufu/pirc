@@ -510,13 +510,26 @@ describe('install and activate', () => {
   it('keeps the font slices an earlier build stored', async () => {
     const s = scope(source, server());
     const earlier = new FakeCache();
-    await earlier.put(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`, reply('slice'));
+    const slice = bytesOf('fonts/notosanstc/v39/b.woff2');
+    await earlier.put(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`, reply(slice));
     await earlier.put(`${ORIGIN}/fonts/notosanstc/v38/gone.woff2`, reply('old'));
     s.stores.set('pirc-shell-earlier', earlier);
     await s.dispatch('install');
     const kept = s.stores.get(`pirc-shell-${build}`)!;
-    expect((await kept.match(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`))?.body).toBe('slice');
+    expect((await kept.match(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`))?.body).toBe(slice);
     expect(await kept.match(`${ORIGIN}/fonts/notosanstc/v38/gone.woff2`)).toBeUndefined();
+  });
+
+  it('does not carry over a slice that is not the file of this build', async () => {
+    for (const bad of [reply('<html>sign in</html>', {}, 'text/html'), reply('other bytes')]) {
+      const s = scope(source, server());
+      const earlier = new FakeCache();
+      await earlier.put(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`, bad);
+      s.stores.set('pirc-shell-earlier', earlier);
+      await s.dispatch('install');
+      const kept = s.stores.get(`pirc-shell-${build}`)!;
+      expect(await kept.match(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`)).toBeUndefined();
+    }
   });
 
   it('never takes over by itself, and claims no page', async () => {
@@ -577,6 +590,30 @@ describe('what it answers', () => {
       request: s.request('/fonts/notosanstc/v39/b.woff2'),
     });
     expect((await answered)!.body).toBe(bytesOf('fonts/notosanstc/v39/b.woff2'));
+  });
+
+  it('has the hash of every file it may store later', () => {
+    const later = [...listing.lazy, ...Object.values(listing.engine).flat()];
+    for (const name of later)
+      expect(Object.keys(describeWorker(source).manifest.hashes!)).toContain(name);
+  });
+
+  it('answers with, and does not store, what is no file of this build', async () => {
+    const slice = 'fonts/notosanstc/v39/b.woff2';
+    for (const bad of [
+      reply(bytesOf(slice), {}, 'text/html'),
+      reply('<html>sign in</html>', {}, 'text/html'),
+      reply(`${slice} two`),
+    ]) {
+      const s = scope(source, server({ [`/${slice}`]: bad }));
+      await s.dispatch('install');
+      const cache = s.stores.get(`pirc-shell-${build}`)!;
+      await s.dispatch('message', { data: { type: 'pirc:keep', paths: [slice] } });
+      expect(await cache.match(`${ORIGIN}/${slice}`)).toBeUndefined();
+      const { answered } = await s.dispatch('fetch', { request: s.request(`/${slice}`) });
+      expect((await answered)!.body).toBe(bad.body);
+      expect(await cache.match(`${ORIGIN}/${slice}`)).toBeUndefined();
+    }
   });
 
   it('stores a font slice the first time it is asked for, then serves it', async () => {

@@ -83,6 +83,11 @@ async function ofThisBuild(path, response) {
   return btoa(String.fromCharCode(...digest)) === MANIFEST.hashes[path];
 }
 
+/** Whether `response` may be stored as the file `path`: not a page in a file's
+ * place (a sign-in page answered with 200), and not a file of another build. */
+const isFile = async (path, response) =>
+  storable(response) && !isPage(response) && (await ofThisBuild(path, response));
+
 /** How many files are fetched at once while installing (a browser allows about six per host). */
 const PRECACHE_PARALLEL = 6;
 
@@ -99,7 +104,8 @@ async function keepFonts(cache) {
       if (path === null || !path.startsWith('fonts/') || !LAZY.includes(path)) continue;
       const response = await from.match(request);
       // Without room for it, it is fetched again when it is asked for.
-      if (response) await cache.put(urlOf(path), response).catch(() => undefined);
+      if (response && (await isFile(path, response)))
+        await cache.put(urlOf(path), response).catch(() => undefined);
     }
   }
 }
@@ -112,7 +118,7 @@ async function keep(paths) {
     if (!LAZY.includes(path) || (await cache.match(urlOf(path)))) continue;
     try {
       const response = await fetch(urlOf(path));
-      if (storable(response)) await cache.put(urlOf(path), response);
+      if (await isFile(path, response)) await cache.put(urlOf(path), response);
     } catch {
       // Offline or full: it is fetched again when it is asked for.
     }
@@ -128,8 +134,11 @@ async function precache() {
       // One bad file (signed out, a deploy in progress) fails the install, and
       // the build already running keeps its cache. A file of another build,
       // or a page in a file's place, is one.
-      const type = path === SHELL ? isPage(response) : storable(response) && !isPage(response);
-      if (!type || !(await ofThisBuild(path, response))) throw new Error(`not cached: ${path}`);
+      const fits =
+        path === SHELL
+          ? isPage(response) && (await ofThisBuild(path, response))
+          : await isFile(path, response);
+      if (!fits) throw new Error(`not cached: ${path}`);
       await cache.put(urlOf(path), response);
     }
   };
@@ -213,8 +222,8 @@ async function file(request, path, lazy) {
   const hit = await cache.match(urlOf(path), { ignoreSearch: true });
   if (hit) return hit;
   const response = await fetch(request);
-  // With no room to store it, what arrived is still the answer.
-  if (lazy && storable(response))
+  // What cannot be stored, or finds no room, is still the answer.
+  if (lazy && (await isFile(path, response).catch(() => false)))
     await cache.put(urlOf(path), response.clone()).catch(() => undefined);
   return response;
 }

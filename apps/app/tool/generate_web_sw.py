@@ -99,7 +99,7 @@ def manifest(web: Path, template: str) -> dict[str, object]:
         digest.update(hashlib.sha256((web / name).read_bytes()).digest())
     hashes = {
         name: base64.b64encode(hashlib.sha256((web / name).read_bytes()).digest()).decode()
-        for name in sorted(set(precache + engine))
+        for name in names
     }
     return {
         "hashes": hashes,
