@@ -44,7 +44,7 @@ void main() {
     final confirmations = gateway.substring(from, gateway.indexOf('];', from));
     final table = [
       for (final match in RegExp(
-        r'\((CONFIRM_\w+), "(.+?)"\)',
+        r'\(\s*(CONFIRM_\w+),\s*"(.+?)",?\s*\)',
       ).allMatches(confirmations))
         (constants[match[1]!]!, match[2]!),
     ];
