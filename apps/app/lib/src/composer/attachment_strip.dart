@@ -37,8 +37,8 @@ const _pictureTypes = {'image/png', 'image/jpeg', 'image/webp', 'image/gif'};
 /// conversation: one strip of tiles that scrolls sideways. A picture shows
 /// itself; any other file, and a picture that cannot be read, is a card with
 /// its name. A tap on a picture opens the pictures of the strip on the whole
-/// screen, where they can be removed as well. The strip gets lower in a short window, so the field and the
-/// buttons stay on screen with the keyboard open.
+/// screen, where they can be removed as well. The strip gets lower in a short
+/// window, so the field and the buttons stay on screen with the keyboard open.
 ///
 /// Adding the first attachment and removing the last one change the height
 /// over `standard` in place.

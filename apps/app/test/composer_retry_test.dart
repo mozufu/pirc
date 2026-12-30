@@ -1304,7 +1304,7 @@ void main() {
       ],
     );
     await tester.enterText(find.byKey(const Key('composer-field')), '   \n');
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Send'));

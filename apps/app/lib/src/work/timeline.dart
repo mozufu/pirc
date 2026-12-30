@@ -1441,7 +1441,8 @@ class _AntigravityUsageLine extends StatelessWidget {
 }
 
 /// Images in a message or a tool result: thumbnails up to 240 high; a tap
-/// shows them on the whole screen. Data that does not decode shows a note instead.
+/// shows them on the whole screen. Data that does not decode shows a note
+/// instead.
 class InlineImages extends StatelessWidget {
   const InlineImages({super.key, required this.images});
 
