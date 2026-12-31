@@ -1,6 +1,6 @@
 # 32 A page opens while one of its frames still loads
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -47,3 +47,11 @@ passwords are masked.
 
 **Done when.** With a real Chromium, opening a page and pressing a key end while the frame's
 server never answers, and the password in a frame that loads during the snapshot is masked.
+
+## Comments
+
+- 2026-12-31: both corrected in one commit, because problem 1 alone would have turned the
+  refusal into a wait. All browser tests of `browser_netio`, the unstable one among them,
+  passed 30 times in a row on a macOS runner.
+- Not changed: a snapshot waits up to 10 seconds for frames that still load, so each look at
+  a page whose frame never answers takes that long.
