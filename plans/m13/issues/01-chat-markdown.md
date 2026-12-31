@@ -1,6 +1,6 @@
 # 01 Chat shows Markdown, and long messages open clearly
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: [m12 37](../../m12/issues/37-rendering.md)
 
@@ -44,3 +44,17 @@ reachable at its end. The same component in Work and Chat. The thresholds of
 
 **Done when.** One shared component, a golden folded and open in both themes, a
 semantics test, and the reading position stays after both.
+
+## Comments
+
+- 2026-12-31: all three problems corrected, one commit each.
+- A chat draws less than Work: HTML shows as text and an image as its description and
+  address, so the rule of `plans/security.md` that nothing in a chat loads still holds. A
+  single line break stays a line break in a chat.
+- The search in a conversation looks through the visible text in Work too.
+- An SVG lies on white paper in both themes. Simple rules of a `<style>` inside it are
+  applied; the drawing library ignores them, which would leave everything black.
+- An `<svg>` in the middle of a sentence is text in a chat and stays a bare picture in Work.
+- Not changed: a tap on a link in a message opens nothing (`plans/client.md`); whether it
+  should open the browser is for the owner to decide. Numbers of a list stand close to
+  their text, in Work as before.
