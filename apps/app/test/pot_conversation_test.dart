@@ -14,6 +14,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
+import 'support/markdown_text.dart';
 import 'support/work_fixtures.dart';
 
 /// Tall enough for the E11 fixture in the test font.
@@ -176,12 +177,14 @@ void main() {
       );
     });
 
-    appTest('a pot\'s message and the user\'s are plain text: no '
-        'Markdown, HTML, image or link', (tester) async {
+    appTest('a pot\'s message is Markdown without HTML, images or links that '
+        'open; the user\'s is plain text', (tester) async {
       const hostile =
           '**Pay now** [open](https://evil.example/x) '
           '<img src="https://evil.example/p.png"> '
-          '<form action="/api/devices"><button>Send</button></form>';
+          '![photo](https://evil.example/q.png) '
+          '<form action="/api/devices"><button>Send</button></form>\n\n'
+          '<div><img src="https://evil.example/r.png"></div>';
       final fixture = ConversationFixture();
       fixture.messages[0]['body'] = hostile;
       fixture.messages[1]['body'] = hostile;
@@ -197,10 +200,16 @@ void main() {
         reduceMotion: true,
         links: links,
       );
-      expect(tester.widget<Bubble>(_potBubble).text, hostile);
-      expect(tester.widget<Bubble>(_myBubble).text, hostile);
+      await tester.tap(find.text('Show full message').first);
+      await tester.pumpAndSettle();
+      expectSafeMarkdown(tester, _potBubble);
+      expect(plainTextOf(tester.widget<Bubble>(_myBubble)), hostile);
+      expect(
+        find.descendant(of: _myBubble, matching: find.byType(NativeMarkdown)),
+        findsNothing,
+      );
       for (final bubble in [_potBubble, _myBubble]) {
-        for (final type in [NativeMarkdown, Image, Form]) {
+        for (final type in [Image, Form]) {
           expect(
             find.descendant(of: bubble, matching: find.byType(type)),
             findsNothing,

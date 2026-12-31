@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/message_fold.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -356,14 +357,10 @@ void main() {
             );
           } else if (state == 'reply' || state == 'reveal') {
             expect(
-              find.byKey(const ValueKey('bubble-reveal-caret')),
-              state == 'reveal' ? findsOneWidget : findsNothing,
-            );
-            expect(
               find.byWidgetPredicate(
                 (w) =>
-                    w is Bubble &&
-                    w.text.toString().startsWith('The build passed.'),
+                    w is PotMessageBody &&
+                    w.body.startsWith('The build passed.'),
               ),
               findsOneWidget,
             );

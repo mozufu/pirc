@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../linked_text.dart';
 import '../reason_words.dart';
 import '../updates/held_sends.dart';
 import '../work/composer/composer_controller.dart' show updateDrainingError;
@@ -797,14 +798,15 @@ Object mentionText(
     for (final id in message.mentions)
       if (nameOf(id).isNotEmpty) nameOf(id),
   ];
-  if (names.isEmpty) return message.body;
+  final body = linkedText(context, message.body);
+  if (names.isEmpty) return body;
   return TextSpan(
     children: [
       for (final name in names) ...[
         Bubble.mention(context, '@$name'),
         const TextSpan(text: ' '),
       ],
-      TextSpan(text: message.body),
+      body is InlineSpan ? body : TextSpan(text: message.body),
     ],
   );
 }

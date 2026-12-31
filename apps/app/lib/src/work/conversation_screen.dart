@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -247,6 +248,9 @@ class _ConversationTimeline extends ConsumerWidget {
           if (message.content.isNotEmpty)
             (id: message.id, text: message.content),
       ],
+      textOf: {
+        for (final message in messages) message.id: NativeMarkdown.visibleText,
+      },
       child: WorkTimeline(
         messages: messages,
         header: header,

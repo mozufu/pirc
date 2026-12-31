@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/message_fold.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
+
+Finder _bubbleOf(String body) => find.ancestor(
+  of: find.byWidgetPredicate((w) => w is PotMessageBody && w.body == body),
+  matching: find.byType(Bubble),
+);
 
 void main() {
   appTest('search can open a reply queued while reading older messages', (
@@ -174,7 +180,7 @@ void main() {
     final list = find.byKey(const ValueKey('thread-list'));
     await tester.drag(list, const Offset(0, -180));
     await advance();
-    final bubble = find.byWidgetPredicate((w) => w is Bubble && w.text == body);
+    final bubble = _bubbleOf(body);
     final before = tester.getRect(bubble);
     expect(before.height, greaterThan(812));
     final pane = tester
@@ -213,7 +219,7 @@ void main() {
     final field = find.byKey(const ValueKey('thread-composer-field'));
     await tester.enterText(field, 'Draft for later');
     await tester.pumpAndSettle();
-    final bubble = find.byWidgetPredicate((w) => w is Bubble && w.text == text);
+    final bubble = _bubbleOf(text);
     final top = tester.getTopLeft(bubble).dy;
     await tester.tap(find.text('Show full message'));
     await tester.pumpAndSettle();

@@ -16,7 +16,9 @@ import '../connection/data.dart';
 import '../conversation_search.dart';
 import '../format.dart';
 import '../known_text.dart';
+import '../linked_text.dart';
 import '../me/me_screen.dart';
+import '../message_fold.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
 import 'activity_data.dart';
@@ -447,8 +449,11 @@ class PovThreadScreen extends ConsumerWidget {
         avatarOf: (message) => MessageAvatar(message: message, deletedName: ''),
         bubbleOf: (message, footer) {
           if (message.fromPot && message.authorId == potId) {
-            return Bubble(
-              text: message.body,
+            return Bubble.document(
+              document: PotMessageBody(
+                messageId: message.id,
+                body: message.body,
+              ),
               avatar: MessageAvatar(message: message, deletedName: name),
               name: l10n.povMe(name),
               rightSide: true,
@@ -458,8 +463,11 @@ class PovThreadScreen extends ConsumerWidget {
             );
           }
           if (message.fromPot) {
-            return Bubble(
-              text: message.body,
+            return Bubble.document(
+              document: PotMessageBody(
+                messageId: message.id,
+                body: message.body,
+              ),
               avatar: MessageAvatar(message: message, deletedName: ''),
               name: message.authorDeleted
                   ? message.authorName
@@ -469,7 +477,7 @@ class PovThreadScreen extends ConsumerWidget {
             );
           }
           return Bubble(
-            text: message.body,
+            text: linkedText(context, message.body),
             avatar: const MeAvatar(size: AvatarSize.sm),
             name: l10n.chatAuthorYou,
             footer: footer,
@@ -598,9 +606,9 @@ class PovWorkScreen extends ConsumerWidget {
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
           final item = list[index];
-          return Bubble(
+          return Bubble.document(
             key: ValueKey('instruction-${item.id}'),
-            text: item.body,
+            document: PotMessageBody(messageId: item.id, body: item.body),
             avatar: pot == null
                 ? null
                 : PotAvatar(pot: pot, size: AvatarSize.sm),

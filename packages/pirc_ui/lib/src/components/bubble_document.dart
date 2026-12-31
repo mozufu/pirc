@@ -1,0 +1,40 @@
+part of 'bubble.dart';
+
+/// A message body the app draws itself inside a [Bubble.document], such as
+/// Markdown. It brings its own fold, reveal and text selection; the bubble
+/// keeps the gestures and the menu, and asks the body for what they need.
+abstract interface class BubbleDocument {
+  /// Switches the body to native text selection.
+  void enterSelectionMode();
+
+  /// The message menu opened or closed: a reveal waits meanwhile.
+  void setMenuOpen(bool open);
+
+  /// Copy for the code block under [globalPosition], or for each block.
+  List<PircMessageCodeAction> codeActionsAt(Offset? globalPosition);
+}
+
+/// How a [BubbleDocument] reaches the bubble it is in. There is one only
+/// where the bubble has a menu; elsewhere the body brings its own.
+class BubbleDocumentHost extends InheritedWidget {
+  const BubbleDocumentHost._(this._state, {required super.child});
+
+  final _BubbleState _state;
+
+  static BubbleDocumentHost? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BubbleDocumentHost>();
+
+  void attach(BubbleDocument document) => _state._document = document;
+
+  void detach(BubbleDocument document) {
+    if (identical(_state._document, document)) _state._document = null;
+  }
+
+  /// While the reader selects text the bubble leaves the gestures alone.
+  void selectingChanged(bool selecting) =>
+      _state._onSelectingChanged(selecting);
+
+  @override
+  bool updateShouldNotify(BubbleDocumentHost oldWidget) =>
+      _state != oldWidget._state;
+}

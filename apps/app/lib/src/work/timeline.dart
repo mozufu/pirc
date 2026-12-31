@@ -16,7 +16,7 @@ import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
-import 'message_fold.dart';
+import '../message_fold.dart';
 import '../window_resize.dart';
 
 /// Builds one timeline entry; the conversation adds its own kinds (results,

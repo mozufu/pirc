@@ -46,30 +46,6 @@ bool _sameBubbleText(Object? a, Object? b) {
   return false;
 }
 
-({int total, int preview}) _bubbleGraphemeCounts(String text, int previewCut) {
-  var total = 0;
-  var preview = 0;
-  var offset = 0;
-  for (final cluster in text.characters) {
-    total++;
-    offset += cluster.length;
-    if (offset <= previewCut) preview++;
-  }
-  return (total: total, preview: preview);
-}
-
-int _graphemeCutOffset(String text, int graphemeCount) {
-  if (graphemeCount <= 0) return 0;
-  var count = 0;
-  var offset = 0;
-  for (final cluster in text.characters) {
-    if (count >= graphemeCount) break;
-    offset += cluster.length;
-    count++;
-  }
-  return offset;
-}
-
 int _floorGraphemeOffset(String text, int offset) {
   if (offset <= 0) return 0;
   if (offset >= text.length) return text.length;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_render/pirc_render.dart';
 
 import '../l10n/app_localizations.dart';
 import 'message_search.dart';
@@ -13,6 +14,8 @@ final conversationSearchProvider = Provider.autoDispose
       ref.onDispose(controller.dispose);
       return controller;
     });
+
+String _potText(String body) => NativeMarkdown.visibleText(body, chat: true);
 
 class ConversationSearchButton extends StatelessWidget {
   const ConversationSearchButton({super.key, required this.onPressed});
@@ -49,6 +52,10 @@ class ThreadSearch extends ConsumerWidget {
     ),
     chatKey: chatKey,
     messages: [for (final m in messages) (id: m.id, text: m.body)],
+    textOf: {
+      for (final m in messages)
+        if (m.fromPot) m.id: _potText,
+    },
     child: child,
   );
 }

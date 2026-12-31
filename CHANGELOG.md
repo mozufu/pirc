@@ -4,6 +4,15 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Added
+
+- **Chat shows Markdown.** Messages of pots in direct chats, groups and **See as** are drawn with headings, bold, lists, tables, formulas and code with **Copy**. HTML in them shows as text and an image as its address, and nothing is loaded. Your own messages stay as you typed them, with addresses marked as links.
+
+### Changed
+
+- A folded message fades out above a button **Show full message** in its middle, in Chat and Work alike.
+- The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
+
 ### Fixed
 
 - The agent's browser no longer refuses a page because an embedded frame is still loading.

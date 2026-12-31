@@ -296,7 +296,9 @@ built and tested, and nothing in the app opens it.
 **Addresses in message content** (P34). Content never makes the app ask for
 anything by itself. A remote image placeholder shows the alternative text
 when present and the address (shortened if long); inline `data:` images
-display. Ordinary message links do not navigate. Message forms can validate
+display. In a chat HTML shows as text and an image as its description and
+address, so nothing there loads even by a tap. Ordinary message links do not
+navigate. Message forms can validate
 input but cannot submit it. The renderer draws supported Mermaid blocks
 with Flutter; unsupported input can fall back to source.
 

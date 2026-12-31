@@ -47,7 +47,6 @@ class _ReadingHost extends StatefulWidget {
   const _ReadingHost({
     required this.text,
     this.viewportHeight = 900,
-    this.reveal = false,
     this.meta,
     this.onChanged,
     this.onCopyWhole,
@@ -64,7 +63,6 @@ class _ReadingHost extends StatefulWidget {
 
   final Object text;
   final double viewportHeight;
-  final bool reveal;
   final String? meta;
   final ValueChanged<bool>? onChanged;
   final VoidCallback? onCopyWhole;
@@ -96,7 +94,7 @@ class _ReadingHostState extends State<_ReadingHost> {
       },
       expandLabel: 'Show full message',
       collapseLabel: 'Collapse',
-      reveal: widget.reveal,
+      reveal: false,
       onCopyWhole: widget.onCopyWhole,
       copyWholeLabel: widget.copyWholeLabel,
       onCopyCode: widget.onCopyCode,
@@ -133,16 +131,6 @@ String _visibleText(WidgetTester tester) {
 
 String _numberedLines(int count, {int start = 1}) =>
     List.generate(count, (index) => 'Line ${start + index}').join('\n');
-
-const _revealCaret = ValueKey('bubble-reveal-caret');
-
-Future<void> _finishReveal(WidgetTester tester) async {
-  for (var i = 0; i < 100; i++) {
-    if (find.byKey(_revealCaret).evaluate().isEmpty) break;
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  await tester.pump();
-}
 
 Future<TestGesture> _beginLongPressMenu(
   WidgetTester tester,
@@ -396,224 +384,11 @@ void main() {
     );
   });
 
-  testWidgets('emoji stay whole at the fold and in grapheme reveal batches', (
-    tester,
-  ) async {
+  testWidgets('emoji stay whole at the fold', (tester) async {
     const emoji = '👨‍👩‍👧‍👦';
     final folded = List.filled(13, emoji).join('\n');
     await _pump(tester, _ReadingHost(text: folded));
     expect(_visibleText(tester), List.filled(12, emoji).join('\n'));
-
-    await _pump(
-      tester,
-      _ReadingHost(text: List.filled(10, emoji).join(), reveal: true),
-    );
-    expect(_visibleText(tester), '$emoji$emoji');
-    expect(find.byKey(_revealCaret), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(_visibleText(tester), '$emoji$emoji$emoji$emoji');
-    await tester.pumpAndSettle();
-    expect(_visibleText(tester), List.filled(10, emoji).join());
-    expect(find.byKey(_revealCaret), findsNothing);
-  });
-
-  testWidgets('reveal shows batches, tap finishes, and selection stays', (
-    tester,
-  ) async {
-    const reply = 'The quick brown fox jumps over the lazy dog.';
-    await _pump(tester, _ReadingHost(text: reply, reveal: true));
-    expect(_visibleText(tester), 'Th');
-    expect(find.byKey(_revealCaret), findsOneWidget);
-    expect(find.text(reply), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(_visibleText(tester), 'The ');
-    expect(find.byKey(_revealCaret), findsOneWidget);
-
-    final bodyText = find
-        .descendant(of: find.byType(Bubble), matching: find.byType(Text))
-        .first;
-    await tester.tapAt(tester.getTopLeft(bodyText) + const Offset(4, 6));
-    await tester.pump();
-    expect(_visibleText(tester), reply);
-    expect(find.byKey(_revealCaret), findsNothing);
-    expect(find.text(reply), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(tester.binding.hasScheduledFrame, isFalse);
-  });
-
-  testWidgets('reveal finishes naturally and does not replay on rebuilds', (
-    tester,
-  ) async {
-    const reply = 'The quick brown fox jumps over the lazy dog.';
-    final rebuild = ValueNotifier<int>(0);
-    addTearDown(rebuild.dispose);
-    await _pump(
-      tester,
-      ValueListenableBuilder<int>(
-        valueListenable: rebuild,
-        builder: (context, value, _) => _ReadingHost(text: reply, reveal: true),
-      ),
-    );
-    expect(_visibleText(tester), 'Th');
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(_visibleText(tester), 'The ');
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(_visibleText(tester), 'The qu');
-
-    rebuild.value++;
-    await tester.pump();
-    expect(_visibleText(tester), 'The qu');
-    expect(find.byKey(_revealCaret), findsOneWidget);
-
-    await _finishReveal(tester);
-    expect(_visibleText(tester), reply);
-    expect(find.byKey(_revealCaret), findsNothing);
-
-    rebuild.value++;
-    await tester.pump();
-    expect(_visibleText(tester), reply);
-    expect(find.byKey(_revealCaret), findsNothing);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_visibleText(tester), reply);
-  });
-
-  testWidgets('reduced motion, off motion and system limits skip reveal', (
-    tester,
-  ) async {
-    const reply = 'The quick brown fox jumps over the lazy dog.';
-    for (final option in [
-      (PircMotionPreference.reduced, false),
-      (PircMotionPreference.off, false),
-      (PircMotionPreference.full, true),
-    ]) {
-      await _pump(
-        tester,
-        const _ReadingHost(text: reply, reveal: true),
-        motion: option.$1,
-        systemReduced: option.$2,
-      );
-      expect(_visibleText(tester), reply);
-      expect(find.byKey(_revealCaret), findsNothing);
-      expect(find.text(reply), findsOneWidget);
-    }
-  });
-
-  testWidgets('a motion change mid-reveal completes and does not replay', (
-    tester,
-  ) async {
-    const reply = 'The quick brown fox jumps over the lazy dog.';
-    final preference = ValueNotifier(PircMotionPreference.full);
-    addTearDown(preference.dispose);
-    await _pump(
-      tester,
-      ValueListenableBuilder<PircMotionPreference>(
-        valueListenable: preference,
-        builder: (context, value, _) => PircMotionScope(
-          preference: value,
-          child: const _ReadingHost(text: reply, reveal: true),
-        ),
-      ),
-    );
-    expect(_visibleText(tester), 'Th');
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(_visibleText(tester), 'The ');
-
-    preference.value = PircMotionPreference.reduced;
-    await tester.pump();
-    expect(_visibleText(tester), reply);
-    expect(find.byKey(_revealCaret), findsNothing);
-
-    preference.value = PircMotionPreference.full;
-    await tester.pump();
-    expect(_visibleText(tester), reply);
-    expect(find.byKey(_revealCaret), findsNothing);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_visibleText(tester), reply);
-  });
-
-  testWidgets('widget/block spans appear whole in reveal, not split', (
-    tester,
-  ) async {
-    const blockKey = ValueKey('inline-block');
-    await _pump(
-      tester,
-      const _ReadingHost(
-        text: TextSpan(
-          children: [
-            TextSpan(text: 'ab'),
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: SizedBox(key: blockKey, width: 20, height: 20),
-            ),
-            TextSpan(text: 'cdefghijklmnopqrstuvwxyz'),
-          ],
-        ),
-        reveal: true,
-      ),
-    );
-    expect(find.byKey(blockKey), findsNothing);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(blockKey), findsOneWidget);
-    expect(tester.getSize(find.byKey(blockKey)), const Size(20, 20));
-    expect(find.byKey(_revealCaret), findsOneWidget);
-    await _finishReveal(tester);
-    expect(find.byKey(blockKey), findsOneWidget);
-    expect(find.byKey(_revealCaret), findsNothing);
-  });
-
-  testWidgets(
-    'changing reveal false to true on the same text does not replay',
-    (tester) async {
-      const reply = 'The quick brown fox jumps over the lazy dog.';
-      final reveal = ValueNotifier<bool>(false);
-      addTearDown(reveal.dispose);
-      await _pump(
-        tester,
-        ValueListenableBuilder<bool>(
-          valueListenable: reveal,
-          builder: (context, value, _) =>
-              _ReadingHost(text: reply, reveal: value),
-        ),
-      );
-      expect(_visibleText(tester), reply);
-      expect(find.byKey(_revealCaret), findsNothing);
-      reveal.value = true;
-      await tester.pump();
-      expect(_visibleText(tester), reply);
-      expect(find.byKey(_revealCaret), findsNothing);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(_visibleText(tester), reply);
-    },
-  );
-
-  testWidgets('the reveal exposes the whole label once, never per character', (
-    tester,
-  ) async {
-    const reply = 'The quick brown fox jumps over the lazy dog.';
-    final handle = tester.ensureSemantics();
-    await _pump(tester, const _ReadingHost(text: reply, reveal: true));
-    expect(find.bySemanticsLabel(reply), findsOneWidget);
-    expect(find.bySemanticsLabel('Th'), findsNothing);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.bySemanticsLabel(reply), findsOneWidget);
-    expect(find.bySemanticsLabel('The '), findsNothing);
-    await _finishReveal(tester);
-    expect(find.bySemanticsLabel(reply), findsOneWidget);
-    handle.dispose();
-  });
-
-  testWidgets('Show full message during reveal shows all received text now', (
-    tester,
-  ) async {
-    final text = _numberedLines(13);
-    await _pump(tester, _ReadingHost(text: text, reveal: true));
-    expect(find.byKey(_revealCaret), findsOneWidget);
-    await tester.tap(find.text('Show full message'));
-    await tester.pumpAndSettle();
-    expect(find.text('Collapse'), findsOneWidget);
-    expect(_visibleText(tester), text);
-    expect(find.byKey(_revealCaret), findsNothing);
   });
 
   testWidgets('collapsed hidden content is absent from focus and semantics', (
@@ -763,44 +538,6 @@ void main() {
       isTrue,
     );
   });
-
-  testWidgets(
-    'selection in a revealing body stays selected and pauses reveal',
-    (tester) async {
-      const reply = 'The quick brown fox jumps over the lazy dog.';
-      var copied = 0;
-      await _pump(
-        tester,
-        _ReadingHost(
-          text: reply,
-          reveal: true,
-          onCopyWhole: () => copied++,
-          copyWholeLabel: 'Copy whole message',
-        ),
-      );
-      final bodyText = find
-          .descendant(of: find.byType(Bubble), matching: find.byType(Text))
-          .first;
-      await tester.longPressAt(
-        tester.getTopLeft(bodyText) + const Offset(4, 6),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Copy whole message'), findsOneWidget);
-      final paused = _visibleText(tester);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Copy whole message'), findsOneWidget);
-      expect(_visibleText(tester), paused);
-
-      await tester.tap(find.text('Copy whole message'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(copied, 1);
-      expect(_visibleText(tester), isNot(paused));
-      await _finishReveal(tester);
-      expect(_visibleText(tester), reply);
-      expect(find.byKey(_revealCaret), findsNothing);
-    },
-  );
 
   testWidgets(
     'whole copy is offered for a folded body while selection is preview',

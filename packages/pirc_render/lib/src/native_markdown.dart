@@ -20,6 +20,7 @@ import 'render_theme.dart';
 import 'code_block.dart';
 import 'mermaid/native_mermaid.dart';
 import 'markdown_syntax.dart';
+import 'markdown_text.dart';
 import 'markdown_file_links.dart';
 import 'markdown_stream.dart';
 import 'markdown_spacing.dart';
@@ -47,6 +48,7 @@ class NativeMarkdown extends StatefulWidget {
     this.fontWeight = FontWeight.w400,
     this.alignment = WrapAlignment.start,
     this.inlineOnly = false,
+    this.chat = false,
     this.linkReferences = const {},
     this.previewMaxHeight,
     this.onPreviewOverflowChanged,
@@ -61,6 +63,11 @@ class NativeMarkdown extends StatefulWidget {
   final Color? textColor;
   final bool compact, streaming;
   final bool inlineOnly;
+
+  /// Written for a chat. A single line break starts a new line, where Markdown
+  /// joins the lines. HTML shows as text, and an image as its description and
+  /// address: nothing in it is ever loaded, not even by a tap.
+  final bool chat;
   final Map<String, md.LinkReference> linkReferences;
   final FontWeight fontWeight;
   final WrapAlignment alignment;
@@ -119,6 +126,24 @@ class NativeMarkdown extends StatefulWidget {
     },
   );
 
+  /// What a reader sees of [source], without its markers: the text a search
+  /// looks through.
+  static String visibleText(String source, {bool chat = false}) =>
+      nativeVisibleText(
+        md.Document(
+          blockSyntaxes: _NativeMarkdownState._blocksFor(chat),
+          inlineSyntaxes: _NativeMarkdownState._inlineFor(chat),
+          extensionSet: nativeGitHubFlavored,
+          encodeHtml: false,
+        ).parseLines(const LineSplitter().convert(source)),
+        cell: (cell, table) => md.Document(
+          blockSyntaxes: [NativeInlineBlockSyntax(table.references)],
+          inlineSyntaxes: _NativeMarkdownState._inlineFor(chat),
+          extensionSet: nativeGitHubFlavored,
+          encodeHtml: false,
+        ).parseLines(const LineSplitter().convert(cell.source)),
+      );
+
   /// The body line height the widget uses for the current context.
   static double lineHeightFor(
     BuildContext context, {
@@ -155,6 +180,25 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
         NativeMathInlineSyntax(),
         ...nativeFileLinkSyntaxes(),
       ]);
+  static const List<md.BlockSyntax> _chatBlockSyntaxes = [
+    NativeHtmlAsTextSyntax(),
+    NativeHeadingSyntax(),
+    NativeMathBlockSyntax(),
+    NativeFenceSyntax(),
+    NativeTableSyntax(),
+  ];
+  static final List<md.InlineSyntax> _chatInlineSyntaxes =
+      List<md.InlineSyntax>.unmodifiable([
+        NativeLineBreakSyntax(),
+        NativeImageAsTextSyntax(),
+        NativeMathInlineSyntax(),
+        ...nativeFileLinkSyntaxes(),
+      ]);
+
+  static List<md.BlockSyntax> _blocksFor(bool chat) =>
+      chat ? _chatBlockSyntaxes : _blockSyntaxes;
+  static List<md.InlineSyntax> _inlineFor(bool chat) =>
+      chat ? _chatInlineSyntaxes : _inlineSyntaxes;
 
   // Only the active streaming tail is cached: one cursor source and the two
   // block edges of the current boundary. Released when the stream ends.
@@ -198,6 +242,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       old.fontWeight != widget.fontWeight ||
       old.alignment != widget.alignment ||
       old.inlineOnly != widget.inlineOnly ||
+      old.chat != widget.chat ||
       old.linkReferences != widget.linkReferences ||
       old.imageBuilder != widget.imageBuilder ||
       old.mediaBuilder != widget.mediaBuilder;
@@ -330,6 +375,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
               textColor,
               compact,
               inlineOnly,
+              widget.chat,
               linkReferences,
               fontWeight,
               alignment,
@@ -389,6 +435,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
         'code': _InlineCodeBuilder(size: size, onLink: onLink),
         'pirc-table': _TableBuilder(
           size: size,
+          chat: widget.chat,
           onLink: onLink,
           onHtmlNavigate: widget.onHtmlNavigate,
           onFormSubmit: widget.onFormSubmit,
@@ -421,8 +468,8 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     final document = md.Document(
       blockSyntaxes: inlineOnly
           ? [NativeInlineBlockSyntax(linkReferences)]
-          : _blockSyntaxes,
-      inlineSyntaxes: _inlineSyntaxes,
+          : _blocksFor(widget.chat),
+      inlineSyntaxes: _inlineFor(widget.chat),
       extensionSet: nativeGitHubFlavored,
       encodeHtml: false,
     );
@@ -1091,7 +1138,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     }
     final blocks = md.Document(
       extensionSet: nativeGitHubFlavored,
-      blockSyntaxes: _blockSyntaxes,
+      blockSyntaxes: _blocksFor(widget.chat),
       encodeHtml: false,
     ).parseLines(value.split('\n')).whereType<md.Element>().toList();
     final edge = (
@@ -1254,8 +1301,8 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       extensionSet: nativeGitHubFlavored,
       blockSyntaxes: inlineOnly
           ? [NativeInlineBlockSyntax(linkReferences)]
-          : _blockSyntaxes,
-      inlineSyntaxes: _inlineSyntaxes,
+          : _blocksFor(widget.chat),
+      inlineSyntaxes: _inlineFor(widget.chat),
       paddingBuilders: cursor
           ? _cursorPlacement(part)?.builders ?? const {}
           : const {},
@@ -1454,6 +1501,7 @@ class _CodeBuilder extends MarkdownElementBuilder {
 class _TableBuilder extends MarkdownElementBuilder {
   _TableBuilder({
     required this.size,
+    required this.chat,
     this.onLink,
     this.onHtmlNavigate,
     this.onFormSubmit,
@@ -1461,6 +1509,7 @@ class _TableBuilder extends MarkdownElementBuilder {
     this.mediaBuilder,
   });
   final double size;
+  final bool chat;
   final void Function(String)? onLink;
   final ValueChanged<NativeHtmlLink>? onHtmlNavigate;
   final ValueChanged<NativeHtmlFormSubmission>? onFormSubmit;
@@ -1554,6 +1603,7 @@ class _TableBuilder extends MarkdownElementBuilder {
                                   child: NativeMarkdown(
                                     source: cell.source,
                                     inlineOnly: true,
+                                    chat: chat,
                                     linkReferences: table.references,
                                     fontSize: size * .92,
                                     lineHeight: 1.5,

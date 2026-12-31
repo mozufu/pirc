@@ -17,6 +17,7 @@ import 'select_menu_overlay.dart';
 import 'select_option_row.dart';
 import 'selection_toolbar.dart';
 
+part 'bubble_document.dart';
 part 'bubble_fold.dart';
 part 'bubble_reading_body.dart';
 part 'message_actions.dart';
@@ -24,7 +25,7 @@ part 'message_actions.dart';
 /// Reading state for a [Bubble] row (plan F §7 and §6.2.5).
 ///
 /// Wrap a message row with this inherited widget to opt into the long-message
-/// fold, selection, whole-message actions and character-by-character reveal.
+/// fold, selection and whole-message actions.
 /// Without a [BubbleReading] ancestor a [Bubble] is completely unchanged.
 ///
 /// The app owns the fold choice by stable message ID and the stable viewport
@@ -68,8 +69,8 @@ class BubbleReading extends InheritedWidget {
   /// Localized label for the expanded-body action (usually "Collapse").
   final String collapseLabel;
 
-  /// True only for a new pot reply that should reveal its already-received
-  /// text in grapheme-cluster batches. The motion policy still decides:
+  /// True only for a new pot reply, whose [BubbleDocument] should reveal its
+  /// already-received text bit by bit. The motion policy still decides:
   /// reduced motion and off show the whole received text immediately.
   final bool reveal;
 
@@ -147,7 +148,23 @@ class Bubble extends StatefulWidget {
     this.footerGap = 4,
     this.rightSide = false,
     this.tint,
-  }) : mine = false;
+  }) : mine = false,
+       document = null;
+
+  /// Another's message whose body the app draws ([BubbleDocument]).
+  const Bubble.document({
+    super.key,
+    required Widget this.document,
+    this.avatar,
+    this.name,
+    this.hostLabel,
+    this.meta,
+    this.footer,
+    this.footerGap = 4,
+    this.rightSide = false,
+    this.tint,
+  }) : mine = false,
+       text = '';
 
   /// The user's own message.
   const Bubble.mine({
@@ -157,6 +174,7 @@ class Bubble extends StatefulWidget {
     this.footer,
     this.footerGap = 4,
   }) : mine = true,
+       document = null,
        avatar = null,
        name = null,
        hostLabel = null,
@@ -165,6 +183,9 @@ class Bubble extends StatefulWidget {
 
   /// The message; a [String] or an [InlineSpan] (mentions in `e-at`).
   final Object text;
+
+  /// The body in place of [text], drawn by the app.
+  final Widget? document;
   final bool mine;
   final Widget? avatar;
   final String? name;
@@ -202,6 +223,21 @@ class Bubble extends StatefulWidget {
     );
   }
 
+  /// An address in the user's own text.
+  static TextSpan link(BuildContext context, String text) {
+    final colors = PircColorTokens.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = colors[dark ? 'accent.onSoft' : 'accent.pressed'];
+    return TextSpan(
+      text: text,
+      style: TextStyle(
+        color: color,
+        decoration: TextDecoration.underline,
+        decorationColor: color.withValues(alpha: .35),
+      ),
+    );
+  }
+
   @override
   State<Bubble> createState() => _BubbleState();
 }
@@ -210,7 +246,9 @@ class _BubbleState extends State<Bubble> {
   final _bodyKey = GlobalKey<_BubbleReadingBodyState>(
     debugLabel: 'bubble-reading-body',
   );
+  final _documentKey = GlobalKey(debugLabel: 'bubble-document');
   bool _selecting = false;
+  BubbleDocument? _document;
 
   void _onSelectingChanged(bool selecting) {
     if (!mounted || _selecting == selecting) return;
@@ -231,13 +269,16 @@ class _BubbleState extends State<Bubble> {
     final tint = widget.tint;
     final colors = PircColorTokens.of(context);
     final body = TextStyle(
+      // As in a document, so that both sides of a chat match.
+      letterSpacing: 0,
       fontSize: PircType.row.size,
       height: 22 / PircType.row.size,
       color: colors['text.primary'],
     );
     Widget content() {
       final reading = BubbleReading.maybeOf(context);
-      if (reading != null) {
+      final document = widget.document;
+      if (reading != null && document == null) {
         return _BubbleReadingBody(
           key: _bodyKey,
           text: text,
@@ -250,9 +291,18 @@ class _BubbleState extends State<Bubble> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          text is InlineSpan
-              ? Text.rich(text, style: body)
-              : Text('$text', style: body),
+          if (document != null)
+            reading == null
+                ? document
+                // Kept while the gestures around it come and go.
+                : KeyedSubtree(
+                    key: _documentKey,
+                    child: BubbleDocumentHost._(this, child: document),
+                  )
+          else if (text is InlineSpan)
+            Text.rich(text, style: body)
+          else
+            Text('$text', style: body),
           if (meta != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -403,21 +453,24 @@ class _BubbleState extends State<Bubble> {
         highlightDescendant: true,
         onCopyWhole: reading.onCopyWhole,
         copyWholeLabel: reading.copyWholeLabel,
-        onSelectText: () => _bodyKey.currentState?.enterSelectionMode(),
+        onSelectText: () {
+          _document?.enterSelectionMode();
+          _bodyKey.currentState?.enterSelectionMode();
+        },
         selectTextLabel: reading.selectTextLabel,
         onShareWhole: reading.onShareWhole,
         shareLabel: reading.shareLabel,
-        codeActionsBuilder: onCopyCode == null
-            ? null
-            : (_) => [
-                PircMessageCodeAction(
-                  label:
-                      reading.copyCodeLabel ??
-                      MaterialLocalizations.of(context).copyButtonLabel,
-                  onSelected: onCopyCode,
-                ),
-              ],
-        onMenuOpenChanged: (open) => _bodyKey.currentState?.setMenuOpen(open),
+        codeActionsBuilder: (position) => [
+          ...?_document?.codeActionsAt(position),
+          if (onCopyCode != null)
+            PircMessageCodeAction(
+              label:
+                  reading.copyCodeLabel ??
+                  MaterialLocalizations.of(context).copyButtonLabel,
+              onSelected: onCopyCode,
+            ),
+        ],
+        onMenuOpenChanged: (open) => _document?.setMenuOpen(open),
         child: result,
       );
     }

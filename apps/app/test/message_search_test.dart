@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/message_search.dart';
+import 'package:pirc_app/src/render_bridge.dart';
+import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 typedef _Message = ({String id, String text});
@@ -506,6 +508,57 @@ void main() {
       );
     },
   );
+
+  testWidgets('a match across bold text and inline code is marked whole', (
+    tester,
+  ) async {
+    const source = 'first `make all` here\n\nrun `make all` **right** now';
+    final controller = MessageSearchController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: MessageSearchScope(
+              controller: controller,
+              messages: const [(id: 'm1', text: source)],
+              textOf: const {'m1': NativeMarkdown.visibleText},
+              child: ListView(
+                children: const [
+                  MessageSearchRow(
+                    key: ValueKey('row-m1'),
+                    id: 'm1',
+                    child: NativeMarkdown(source: source),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    controller.open();
+    controller.setQuery('run make all right now');
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1'), findsOneWidget);
+    final origin = tester.getTopLeft(find.byKey(const ValueKey('row-m1')));
+    final code = tester
+        .getRect(find.text('make all', findRichText: true).last)
+        .shift(-origin);
+    final painted = (await _paintedHighlight(tester, 'm1'))!;
+    expect(painted.left, lessThan(code.left - 10));
+    expect(painted.right, greaterThan(code.right + 10));
+    expect(painted.contains(code.center), isTrue);
+
+    controller.setQuery('make all');
+    await tester.pumpAndSettle();
+    controller.nextMatch();
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 2'), findsOneWidget);
+    expect((await _paintedHighlight(tester, 'm1'))!.top, closeTo(code.top, 6));
+  });
 
   testWidgets('Ctrl/Cmd+F opens the bar and Escape closes it', (tester) async {
     tester.view.devicePixelRatio = 1;

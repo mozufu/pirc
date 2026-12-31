@@ -273,6 +273,7 @@ class MessageSearchScope extends ConsumerStatefulWidget {
     super.key,
     required this.controller,
     required this.messages,
+    this.textOf = const {},
     this.chatKey,
     required this.child,
   });
@@ -281,6 +282,11 @@ class MessageSearchScope extends ConsumerStatefulWidget {
 
   /// Messages with their searchable text, oldest first.
   final List<({String id, String text})> messages;
+
+  /// By message ID, what a reader sees of a message whose text is a source
+  /// (Markdown). The search looks through that, so markers inside a phrase do
+  /// not hide it.
+  final Map<String, String Function(String source)> textOf;
 
   /// A chat's key (`pot:<id>` or a thread ID); null for a full snapshot.
   final String? chatKey;
@@ -407,8 +413,27 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
 
   /// A closed search compares nothing; opening it takes the messages of then.
   void _syncMessages() {
-    if (!widget.controller.isOpen) return;
-    widget.controller.updateMessages(widget.messages);
+    if (!widget.controller.isOpen) {
+      _shown.clear();
+      return;
+    }
+    widget.controller.updateMessages([
+      for (final message in widget.messages)
+        (id: message.id, text: _shownText(message)),
+    ]);
+  }
+
+  /// Read once for each source while the search is open.
+  final _shown = <String, ({String source, String text})>{};
+
+  String _shownText(({String id, String text}) message) {
+    final read = widget.textOf[message.id];
+    if (read == null) return message.text;
+    final known = _shown[message.id];
+    if (known != null && known.source == message.text) return known.text;
+    final text = read(message.text);
+    _shown[message.id] = (source: message.text, text: text);
+    return text;
   }
 
   String? get _expandedId {
@@ -1070,7 +1095,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     String? text;
     for (final message in widget.messages) {
       if (message.id == match.messageId) {
-        text = message.text;
+        text = _shownText(message);
         break;
       }
     }
@@ -1078,70 +1103,41 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     final start = match.start.clamp(0, text.length).toInt();
     final end = match.end.clamp(start, text.length).toInt();
     if (end <= start) return const [];
-    final matched = text.substring(start, end);
     final needle = widget.controller.query.trim();
     if (needle.isEmpty) return const [];
-
-    final occurrencesBefore = <int>[];
-    final sourcePattern = RegExp(RegExp.escape(needle), caseSensitive: false);
-    for (final occurrence in sourcePattern.allMatches(text)) {
-      if (occurrence.start < start) occurrencesBefore.add(occurrence.start);
-      if (occurrence.start == start) break;
-    }
-    final occurrenceOrdinal = occurrencesBefore.length;
 
     final paragraphs = <RenderParagraph>[];
     _collectParagraphs(rowObject, paragraphs);
     if (paragraphs.isEmpty) return const [];
 
-    final loose = <({RenderParagraph paragraph, int start, int end})>[];
     for (final paragraph in paragraphs) {
       if (!paragraph.attached || !paragraph.hasSize) continue;
-      final plain = paragraph.text.toPlainText();
-      if (plain.isEmpty) continue;
-      if (plain == text) {
-        final rects = _paragraphBoxesGlobal(paragraph, start, end);
-        if (rects.isNotEmpty) return rects;
-      }
-      final base = plain.indexOf(text);
-      if (base >= 0) {
-        final rects = _paragraphBoxesGlobal(
-          paragraph,
-          base + start,
-          base + end,
-        );
-        if (rects.isNotEmpty) return rects;
-      }
-      final pattern = RegExp(RegExp.escape(needle), caseSensitive: false);
-      for (final occurrence in pattern.allMatches(plain)) {
-        loose.add((
-          paragraph: paragraph,
-          start: occurrence.start,
-          end: occurrence.end,
-        ));
-      }
+      final base = paragraph.text.toPlainText().indexOf(text);
+      if (base < 0) continue;
+      final rects = _paragraphBoxesGlobal(paragraph, base + start, base + end);
+      if (rects.isNotEmpty) return rects;
     }
-    if (loose.isEmpty) {
-      // The match may be split by markup or include a different case; try
-      // the exact matched substring as a last chance.
-      final exact = RegExp(RegExp.escape(matched), caseSensitive: false);
-      for (final paragraph in paragraphs) {
-        if (!paragraph.attached || !paragraph.hasSize) continue;
-        final plain = paragraph.text.toPlainText();
-        final occurrence = exact.firstMatch(plain);
-        if (occurrence != null) {
-          final rects = _paragraphBoxesGlobal(
-            paragraph,
-            occurrence.start,
-            occurrence.end,
-          );
-          if (rects.isNotEmpty) return rects;
-        }
-      }
-      return const [];
-    }
-    final chosen = loose[math.min(occurrenceOrdinal, loose.length - 1)];
-    return _paragraphBoxesGlobal(chosen.paragraph, chosen.start, chosen.end);
+
+    // A document has many paragraphs, and code inside a sentence is one of
+    // its own: look through all of them as one text. Only the spaces between
+    // them are not known, so none count.
+    final pattern = RegExp(
+      RegExp.escape(needle.replaceAll(_space, '')),
+      caseSensitive: false,
+    );
+    final before = text.substring(0, start).replaceAll(_space, '').length;
+    final ordinal = pattern
+        .allMatches(text.replaceAll(_space, ''))
+        .takeWhile((occurrence) => occurrence.start < before)
+        .length;
+    final drawn = _DrawnText()..add(rowObject);
+    final found = pattern.allMatches(drawn.text).toList();
+    if (found.isEmpty) return const [];
+    final chosen = found[math.min(ordinal, found.length - 1)];
+    return [
+      for (final part in drawn.partsOf(chosen.start, chosen.end))
+        ..._paragraphBoxesGlobal(part.paragraph, part.start, part.end),
+    ];
   }
 
   void _collectParagraphs(RenderObject root, List<RenderParagraph> out) {
@@ -1249,6 +1245,85 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
             : content,
       ),
     );
+  }
+}
+
+final _space = RegExp(r'\s+');
+final _word = RegExp(r'\S+');
+
+/// The text drawn in a row, in reading order and without its spaces, and where
+/// each part of it is.
+class _DrawnText {
+  final _out = StringBuffer();
+  final _parts = <({int at, RenderParagraph paragraph, int start, int end})>[];
+
+  String get text => _out.toString();
+
+  void add(RenderObject object) {
+    if (object is! RenderParagraph) {
+      object.visitChildren(add);
+      return;
+    }
+    if (object.attached && object.hasSize) _addParagraph(object);
+  }
+
+  void _addParagraph(RenderParagraph paragraph) {
+    final plain = paragraph.text.toPlainText();
+    final inside = <RenderObject>[];
+    paragraph.visitChildren(inside.add);
+    var start = 0;
+    void take(int end) {
+      if (end <= start) return;
+      for (final word in _word.allMatches(plain.substring(start, end))) {
+        _parts.add((
+          at: _out.length,
+          paragraph: paragraph,
+          start: start + word.start,
+          end: start + word.end,
+        ));
+        _out.write(word[0]);
+      }
+    }
+
+    for (final child in inside) {
+      final hole = plain.indexOf('\ufffc', start);
+      if (hole < 0) break;
+      take(hole);
+      _addInline(child);
+      start = hole + 1;
+    }
+    take(plain.length);
+  }
+
+  void _addInline(RenderObject object) {
+    if (object is RenderParagraph) {
+      _addParagraph(object);
+    } else {
+      object.visitChildren(_addInline);
+    }
+  }
+
+  /// Words that follow each other in one paragraph are one part, with the
+  /// spaces between them.
+  List<({RenderParagraph paragraph, int start, int end})> partsOf(
+    int start,
+    int end,
+  ) {
+    final parts = <({RenderParagraph paragraph, int start, int end})>[];
+    for (final part in _parts) {
+      final from = math.max(start, part.at) - part.at;
+      final to = math.min(end - part.at, part.end - part.start);
+      if (to <= from) continue;
+      final joins =
+          parts.isNotEmpty && identical(parts.last.paragraph, part.paragraph);
+      final first = joins ? parts.removeLast().start : part.start + from;
+      parts.add((
+        paragraph: part.paragraph,
+        start: first,
+        end: part.start + to,
+      ));
+    }
+    return parts;
   }
 }
 

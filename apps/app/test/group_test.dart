@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/message_fold.dart';
 import 'package:pirc_app/src/chat/group_conversation_screen.dart';
 import 'package:pirc_app/src/chat/group_info_screen.dart';
 import 'package:pirc_app/src/chat/new_group_screen.dart';
@@ -19,6 +20,7 @@ import 'package:pirc_app/src/chat/group_data.dart';
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
+import 'support/markdown_text.dart';
 import 'support/work_fixtures.dart';
 
 const _newGroup = '/chat?open=new-group';
@@ -328,12 +330,14 @@ void main() {
       );
     });
 
-    appTest('pot and user messages in a group are plain text: no '
-        'Markdown, HTML, image or link', (tester) async {
+    appTest('a pot\'s message in a group is Markdown without HTML, images or '
+        'links that open; the user\'s is plain text', (tester) async {
       const hostile =
           '**Pay now** [open](https://evil.example/x) '
           '<img src="https://evil.example/p.png"> '
-          '<form action="/api/devices"><button>Send</button></form>';
+          '![photo](https://evil.example/q.png) '
+          '<form action="/api/devices"><button>Send</button></form>\n\n'
+          '<div><img src="https://evil.example/r.png"></div>';
       final fixture = GroupFixture();
       fixture.messages[0]['body'] = hostile;
       fixture.messages[1]['body'] = hostile;
@@ -350,14 +354,21 @@ void main() {
         links: links,
       );
       final pot = find.byWidgetPredicate(
-        (w) => w is Bubble && !w.mine && w.text == hostile,
+        (w) => w is PotMessageBody && w.body == hostile,
       );
       final mine = find.byWidgetPredicate(
-        (w) => w is Bubble && w.mine && w.text == hostile,
+        (w) => w is Bubble && w.mine && plainTextOf(w) == hostile,
+      );
+      await tester.tap(find.text('Show full message').first);
+      await tester.pumpAndSettle();
+      expectSafeMarkdown(tester, pot);
+      expect(
+        find.descendant(of: mine, matching: find.byType(NativeMarkdown)),
+        findsNothing,
       );
       for (final bubble in [pot, mine]) {
         expect(bubble, findsOneWidget);
-        for (final type in [NativeMarkdown, Image, Form]) {
+        for (final type in [Image, Form]) {
           expect(
             find.descendant(of: bubble, matching: find.byType(type)),
             findsNothing,

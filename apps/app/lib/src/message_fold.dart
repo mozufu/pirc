@@ -7,11 +7,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
-import '../../l10n/app_localizations.dart';
-import '../message_search.dart';
-import '../message_share.dart';
-import '../reading_account.dart';
-import '../scripts_note.dart';
+import '../l10n/app_localizations.dart';
+import 'message_reveal.dart';
+import 'message_search.dart';
+import 'message_share.dart';
+import 'reading_account.dart';
+import 'scripts_note.dart';
 
 /// Manual expand / collapse choices by stable message key. Choices survive
 /// row recycling, reloads, rotation and column changes; switching the account
@@ -102,10 +103,15 @@ class WorkMessageFoldScope extends InheritedModel<String> {
   }
 }
 
-/// The body of one work message with the long-message fold. It uses the
-/// document block renderer for collapsed previews, keeps tools, errors and
-/// other message parts outside this widget, and keeps whole-message copy and
-/// share bound to the complete original source.
+/// The Markdown body of one message with the long-message fold: a message in
+/// Work, or a pot's in its bubble. It uses the document block renderer for
+/// collapsed previews, keeps tools, errors and other message parts outside
+/// this widget, and keeps whole-message copy and share bound to the complete
+/// original source.
+///
+/// Inside a [BubbleReading] the conversation there holds the choice, and the
+/// bubble ([BubbleDocumentHost]) opens the menu. In Work a
+/// [WorkMessageFoldScope] holds the choice and the body has its own menu.
 class FoldableMessageBody extends StatefulWidget {
   const FoldableMessageBody({
     super.key,
@@ -118,6 +124,7 @@ class FoldableMessageBody extends StatefulWidget {
     this.textColor,
     this.alignment = WrapAlignment.start,
     this.crossAxisAlignment = CrossAxisAlignment.start,
+    this.chat = false,
   });
 
   final String messageId;
@@ -130,11 +137,15 @@ class FoldableMessageBody extends StatefulWidget {
   final WrapAlignment alignment;
   final CrossAxisAlignment crossAxisAlignment;
 
+  /// Whether the source is a chat message ([NativeMarkdown.chat]).
+  final bool chat;
+
   @override
   State<FoldableMessageBody> createState() => _FoldableMessageBodyState();
 }
 
-class _FoldableMessageBodyState extends State<FoldableMessageBody> {
+class _FoldableMessageBodyState extends State<FoldableMessageBody>
+    implements BubbleDocument {
   final _selectionKey = GlobalKey<SelectionAreaState>();
   final _bodyKey = GlobalKey(debugLabel: 'foldable-message-body');
 
@@ -150,26 +161,54 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   int _fadeRevision = 0;
   bool _selecting = false;
   bool _selectionMade = false;
+  BubbleReading? _reading;
+  BubbleDocumentHost? _host;
+  late final _reveal = MessageReveal(() {
+    if (mounted) setState(() {});
+  });
+
+  String? _revealLabel;
 
   /// Kept: rows rebuild often and the answer needs a parse.
-  late bool _holdsScripts = NativeMarkdown.holdsScripts(widget.source);
+  late bool _holdsScripts = _readScripts();
+
+  /// HTML in a chat is only text.
+  bool _readScripts() =>
+      !widget.chat && NativeMarkdown.holdsScripts(widget.source);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reading = BubbleReading.maybeOf(context);
+    final host = BubbleDocumentHost.maybeOf(context);
+    if (!identical(host, _host)) {
+      _host?.detach(this);
+      _host = host?..attach(this);
+    }
+  }
 
   @override
   void didUpdateWidget(FoldableMessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source) {
-      _holdsScripts = NativeMarkdown.holdsScripts(widget.source);
+      _holdsScripts = _readScripts();
+      _revealLabel = null;
     }
   }
 
   @override
   void dispose() {
+    _host?.detach(this);
+    _reveal.dispose();
     _idleSelection.dispose();
     super.dispose();
   }
 
   void _onPreviewOverflow(bool value) {
     if (!mounted) return;
+    _reading?.onPreviewMeasured?.call(value);
+    // What is past the preview is not played.
+    if (value) _reveal.finish();
     if (_overflow != value) setState(() => _overflow = value);
   }
 
@@ -183,11 +222,17 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     _selectionKey.currentState?.selectableRegion.clearSelection();
   }
 
-  void _enterSelectText() {
+  @override
+  void setMenuOpen(bool open) => _reveal.paused = open;
+
+  @override
+  void enterSelectionMode() {
+    _reveal.finish();
     setState(() {
       _selecting = true;
       _selectionMade = false;
     });
+    _host?.selectingChanged(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_selecting) return;
       final region = _selectionKey.currentState?.selectableRegion;
@@ -213,6 +258,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
           _selecting = false;
           _selectionMade = false;
         });
+        _host?.selectingChanged(false);
       });
     }
   }
@@ -240,7 +286,8 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     return blocks;
   }
 
-  List<PircMessageCodeAction> _codeActions(Offset? globalPosition) {
+  @override
+  List<PircMessageCodeAction> codeActionsAt(Offset? globalPosition) {
     final blocks = _renderedCodeBlocks();
     if (blocks.isEmpty) return const [];
     final l10n = AppLocalizations.of(context);
@@ -275,20 +322,20 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     ];
   }
 
-  double _budget(BuildContext context, WorkMessageFoldScope? scope) {
+  double _budget(BuildContext context, double stable) {
     final lineHeight = NativeMarkdown.lineHeightFor(
       context,
       fontSize: widget.fontSize ?? PircType.row.size,
       lineHeight: widget.lineHeight,
       compact: widget.compact,
     );
-    final stable = scope?.stableViewportHeight ?? MediaQuery.heightOf(context);
     var lines = (stable * .5 / lineHeight).floor();
     lines = lines.clamp(3, 12);
     return lines * lineHeight;
   }
 
   void _toggle(bool expanded) {
+    _reveal.finish();
     if (!expanded) {
       _clearSelection();
       if (_selecting) {
@@ -296,8 +343,11 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
           _selecting = false;
           _selectionMade = false;
         });
+        _host?.selectingChanged(false);
       }
     }
+    final reading = _reading;
+    if (reading != null) return reading.onExpandedChanged(expanded);
     final scope = WorkMessageFoldScope.maybeOf(context, widget.messageId);
     if (scope != null) {
       scope.onToggle(widget.messageId, expanded);
@@ -338,14 +388,30 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final scope = WorkMessageFoldScope.maybeOf(context, widget.messageId);
-    final manual = scope?.choiceOf(widget.messageId);
+    final reading = _reading;
+    final scope = reading == null
+        ? WorkMessageFoldScope.maybeOf(context, widget.messageId)
+        : null;
+    final manual = reading?.expanded ?? scope?.choiceOf(widget.messageId);
     final expanded =
         (manual ?? _localExpanded) ||
         MessageSearchScope.shouldExpand(context, widget.messageId);
-    final budget = _budget(context, scope);
+    final stable =
+        reading?.viewportHeight ??
+        scope?.stableViewportHeight ??
+        MediaQuery.heightOf(context);
+    final budget = _budget(context, stable);
     final policy = PircMotionPolicy.of(context);
-    final stable = scope?.stableViewportHeight ?? MediaQuery.heightOf(context);
+    _reveal.sync(
+      widget.source,
+      allowed:
+          (reading?.reveal ?? false) &&
+          policy.allowsCharacterReveal &&
+          TickerMode.valuesOf(context).enabled,
+    );
+    final revealing = _reveal.active;
+    final source = revealing ? _reveal.visible : widget.source;
+    final streaming = widget.streaming || revealing;
     bool expandedChanged = false;
     if (_lastExpanded == null) {
       _lastExpanded = expanded;
@@ -361,28 +427,51 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
         ? _HeightReporter(
             onHeight: (height) => _onFullHeight(height, budget),
             child: NativeMarkdown(
-              source: widget.source,
-              streaming: widget.streaming,
+              source: source,
+              streaming: streaming,
               fontSize: widget.fontSize ?? PircType.row.size,
               lineHeight: widget.lineHeight,
               textColor: widget.textColor,
               compact: widget.compact,
+              chat: widget.chat,
               alignment: widget.alignment,
             ),
           )
         : NativeMarkdown(
-            source: widget.source,
-            streaming: widget.streaming,
+            source: source,
+            streaming: streaming,
             fontSize: widget.fontSize ?? PircType.row.size,
             lineHeight: widget.lineHeight,
             textColor: widget.textColor,
             compact: widget.compact,
+            chat: widget.chat,
             alignment: widget.alignment,
             previewMaxHeight: budget,
             onPreviewOverflowChanged: _onPreviewOverflow,
           );
-    final onShare = scope?.onShare;
-    final keyedBody = KeyedSubtree(key: _bodyKey, child: body);
+    final shareWork = scope?.onShare;
+    final onShare =
+        reading?.onShareWhole ??
+        (shareWork == null ? null : () => shareWork(context, widget.source));
+    final onCopy =
+        reading?.onCopyWhole ?? () => copyMessage(context, widget.source);
+    Widget keyedBody = KeyedSubtree(key: _bodyKey, child: body);
+    if (revealing) {
+      // Read out whole; a tap on the text shows it whole.
+      keyedBody = Semantics(
+        container: true,
+        label: _revealLabel ??= NativeMarkdown.visibleText(
+          widget.source,
+          chat: widget.chat,
+        ),
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _reveal.finish,
+          child: keyedBody,
+        ),
+      );
+    }
     final Widget selectable;
     if (_selecting) {
       selectable = SelectionArea(
@@ -391,26 +480,27 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
         contextMenuBuilder: (menuContext, state) => pircMessageSelectionMenu(
           menuContext,
           state,
-          onCopyWhole: () => copyMessage(context, widget.source),
+          onCopyWhole: onCopy,
           copyWholeLabel: l10n.copyWholeMessage,
           shareLabel: l10n.share,
-          onShareWhole: onShare == null
-              ? null
-              : () => onShare(context, widget.source),
+          onShareWhole: onShare,
         ),
+        child: keyedBody,
+      );
+    } else if (_host != null) {
+      selectable = SelectionContainer(
+        delegate: _idleSelection,
         child: keyedBody,
       );
     } else {
       selectable = PircMessageActions(
-        onCopyWhole: () => copyMessage(context, widget.source),
+        onCopyWhole: onCopy,
         copyWholeLabel: l10n.copyWholeMessage,
-        onSelectText: _enterSelectText,
+        onSelectText: enterSelectionMode,
         selectTextLabel: l10n.selectText,
         shareLabel: l10n.share,
-        onShareWhole: onShare == null
-            ? null
-            : () => onShare(context, widget.source),
-        codeActionsBuilder: _codeActions,
+        onShareWhole: onShare,
+        codeActionsBuilder: codeActionsAt,
         child: SelectionContainer(delegate: _idleSelection, child: keyedBody),
       );
     }
@@ -429,20 +519,23 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
           fade: !_selecting,
           buttonKey: ValueKey('message-fold-${widget.messageId}'),
           alignment: widget.crossAxisAlignment,
+          // A bubble has them in its menu.
           actions: [
-            _foldAction(
-              key: ValueKey('copy-whole-${widget.messageId}'),
-              label: l10n.copyWholeMessage,
-              icon: LucideIcons.copy,
-              onPressed: () => copyMessage(context, widget.source),
-            ),
-            if (onShare != null)
+            if (reading == null) ...[
               _foldAction(
-                key: ValueKey('share-whole-${widget.messageId}'),
-                label: l10n.share,
-                icon: LucideIcons.share2,
-                onPressed: () => onShare(context, widget.source),
+                key: ValueKey('copy-whole-${widget.messageId}'),
+                label: l10n.copyWholeMessage,
+                icon: LucideIcons.copy,
+                onPressed: onCopy,
               ),
+              if (onShare != null)
+                _foldAction(
+                  key: ValueKey('share-whole-${widget.messageId}'),
+                  label: l10n.share,
+                  icon: LucideIcons.share2,
+                  onPressed: onShare,
+                ),
+            ],
           ],
           child: selectable,
         ),
@@ -466,6 +559,27 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
       ),
     );
   }
+}
+
+/// A pot's message in its bubble (Chat, groups and a pot's point of view).
+class PotMessageBody extends StatelessWidget {
+  const PotMessageBody({
+    super.key,
+    required this.messageId,
+    required this.body,
+  });
+
+  final String messageId;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => FoldableMessageBody(
+    messageId: messageId,
+    source: body,
+    lineHeight: 22 / PircType.row.size,
+    compact: true,
+    chat: true,
+  );
 }
 
 class _FadeOnChange extends StatefulWidget {
