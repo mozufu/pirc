@@ -4,6 +4,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Fixed
+
+- The agent's browser no longer refuses a page because an embedded frame is still loading.
+
 ## [0.11.0-alpha.2] - 2026-12-30
 
 Mostly corrections: this version goes through the first alpha area by area. Read the upgrade notes first.

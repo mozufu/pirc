@@ -2,6 +2,7 @@
 //! `pageSummary`, `record` of `browser.ts`) and the waits for the user.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use pirc_agent::tools::js::truthy;
@@ -9,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use futures_util::{FutureExt as _, StreamExt as _};
 
-use super::seam::{PageEvent, PageRef, Selector};
+use super::seam::{FrameApi, PageEvent, PageRef, Selector};
 use super::view::base64;
 use super::{
     ActiveRecording, Inner, LastFrame, Mode, OpError, OpResult, Signal, Tab, closing_error, spawn,
@@ -20,7 +21,7 @@ use crate::browser::engine::LoadState;
 use crate::browser::engine::MouseButton;
 use crate::browser::engine::locator::WaitState;
 use crate::browser::engine::screenshot::ScreenshotOptions;
-use crate::browser::hosts::{blocked_error, local_document};
+use crate::browser::hosts::{blocked_error, has_no_document, local_document};
 use crate::browser::recording::{FrameSource, RECORD_MAX, Recording, StillCurrent};
 use crate::browser::util::{
     arg, check_url, clean_error, clip, describe, file_stamp, int_arg, js_string, mask_passwords,
@@ -59,6 +60,29 @@ async fn settle(page: &PageRef) {
         .wait_for_load_state(LoadState::DomContentLoaded, ms(5_000))
         .await;
     tokio::time::sleep(ms(250)).await;
+}
+
+/// How long a frame without a document is waited for once `settled`.
+const NO_DOCUMENT_WAIT: Duration = Duration::from_millis(500);
+
+/// What `script` gives in `frame`, `None` when it fails there.
+///
+/// A frame that has not loaded a document yet may have nowhere to run it, for
+/// as long as its server likes. It is given up, but only when it still has no
+/// document some time after `settled`: what was read of the page until then
+/// holds nothing of that frame. A frame that got a document meanwhile is asked
+/// like any other.
+async fn ask(frame: &dyn FrameApi, script: &str, settled: &AtomicBool) -> Option<Value> {
+    let mut asked = frame.evaluate(script);
+    loop {
+        // Read before the wait and the URL, never after them.
+        let settled = settled.load(Ordering::SeqCst);
+        match tokio::time::timeout(NO_DOCUMENT_WAIT, &mut asked).await {
+            Ok(answer) => return answer.ok(),
+            Err(_) if settled && has_no_document(&frame.url()) => return None,
+            Err(_) => {}
+        }
+    }
 }
 
 fn values_of(value: Value) -> Vec<String> {
@@ -419,11 +443,8 @@ impl Inner {
                 // secret one by one.
                 if !SAFE_KEYS_ON_SECRET.contains(&key) {
                     for frame in page.frames() {
-                        let sensitive = frame
-                            .evaluate(SENSITIVE_FIELD)
-                            .await
-                            .unwrap_or(Value::Bool(false));
-                        if truthy(Some(&sensitive)) {
+                        let sensitive = ask(&*frame, SENSITIVE_FIELD, &AtomicBool::new(true)).await;
+                        if truthy(sensitive.as_ref()) {
                             return Err(password_field_error().into());
                         }
                     }
@@ -603,10 +624,15 @@ impl Inner {
     /// unreachable blocked host (TS: Playwright's `net::ERR_…` error, or no
     /// error), a chain that leaves the blocked host again (TS: no error),
     /// several blocked hops (TS named the last, this the first).
+    ///
+    /// A frame that has not loaded a document yet has no URL to judge
+    /// ([`has_no_document`]): only a hop refused in it refuses the page.
+    /// Every request it makes is checked by the interception, and the frame
+    /// is checked here again before the next look at the page.
     pub(super) async fn assert_allowed(self: &Arc<Self>, page: &PageRef) -> OpResult<()> {
         for frame in page.frames() {
             let url = frame.url();
-            let refused = if url.starts_with("chrome-error:") {
+            let refused = if url.starts_with("chrome-error:") || has_no_document(&url) {
                 self.hosts().refused_hop(&frame.id())
             } else if local_document(&url) {
                 None
@@ -668,11 +694,15 @@ impl Inner {
             return Ok(Value::Object(summary));
         }
         let frames = page.frames();
+        let taken = AtomicBool::new(false);
         let (snapshot, passwords) = tokio::join!(
-            page.aria_snapshot(ms(10_000)),
-            futures_util::future::join_all(frames.iter().map(|frame| async move {
-                frame
-                    .evaluate(PASSWORD_VALUES)
+            async {
+                let snapshot = page.aria_snapshot(ms(10_000)).await;
+                taken.store(true, Ordering::SeqCst);
+                snapshot
+            },
+            futures_util::future::join_all(frames.iter().map(|frame| async {
+                ask(&**frame, PASSWORD_VALUES, &taken)
                     .await
                     .map(values_of)
                     .unwrap_or_default()

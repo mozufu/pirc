@@ -396,6 +396,13 @@ pub fn local_document(url: &str) -> bool {
     }
 }
 
+/// Whether `url` is that of a frame without a document: attached (or
+/// detached) and nothing committed in it. Its URL is empty, which some
+/// builds of Chromium (150 on macOS) report as `:`.
+pub fn has_no_document(url: &str) -> bool {
+    matches!(url, "" | ":")
+}
+
 /// `host.replace(/:\d+$/, '')`.
 fn strip_port(host: &str) -> &str {
     match host.rfind(':') {
@@ -747,6 +754,24 @@ mod tests {
             "",
         ] {
             assert!(!local_document(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn only_an_empty_url_is_of_a_frame_without_a_document() {
+        for url in ["", ":"] {
+            assert!(has_no_document(url), "{url:?}");
+        }
+        for url in [
+            " ",
+            "::",
+            "about:blank",
+            "file:",
+            "http://",
+            "not a url",
+            "https://example.test/",
+        ] {
+            assert!(!has_no_document(url), "{url:?}");
         }
     }
 }

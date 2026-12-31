@@ -217,7 +217,11 @@ async fn serve(address: &str, routes: Routes) -> Option<Server> {
                     return;
                 }
                 let path = line.split(' ').nth(1).unwrap_or("/").to_owned();
-                let (status, headers, body) = routes(&path);
+                // A route may wait for its test.
+                let answer = tokio::task::spawn_blocking(move || routes(&path)).await;
+                let Ok((status, headers, body)) = answer else {
+                    return;
+                };
                 let mut response = format!(
                     "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n",
                     body.len()
@@ -821,6 +825,41 @@ async fn a_restarted_service_worker_is_still_guarded() {
     context.close().await;
 }
 
+/// A manager on `executable` that may reach 127.0.0.1 and no other private
+/// address, with its state under `root`, and a session's target.
+fn manager(root: &Path, executable: &Path) -> (BrowserManager, BrowserTarget) {
+    for dir in ["state", "config", "home", "work"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let path = |name: &str| root.join(name).display().to_string();
+    let (state, config, home) = (path("state"), path("config"), path("home"));
+    let executable = executable.display().to_string();
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    let env = pirc_config::Env::new(
+        [
+            ("PATH", inherited.as_str()),
+            ("PIRC_NODE_ID", "test-node"),
+            ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
+            ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
+            ("PIRC_ALLOWED_USERS", "test-user"),
+            ("PIRC_STATE_DIR", state.as_str()),
+            ("PIRC_CONFIG_DIR", config.as_str()),
+            ("HOME", home.as_str()),
+            ("PIRC_BROWSER_EXECUTABLE", executable.as_str()),
+            ("PIRC_BROWSER_ALLOW_PRIVATE", "127.0.0.1"),
+        ],
+        root,
+    );
+    let config = pirc_config::NodeConfig::load(&env, pirc_protocol::NodeRole::Node).unwrap();
+    let target = BrowserTarget {
+        session_id: "s1".into(),
+        workspace_id: "w1".into(),
+        root: root.join("work"),
+        pot: None,
+    };
+    (BrowserManager::new(&config, &env), target)
+}
+
 /// A navigation refused at a redirect hop fails with the error TS gave
 /// once Playwright had followed the hop (`assertAllowed` naming the URL
 /// the frame landed on, then `about:blank`), through `goto` and through
@@ -850,36 +889,7 @@ async fn names_a_refused_redirect_hop_as_ts() {
     .await
     .unwrap();
     let root = tempfile::tempdir().unwrap();
-    for dir in ["state", "config", "home", "work"] {
-        std::fs::create_dir_all(root.path().join(dir)).unwrap();
-    }
-    let path = |name: &str| root.path().join(name).display().to_string();
-    let (state, config, home) = (path("state"), path("config"), path("home"));
-    let executable = executable.display().to_string();
-    let inherited = std::env::var("PATH").unwrap_or_default();
-    let env = pirc_config::Env::new(
-        [
-            ("PATH", inherited.as_str()),
-            ("PIRC_NODE_ID", "test-node"),
-            ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
-            ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
-            ("PIRC_ALLOWED_USERS", "test-user"),
-            ("PIRC_STATE_DIR", state.as_str()),
-            ("PIRC_CONFIG_DIR", config.as_str()),
-            ("HOME", home.as_str()),
-            ("PIRC_BROWSER_EXECUTABLE", executable.as_str()),
-            ("PIRC_BROWSER_ALLOW_PRIVATE", "127.0.0.1"),
-        ],
-        root.path(),
-    );
-    let config = pirc_config::NodeConfig::load(&env, pirc_protocol::NodeRole::Node).unwrap();
-    let manager = BrowserManager::new(&config, &env);
-    let target = BrowserTarget {
-        session_id: "s1".into(),
-        workspace_id: "w1".into(),
-        root: root.path().join("work"),
-        pot: None,
-    };
+    let (manager, target) = manager(root.path(), &executable);
     let expected = blocked_error(&hop, "127.0.0.2 is a loopback address");
     let base = format!("http://127.0.0.1:{}", public.port);
     for page in ["/redirect", "/framed"] {
@@ -905,6 +915,112 @@ async fn names_a_refused_redirect_hop_as_ts() {
     if let Some(private) = private {
         assert!(private.hits().is_empty(), "{:?}", private.hits());
     }
+    manager.shutdown().await;
+}
+
+/// A page whose frame has not loaded anything yet opens: the frame has no
+/// address to judge. Once its server answers with a hop to a blocked host,
+/// the next look at the page is refused and names that hop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_that_has_not_loaded_yet_does_not_refuse_its_page() {
+    let Some(executable) = chromium() else {
+        eprintln!("skipped: no Chromium found");
+        return;
+    };
+    let hop = "http://127.0.0.2:9/landed".to_owned();
+    let location = hop.clone();
+    let (answer, answered) = std::sync::mpsc::channel::<()>();
+    let answered = Mutex::new(answered);
+    let public = serve(
+        "127.0.0.1:0",
+        Arc::new(move |path| match path {
+            "/slow" => {
+                let _ = answered.lock().unwrap().recv();
+                (
+                    302,
+                    vec![("location".into(), location.clone())],
+                    String::new(),
+                )
+            }
+            "/framed" => html("<title>Framed</title><p>Hello</p><iframe src=\"/slow\"></iframe>"),
+            _ => html("<title>public</title>"),
+        }),
+    )
+    .await
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let (manager, target) = manager(root.path(), &executable);
+    let url = format!("http://127.0.0.1:{}/framed", public.port);
+    // The frame's server never answers here: nothing may wait for it.
+    let soon = Duration::from_secs(45);
+    let navigate = manager.handle(target.clone(), "navigate".into(), json!({ "url": url }));
+    let opened = tokio::time::timeout(soon, navigate)
+        .await
+        .expect("the page does not wait for its frame")
+        .expect("the page opens while its frame still loads");
+    assert_eq!(opened["url"], json!(url));
+    assert_eq!(opened["title"], "Framed");
+    let press = manager.handle(target.clone(), "press".into(), json!({ "key": "a" }));
+    tokio::time::timeout(soon, press)
+        .await
+        .expect("a key does not wait for the frame")
+        .expect("a key is pressed while the frame still loads");
+
+    answer.send(()).unwrap();
+    let expected = blocked_error(&hop, "127.0.0.2 is a loopback address");
+    let refused = async {
+        loop {
+            match manager
+                .handle(target.clone(), "snapshot".into(), json!({}))
+                .await
+            {
+                Ok(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(error) => break error,
+            }
+        }
+    };
+    let error = tokio::time::timeout(Duration::from_secs(20), refused)
+        .await
+        .expect("the frame's hop is refused");
+    assert_eq!(
+        (error.status, &*error.code, &error.message),
+        (expected.status, &*expected.code, &expected.message),
+    );
+    manager.shutdown().await;
+}
+
+/// A frame that loads while the page is being read is read with it, and the
+/// passwords in it stay masked.
+#[tokio::test(flavor = "multi_thread")]
+async fn masks_the_password_of_a_frame_that_loads_during_the_snapshot() {
+    let Some(executable) = chromium() else {
+        eprintln!("skipped: no Chromium found");
+        return;
+    };
+    let public = serve(
+        "127.0.0.1:0",
+        Arc::new(move |path| match path {
+            "/late" => {
+                // `navigate` waits 3 s for the network, then takes the snapshot.
+                std::thread::sleep(Duration::from_secs(5));
+                html("<p>Sign in</p><input type=password aria-label=Password value=correct-horse>")
+            }
+            "/framed" => html("<title>Framed</title><p>Hello</p><iframe src=\"/late\"></iframe>"),
+            _ => html("<title>public</title>"),
+        }),
+    )
+    .await
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let (manager, target) = manager(root.path(), &executable);
+    let url = format!("http://127.0.0.1:{}/framed", public.port);
+    let opened = manager
+        .handle(target, "navigate".into(), json!({ "url": url }))
+        .await
+        .unwrap();
+    let snapshot = opened["snapshot"].as_str().unwrap();
+    assert!(snapshot.contains("Sign in"), "{snapshot}");
+    assert!(!snapshot.contains("correct-horse"), "{snapshot}");
     manager.shutdown().await;
 }
 

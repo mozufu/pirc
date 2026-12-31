@@ -119,11 +119,15 @@ impl Browser {
 }
 
 struct Frame {
+    id: String,
     url: String,
     links: Value,
 }
 
 impl FrameApi for Frame {
+    fn id(&self) -> String {
+        self.id.clone()
+    }
     fn url(&self) -> String {
         self.url.clone()
     }
@@ -175,8 +179,10 @@ impl PageApi for Page {
             .lock()
             .unwrap()
             .iter()
-            .map(|(url, links)| {
+            .enumerate()
+            .map(|(index, (url, links))| {
                 Arc::new(Frame {
+                    id: format!("F{index}"),
                     url: url.clone(),
                     links: links.clone(),
                 }) as Arc<dyn FrameApi>
@@ -593,6 +599,40 @@ async fn reads_use_the_managers_host_guard() {
     assert!(Arc::ptr_eq(&launches[0].hosts, &f.manager.inner.hosts));
     drop(launches);
     assert_eq!(f.left(), 0);
+}
+
+/// Chromium gives a frame without a document no URL, or `:`.
+#[tokio::test]
+async fn a_frame_without_a_document_is_judged_by_its_refused_hop_only() {
+    for url in ["", ":"] {
+        let f = Fixture::new();
+        f.browser
+            .frames
+            .lock()
+            .unwrap()
+            .push((url.into(), json!([])));
+        let read = f.read("s", json!({ "url": PAGE })).await.unwrap().unwrap();
+        assert_eq!(read["finalUrl"], LANDED, "{url:?}");
+        // Its first navigation was refused at a hop: that hop is named.
+        f.manager
+            .inner
+            .hosts()
+            .note_refused_hop("F2", "http://192.168.1.1/x".into(), "why".into());
+        let error = f
+            .read("s", json!({ "url": PAGE }))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.code, "forbidden");
+        assert!(
+            error
+                .message
+                .starts_with("The browser may not open http://192.168.1.1/x: why."),
+            "{}",
+            error.message
+        );
+        assert_eq!(f.left(), 0);
+    }
 }
 
 #[tokio::test]
