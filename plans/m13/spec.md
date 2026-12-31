@@ -11,7 +11,12 @@ and macOS.
 
 ## Order
 
-It follows M12. Tickets whose blockers are resolved may start earlier.
+It follows M12. Tickets whose blockers are resolved may start earlier. Ticket 32 comes first
+(the owner, 2026-12-31).
+
+**The browser**
+
+- [32 A page opens while one of its frames still loads](issues/32-frames-still-loading.md)
 
 **The app: messages, gestures, looks**
 
