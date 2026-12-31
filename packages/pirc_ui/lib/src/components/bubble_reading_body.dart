@@ -378,50 +378,6 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
     );
   }
 
-  Widget _foldButton(
-    BuildContext context,
-    BubbleReading reading,
-    Color iconColor,
-  ) {
-    final label = reading.expanded
-        ? reading.collapseLabel
-        : reading.expandLabel;
-    final icon = reading.expanded
-        ? LucideIcons.chevronUp
-        : LucideIcons.chevronDown;
-    final colors = PircColorTokens.of(context);
-    final style = pircTextButtonStyle(colors, Theme.of(context).textTheme)
-        .copyWith(
-          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-          minimumSize: const WidgetStatePropertyAll(
-            Size(0, PircSize.touchTargetMin),
-          ),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          alignment: Alignment.centerLeft,
-        );
-    void toggle() => _toggleFold(reading);
-    return Semantics(
-      container: true,
-      button: true,
-      expanded: reading.expanded,
-      label: label,
-      onTap: toggle,
-      excludeSemantics: true,
-      child: TextButton(
-        onPressed: toggle,
-        style: style,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: PircSpacing.stackXs,
-          children: [
-            Flexible(child: Text(label)),
-            Icon(icon, size: PircSize.iconInline, color: iconColor),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _meta(BuildContext context, Color color) {
     final meta = widget.meta;
     if (meta == null) return const SizedBox.shrink();
@@ -567,13 +523,14 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
 
         Widget body = selectable;
         if (fold.overflows) {
-          body = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              selectable,
-              _foldButton(context, reading, colors['text.secondary']),
-            ],
+          body = PircMessageFold(
+            overflows: true,
+            expanded: expanded,
+            expandLabel: reading.expandLabel,
+            collapseLabel: reading.collapseLabel,
+            onToggle: () => _toggleFold(reading),
+            fade: !_selecting,
+            child: selectable,
           );
           if (policy.isFull && !_crossScreenFold) {
             body = AnimatedSize(

@@ -6,6 +6,7 @@ export 'src/adaptive_scaffold.dart';
 export 'src/components/avatar.dart';
 export 'src/components/brand_mark.dart';
 export 'src/components/bubble.dart';
+export 'src/components/message_fold.dart';
 export 'src/components/buttons.dart';
 export 'src/components/pirc_action_menu.dart';
 export 'src/components/pirc_attention_flash.dart';

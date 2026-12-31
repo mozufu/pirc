@@ -319,6 +319,22 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     return math.max(hardLines, wrappedLines) * lineHeight;
   }
 
+  static Widget _foldAction({
+    required Key key,
+    required String label,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) => IconButton(
+    key: key,
+    tooltip: label,
+    iconSize: 16,
+    visualDensity: VisualDensity.compact,
+    padding: const EdgeInsets.all(6),
+    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+    icon: Icon(icon),
+    onPressed: onPressed,
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -398,78 +414,38 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
         child: SelectionContainer(delegate: _idleSelection, child: keyedBody),
       );
     }
-    final footer = _overflow
-        ? Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 2,
-              runSpacing: 2,
-              children: [
-                () {
-                  final label = expanded
-                      ? l10n.collapseMessage
-                      : l10n.showFullMessage;
-                  void toggle() => _toggle(!expanded);
-                  return Semantics(
-                    container: true,
-                    button: true,
-                    expanded: expanded,
-                    label: label,
-                    onTap: toggle,
-                    excludeSemantics: true,
-                    child: TextButton.icon(
-                      key: ValueKey('message-fold-${widget.messageId}'),
-                      onPressed: toggle,
-                      icon: Icon(
-                        expanded
-                            ? LucideIcons.chevronUp
-                            : LucideIcons.chevronDown,
-                        size: 16,
-                      ),
-                      label: Text(label),
-                    ),
-                  );
-                }(),
-                IconButton(
-                  key: ValueKey('copy-whole-${widget.messageId}'),
-                  tooltip: l10n.copyWholeMessage,
-                  iconSize: 16,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  icon: const Icon(LucideIcons.copy),
-                  onPressed: () => copyMessage(context, widget.source),
-                ),
-                if (onShare != null)
-                  IconButton(
-                    key: ValueKey('share-whole-${widget.messageId}'),
-                    tooltip: l10n.share,
-                    iconSize: 16,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    icon: const Icon(LucideIcons.share2),
-                    onPressed: () => onShare(context, widget.source),
-                  ),
-              ],
-            ),
-          )
-        : null;
     Widget content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: widget.crossAxisAlignment,
       children: [
         // Above the body, so a folded message keeps it in view.
         if (_holdsScripts) const ScriptsNote(),
-        selectable,
-        ?footer,
+        PircMessageFold(
+          overflows: _overflow,
+          expanded: expanded,
+          expandLabel: l10n.showFullMessage,
+          collapseLabel: l10n.collapseMessage,
+          onToggle: () => _toggle(!expanded),
+          fade: !_selecting,
+          buttonKey: ValueKey('message-fold-${widget.messageId}'),
+          alignment: widget.crossAxisAlignment,
+          actions: [
+            _foldAction(
+              key: ValueKey('copy-whole-${widget.messageId}'),
+              label: l10n.copyWholeMessage,
+              icon: LucideIcons.copy,
+              onPressed: () => copyMessage(context, widget.source),
+            ),
+            if (onShare != null)
+              _foldAction(
+                key: ValueKey('share-whole-${widget.messageId}'),
+                label: l10n.share,
+                icon: LucideIcons.share2,
+                onPressed: () => onShare(context, widget.source),
+              ),
+          ],
+          child: selectable,
+        ),
       ],
     );
     if (_overflow && policy.isFull && !_crossScreenFold) {

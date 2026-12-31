@@ -11,7 +11,7 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'avatar.dart';
-import 'buttons.dart';
+import 'message_fold.dart';
 import 'pirc_select_sheet.dart';
 import 'select_menu_overlay.dart';
 import 'select_option_row.dart';
