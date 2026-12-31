@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:markdown/markdown.dart' as md;
 
 /// Same delimiters and currency exclusions as web markdown.ts. This runs as an
@@ -69,6 +71,57 @@ class NativeFenceSyntax extends md.FencedCodeBlockSyntax {
         ? 'pirc-math-block'
         : 'pirc-code';
     return md.Element.text(tag, text)..attributes['language'] = language;
+  }
+}
+
+/// An `<svg>` that stands on lines of its own and is complete: the same as a
+/// fence of the language `svg`.
+class NativeSvgBlockSyntax extends md.BlockSyntax {
+  const NativeSvgBlockSyntax();
+
+  static const _maxLines = 4000;
+  static final _tag = RegExp(r'<svg(?=[\s>/])|</svg\s*>');
+
+  @override
+  RegExp get pattern => RegExp(r'^ {0,3}<svg(?=[\s>/]|$)');
+
+  @override
+  bool canParse(md.BlockParser parser) =>
+      super.canParse(parser) && _length(parser) != null;
+
+  /// The number of lines up to the end of the picture.
+  int? _length(md.BlockParser parser) {
+    var depth = 0;
+    for (var i = 0; i < _maxLines; i++) {
+      final line = parser.peek(i)?.content;
+      if (line == null) return null;
+      for (final tag in _tag.allMatches('$line\n')) {
+        depth += tag[0]!.startsWith('</') ? -1 : 1;
+        if (depth == 0) {
+          return line.substring(math.min(tag.end, line.length)).trim().isEmpty
+              ? i + 1
+              : null;
+        }
+      }
+    }
+    return null;
+  }
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final lines = <String>[];
+    for (var left = _length(parser)!; left > 0; left--) {
+      lines.add(parser.current.content);
+      parser.advance();
+    }
+    return NativeSvgElement(lines.join('\n').trim());
+  }
+}
+
+/// An `<svg>` written as HTML and not in a fence.
+class NativeSvgElement extends md.Element {
+  NativeSvgElement(String source) : super('pirc-code', [md.Text(source)]) {
+    attributes['language'] = 'svg';
   }
 }
 

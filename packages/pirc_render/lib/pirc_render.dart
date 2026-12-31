@@ -12,6 +12,7 @@ export 'src/licenses.dart' show registerNativeRendererLicenses;
 export 'src/mermaid/native_mermaid.dart' show NativeMermaid;
 export 'src/native_html.dart' show NativeHtmlDocument;
 export 'src/native_markdown.dart' show NativeMarkdown;
+export 'src/native_picture.dart' show NativePicture, NativePictureScope;
 export 'src/native_raster_images.dart' show NativeRasterImages;
 export 'src/public_image.dart' show publicContentAddress;
 export 'src/remote_content_gate.dart'

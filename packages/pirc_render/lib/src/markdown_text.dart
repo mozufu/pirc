@@ -3,6 +3,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import 'html_syntax.dart';
 import 'markdown_syntax.dart';
+import 'native_svg.dart';
 
 /// A line break in a paragraph starts a new line, as the writer of a chat
 /// message means it. Markdown itself joins such lines.
@@ -94,6 +95,14 @@ String nativeVisibleText(
         if (tag == 'br') return write('\n');
         if (tag == 'img') return write(attributes['alt'] ?? '');
         final block = _blockTags.contains(tag);
+        if (tag == 'pirc-code' && attributes['language'] == 'svg') {
+          final svg = NativeSvg.of(node.textContent);
+          if (svg != null) {
+            endLine();
+            write(svg.text);
+            return endLine();
+          }
+        }
         if (block) endLine();
         final verbatim = code || tag.startsWith('pirc-') || tag == 'code';
         for (final child in children ?? const <md.Node>[]) {

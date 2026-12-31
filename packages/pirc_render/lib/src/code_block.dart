@@ -379,6 +379,110 @@ String nativeCodePreviewSource(String source, int maxLines) {
   return lines.take(maxLines).join('\n');
 }
 
+typedef NativeCodeAction = ({String label, VoidCallback onPressed});
+
+/// The line above a block of code: its language, and what can be done.
+class NativeCodeHeader extends StatelessWidget {
+  const NativeCodeHeader({
+    super.key,
+    required this.language,
+    required this.lineHeight,
+    required this.actions,
+  });
+
+  final String language;
+  final double lineHeight;
+  final List<NativeCodeAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<RenderColors>()!;
+    final style = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12,
+      height: lineHeight,
+      fontWeight: FontWeight.w400,
+      letterSpacing: 0,
+    );
+    final name = Text(
+      language,
+      style: style.copyWith(color: colors['code.head']),
+    );
+    final buttons = [
+      for (final action in actions)
+        TextButton(
+          onPressed: action.onPressed,
+          style:
+              TextButton.styleFrom(
+                foregroundColor: colors['text.muted'],
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                textStyle: style,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                splashFactory: NoSplash.splashFactory,
+              ).copyWith(
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      colors[states.contains(WidgetState.hovered)
+                          ? 'text.primary'
+                          : 'text.muted'],
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.hovered)
+                      ? colors['web.bg-hover']
+                      : Colors.transparent,
+                ),
+                overlayColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.pressed)
+                      ? Colors.transparent
+                      : null,
+                ),
+              ),
+          child: Text(action.label),
+        ),
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors['line.hairline'])),
+      ),
+      child: NativeSelectionGroup(
+        separator: '\n',
+        // The buttons are no part of the text around them.
+        child: actions.length == 1
+            ? Row(
+                children: [
+                  Expanded(child: name),
+                  SelectionContainer.disabled(child: buttons.single),
+                ],
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  name,
+                  Flexible(
+                    child: SelectionContainer.disabled(
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        children: buttons,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
 class NativeCodeBlock extends StatefulWidget {
   const NativeCodeBlock({
     super.key,
@@ -386,7 +490,11 @@ class NativeCodeBlock extends StatefulWidget {
     required this.language,
     this.headerLineHeight = 1.65,
     this.maxHeight,
+    this.action,
   });
+
+  /// Another action in the header, before Copy.
+  final NativeCodeAction? action;
   final String source, language;
   final double headerLineHeight;
 
@@ -527,85 +635,16 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: colors['line.hairline']),
+              NativeCodeHeader(
+                language: widget.language.isEmpty ? 'text' : widget.language,
+                lineHeight: widget.headerLineHeight,
+                actions: [
+                  ?widget.action,
+                  (
+                    label: copied ? tr("Copied") : tr("Copy"),
+                    onPressed: copySource,
                   ),
-                ),
-                child: NativeSelectionGroup(
-                  separator: '\n',
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.language.isEmpty ? 'text' : widget.language,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 12,
-                            height: widget.headerLineHeight,
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0,
-                            color: colors['code.head'],
-                          ),
-                        ),
-                      ),
-                      // The button is no part of the text around it.
-                      SelectionContainer.disabled(
-                        child: TextButton(
-                          onPressed: copySource,
-                          style:
-                              TextButton.styleFrom(
-                                foregroundColor: colors['text.muted'],
-                                minimumSize: const Size(0, 36),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 4,
-                                ),
-                                textStyle: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                  height: widget.headerLineHeight,
-                                  fontWeight: FontWeight.w400,
-                                  letterSpacing: 0,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                splashFactory: NoSplash.splashFactory,
-                              ).copyWith(
-                                foregroundColor:
-                                    WidgetStateProperty.resolveWith(
-                                      (states) =>
-                                          colors[states.contains(
-                                                WidgetState.hovered,
-                                              )
-                                              ? 'text.primary'
-                                              : 'text.muted'],
-                                    ),
-                                backgroundColor:
-                                    WidgetStateProperty.resolveWith(
-                                      (states) =>
-                                          states.contains(WidgetState.hovered)
-                                          ? colors['web.bg-hover']
-                                          : Colors.transparent,
-                                    ),
-                                overlayColor: WidgetStateProperty.resolveWith(
-                                  (states) =>
-                                      states.contains(WidgetState.hovered) ||
-                                          states.contains(WidgetState.pressed)
-                                      ? Colors.transparent
-                                      : null,
-                                ),
-                              ),
-                          child: Text(copied ? tr("Copied") : tr("Copy")),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,

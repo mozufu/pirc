@@ -1,5 +1,6 @@
 import '../render_l10n.dart';
 import 'package:flutter/material.dart';
+import '../native_picture.dart';
 import '../render_theme.dart';
 import 'flowchart.dart';
 import 'requirement_parser.dart';
@@ -72,6 +73,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
+    final small = NativePictureScope.maybeOf(context)?.small ?? false;
     final inputs = (
       widget.source,
       widget.clock,
@@ -81,16 +83,17 @@ class _NativeMermaidState extends State<NativeMermaid> {
       Theme.of(context),
       MediaQuery.widthOf(context),
       Localizations.maybeLocaleOf(context),
+      small,
     );
     if (inputs != _inputs) {
       _inputs = inputs;
       // Its own layer: whatever repaints around it leaves it as it is.
-      _drawn = RepaintBoundary(child: _draw(context));
+      _drawn = RepaintBoundary(child: _draw(context, small: small));
     }
     return _drawn!;
   }
 
-  Widget _draw(BuildContext context) {
+  Widget _draw(BuildContext context, {required bool small}) {
     final NativeMermaid(:source, :clock, :ready, :fontSize, :lineHeight) =
         widget;
     final colors = Theme.of(context).extension<RenderColors>()!;
@@ -315,6 +318,8 @@ class _NativeMermaidState extends State<NativeMermaid> {
       child:
           (figure == null
               ? null
+              : small
+              ? NativeSmallDiagram(source: source, figure: figure)
               : _MermaidSvgLineBox(
                   fontSize: fontSize,
                   lineHeight: lineHeight,

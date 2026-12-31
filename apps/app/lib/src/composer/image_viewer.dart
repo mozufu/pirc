@@ -13,12 +13,20 @@ import '../render_bridge.dart';
 class ViewerImage {
   const ViewerImage({
     required this.id,
-    required this.bytes,
+    required Uint8List this.bytes,
     required this.name,
-  });
+  }) : builder = null;
+
+  /// One the app draws, such as a diagram.
+  const ViewerImage.drawn({
+    required this.id,
+    required WidgetBuilder this.builder,
+    required this.name,
+  }) : bytes = null;
 
   final Object id;
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final WidgetBuilder? builder;
   final String name;
 }
 
@@ -328,17 +336,28 @@ class _ZoomableImageState extends State<_ZoomableImage> {
         // A drag over the whole picture belongs to the page.
         panEnabled: _zoomed,
         child: SizedBox.expand(
-          child: Image.memory(
-            widget.image.bytes,
-            fit: BoxFit.contain,
-            semanticLabel: widget.image.name,
-            errorBuilder: (context, _, _) => Center(
-              child: Text(
-                l10n.imageUnreadable,
-                style: Theme.of(context).textTheme.bodySmall,
+          child: switch (widget.image) {
+            ViewerImage(:final builder?, :final name) => Semantics(
+              image: true,
+              label: name,
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.all(PircSpacing.stackMd),
+                child: Center(child: Builder(builder: builder)),
               ),
             ),
-          ),
+            ViewerImage(:final bytes, :final name) => Image.memory(
+              bytes!,
+              fit: BoxFit.contain,
+              semanticLabel: name,
+              errorBuilder: (context, _, _) => Center(
+                child: Text(
+                  l10n.imageUnreadable,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+          },
         ),
       ),
     );

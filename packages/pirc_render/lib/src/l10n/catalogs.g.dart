@@ -1093,6 +1093,10 @@ const renderEnglishMessages = <String, String>{
   "請選取檔案。": "Please select a file.",
   "選取檔案的腳本內容超過 2 MiB 限制。": "The script content of selected files exceeds the 2 MiB limit.",
   "重設": "Reset",
+  "Diagram": "Diagram",
+  "Picture": "Picture",
+  "Show picture": "Show picture",
+  "Show source": "Show source",
 };
 const renderTraditionalChineseMessages = <String, String>{
   " connects to ": " 連接至 ",
@@ -2188,4 +2192,8 @@ const renderTraditionalChineseMessages = <String, String>{
   "請選取檔案。": "請選取檔案。",
   "選取檔案的腳本內容超過 2 MiB 限制。": "選取檔案的腳本內容超過 2 MiB 限制。",
   "重設": "重設",
+  "Diagram": "圖表",
+  "Picture": "圖片",
+  "Show picture": "顯示圖片",
+  "Show source": "顯示原始碼",
 };

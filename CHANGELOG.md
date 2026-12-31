@@ -7,6 +7,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Added
 
 - **Chat shows Markdown.** Messages of pots in direct chats, groups and **See as** are drawn with headings, bold, lists, tables, formulas and code with **Copy**. HTML in them shows as text and an image as its address, and nothing is loaded. Your own messages stay as you typed them, with addresses marked as links.
+- **Pictures drawn by an agent.** An SVG in a message shows as a picture in Chat and Work, with **Show source**; scripts and outside addresses in it are never used. Diagrams in a chat are small pictures. A tap opens a picture on the whole screen, with zoom.
 
 ### Changed
 

@@ -1091,5 +1091,9 @@
   "請選取其中一個選項。": "Please select one of the available options.",
   "請選取檔案。": "Please select a file.",
   "選取檔案的腳本內容超過 2 MiB 限制。": "The script content of selected files exceeds the 2 MiB limit.",
-  "重設": "Reset"
+  "重設": "Reset",
+  "Diagram": "Diagram",
+  "Picture": "Picture",
+  "Show picture": "Show picture",
+  "Show source": "Show source"
 }

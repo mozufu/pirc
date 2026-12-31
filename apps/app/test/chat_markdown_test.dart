@@ -104,6 +104,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  appTest('a diagram and an SVG are pictures that open on the whole screen', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      '```mermaid\nflowchart LR\nA[Phone]-->B[Gateway]-->C[Node]\n```\n\n'
+      '```svg\n<svg viewBox="0 0 40 20"><title>A flag</title>'
+      '<rect width="40" height="20" fill="#36c"/></svg>\n```',
+    );
+    if (find.text('Show full message').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Show full message'));
+      await tester.pumpAndSettle();
+    }
+    final bubble = tester.getRect(_potBubble);
+    for (final (key, name) in [
+      ('native-mermaid-block', 'Diagram'),
+      ('native-svg-picture', 'A flag'),
+    ]) {
+      final block = find.byKey(ValueKey(key));
+      expect(tester.getRect(block).right, lessThan(bubble.right));
+      await tester.tapAt(
+        tester.getRect(block).bottomCenter - const Offset(0, 24),
+      );
+      await tester.pumpAndSettle();
+      final viewer = find.byKey(const ValueKey('image-viewer'));
+      expect(viewer, findsOneWidget, reason: key);
+      expect(find.descendant(of: viewer, matching: find.text(name)), findsOne);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+    }
+  });
+
   appTest('search finds a phrase across bold text and code', (tester) async {
     await _pump(tester, 'the **new** release\n\nrun `make all` today');
     await tester.tap(find.byTooltip('Search messages'));

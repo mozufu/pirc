@@ -8,6 +8,7 @@ import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'composer/image_viewer.dart';
 import 'message_reveal.dart';
 import 'message_search.dart';
 import 'message_share.dart';
@@ -455,7 +456,23 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
         (shareWork == null ? null : () => shareWork(context, widget.source));
     final onCopy =
         reading?.onCopyWhole ?? () => copyMessage(context, widget.source);
-    Widget keyedBody = KeyedSubtree(key: _bodyKey, child: body);
+    Widget keyedBody = KeyedSubtree(
+      key: _bodyKey,
+      child: NativePictureScope(
+        small: widget.chat,
+        onOpen: (context, picture) => showImageViewer(
+          context,
+          images: [
+            ViewerImage.drawn(
+              id: picture,
+              builder: picture.builder,
+              name: picture.name,
+            ),
+          ],
+        ),
+        child: body,
+      ),
+    );
     if (revealing) {
       // Read out whole; a tap on the text shows it whole.
       keyedBody = Semantics(

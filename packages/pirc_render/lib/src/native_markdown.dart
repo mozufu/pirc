@@ -15,6 +15,8 @@ import 'native_math_error.dart';
 import 'native_inline_math.dart';
 import 'native_math_paragraph.dart';
 import 'native_equation_numbers.dart';
+import 'native_picture.dart';
+import 'native_svg.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'render_theme.dart';
 import 'code_block.dart';
@@ -101,11 +103,8 @@ class NativeMarkdown extends StatefulWidget {
 
   static bool _nodesHoldScripts(Iterable<md.Node> nodes) => nodes.any(
     (node) => switch (node) {
-      NativeHtmlRaw(:final html) => NativeHtmlDocumentContent.fromBytes(
-        utf8.encode(html),
-        mimeType: 'text/html',
-        charset: 'utf-8',
-      ).hasScripts,
+      NativeHtmlRaw(:final html) => _htmlHoldsScripts(html),
+      NativeSvgElement(:final textContent) => _htmlHoldsScripts(textContent),
       // A cell keeps its source, which the table parses on its own.
       NativeTableElement(:final rows, :final references) => rows.any(
         (row) => row.any(
@@ -125,6 +124,13 @@ class NativeMarkdown extends StatefulWidget {
       _ => false,
     },
   );
+
+  static bool _htmlHoldsScripts(String html) =>
+      NativeHtmlDocumentContent.fromBytes(
+        utf8.encode(html),
+        mimeType: 'text/html',
+        charset: 'utf-8',
+      ).hasScripts;
 
   /// What a reader sees of [source], without its markers: the text a search
   /// looks through.
@@ -168,6 +174,7 @@ typedef _BodyParts = ({
 
 class _NativeMarkdownState extends State<NativeMarkdown> {
   static const List<md.BlockSyntax> _blockSyntaxes = [
+    NativeSvgBlockSyntax(),
     NativeHtmlBlockSyntax(),
     NativeHeadingSyntax(),
     NativeMathBlockSyntax(),
@@ -181,6 +188,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
         ...nativeFileLinkSyntaxes(),
       ]);
   static const List<md.BlockSyntax> _chatBlockSyntaxes = [
+    NativeSvgBlockSyntax(),
     NativeHtmlAsTextSyntax(),
     NativeHeadingSyntax(),
     NativeMathBlockSyntax(),
@@ -512,10 +520,16 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
   }
 
   static bool _isCode(NativeMarkdownBlock block) => switch (block.nodes) {
-    [md.Element(tag: 'pirc-code', :final attributes)] =>
-      attributes['language'] != 'mermaid',
+    [final md.Element element] => _isCodeElement(element),
     _ => false,
   };
+
+  /// Whether [element] is drawn as code and not as a picture.
+  static bool _isCodeElement(md.Element element) =>
+      element.tag == 'pirc-code' &&
+      element.attributes['language'] != 'mermaid' &&
+      (element.attributes['language'] != 'svg' ||
+          NativeSvg.of(element.textContent) == null);
 
   bool get _opensWithCode =>
       _previewBlocks.isNotEmpty && _isCode(_previewBlocks.first);
@@ -840,10 +854,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     final single = block.nodes.length == 1 && block.nodes.single is md.Element
         ? block.nodes.single as md.Element
         : null;
-    final isCode =
-        single != null &&
-        single.tag == 'pirc-code' &&
-        single.attributes['language'] != 'mermaid';
+    final isCode = single != null && _isCodeElement(single);
     final plainText = isFirst && single != null
         ? _plainParagraphText(single)
         : null;
@@ -1483,19 +1494,32 @@ class _CodeBuilder extends MarkdownElementBuilder {
     md.Element element,
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
-  ) => element.attributes['language'] == 'mermaid'
-      ? NativeMermaid(
-          source: element.textContent,
-          ready: ready,
-          fontSize: fontSize,
-          lineHeight: lineHeight,
-        )
-      : NativeCodeBlock(
-          source: element.textContent,
-          language: element.attributes['language'] ?? '',
-          headerLineHeight: headerLineHeight ?? lineHeight,
-          maxHeight: maxHeight,
-        );
+  ) {
+    final source = element.textContent;
+    final language = element.attributes['language'] ?? '';
+    if (language == 'mermaid') {
+      return NativeMermaid(
+        source: source,
+        ready: ready,
+        fontSize: fontSize,
+        lineHeight: lineHeight,
+      );
+    }
+    final svg = ready && language == 'svg' ? NativeSvg.of(source) : null;
+    if (svg != null) {
+      return NativeSvgPicture(
+        svg: svg,
+        source: source,
+        headerLineHeight: headerLineHeight ?? lineHeight,
+      );
+    }
+    return NativeCodeBlock(
+      source: source,
+      language: language,
+      headerLineHeight: headerLineHeight ?? lineHeight,
+      maxHeight: maxHeight,
+    );
+  }
 }
 
 class _TableBuilder extends MarkdownElementBuilder {

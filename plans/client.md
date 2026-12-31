@@ -300,7 +300,11 @@ display. In a chat HTML shows as text and an image as its description and
 address, so nothing there loads even by a tap. Ordinary message links do not
 navigate. Message forms can validate
 input but cannot submit it. The renderer draws supported Mermaid blocks
-with Flutter; unsupported input can fall back to source.
+with Flutter; unsupported input can fall back to source. A complete `svg` block,
+or an `<svg>` on lines of its own, is a still picture on white paper with
+"Show source"; scripts, embedded pictures and every address outside the
+document are taken out before it is drawn, and one over 256 KiB stays text. In a
+chat a diagram is a small picture. A tap opens either on the whole screen.
 
 - Web: the app shares its origin with the Gateway, so an address is read as the
   browser's URL parser reads it. It may be used only if it is a whole `http(s)`
