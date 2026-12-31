@@ -23,7 +23,7 @@ acceptance, activation.
 | [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                     |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11     |
 | [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | complete | complete    | closed     | P34, P74, P75; `v0.11.0-alpha.1` published 2026-12-26; the owner accepted pairing v2 on their phone and closed M11 the same day; device checks without a record are in [Carried-over items](#carried-over-items) |
-| [M12 Bug fixes and stability](#m12-bug-fixes-and-stability)           | complete |             |            | [m12/spec.md](m12/spec.md), 47 tickets (P81)                                                                                                                                                                     |
+| [M12 Bug fixes and stability](#m12-bug-fixes-and-stability)           | complete | complete    | closed     | [m12/spec.md](m12/spec.md), 47 tickets (P81); closed by the owner 2026-12-30; shipped in `v0.11.0-alpha.2` (2026-12-31)                                                                                          |
 | [M13 Experience and new features](#m13-experience-and-new-features)   | complete | in progress |            | [m13/spec.md](m13/spec.md), 31 tickets (P81); stages 1–8 of the UI plan are on `main`                                                                                                                            |
 | [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                                  |
 
@@ -2535,6 +2535,13 @@ hold the defects of the review of December 2026, the ones the owner reported fro
 `v0.11.0-alpha.1`, and the reliability and Web performance items that
 [polish.md](polish.md) listed as step 4 of the original M13.
 
+**Released (2026-12-31).** `v0.11.0-alpha.2` is published as a pre-release (tag on
+`00d84af9a`) and is in the release index. The first release run stopped at the macOS Rust
+tests, before a draft was made: three tests expected something macOS does not do. The
+tests were fixed on `main` after the tag (`f18a4e9a6`, `c0c91fff3`), so
+`cargo test` on macOS fails at the tagged commit. The product behaves the same. These
+tests now run in Check on `main` (`28b386baf`), before a release is tagged.
+
 ## M13 Experience and new features
 
 Goal, order and rules: [m13/spec.md](m13/spec.md). The tickets are in `m13/issues/`. Pot
@@ -2591,7 +2598,7 @@ that commit.
   warnings yet.
 - **M11 (closed 2026-12-26)** Device checks without a record. The text of each is in
   [M11](#m11-web-and-macos-cutover), steps 15 and 16; none blocks a pre-release.
-  - With the pre-release after `0.11.0-alpha.1`: one fresh phone pairing on a build
+  - With `0.11.0-alpha.2`: one fresh phone pairing on a build
     without v1; D1 (the Android in-app update), D2 (participants on two hosts), D4
     (the node host's updater updates itself) and D5 (Compose between real releases).
   - D3: a test at exactly 14 days, and that the next approved plan takes a lapsed node
