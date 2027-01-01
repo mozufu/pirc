@@ -415,6 +415,7 @@ extension _PanePresentation on _AdaptiveScaffoldState {
         }
         final stack = _slideStack(context, layout);
         final canDrag =
+            widget.edgeBack &&
             widget.side == null &&
             widget.canGoBack &&
             widget.onBack != null &&

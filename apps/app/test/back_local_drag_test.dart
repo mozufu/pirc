@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -14,6 +15,9 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
+
+// The app's own drag from the edge; Android has its Back there.
+final _ownEdges = TargetPlatformVariant.only(TargetPlatform.iOS);
 
 class _LocalGateway extends FakeGateway {
   Completer<ApiResponse>? nextCapabilities;
@@ -132,33 +136,35 @@ void _expectSettledCancel(PircPaneController controller) {
 }
 
 void main() {
-  appTest('in-progress local drag cancels when a sheet opens before release', (
-    tester,
-  ) async {
-    final (container, _, controller) = await _open(tester);
-    final gesture = await _dragOver40(tester, controller);
+  appTest(
+    'in-progress local drag cancels when a sheet opens before release',
+    (tester) async {
+      final (container, _, controller) = await _open(tester);
+      final gesture = await _dragOver40(tester, controller);
 
-    container
-        .read(routerProvider)
-        .go('/work?open=s2&from=project%3Am3air%3Anotes&budget=b1');
-    await tester.pumpAndSettle();
-    expect(find.text('Butler asks for more budget'), findsOneWidget);
-    // The pane must already be cancelled while the pointer is still down.
-    _expectSettledCancel(controller);
+      container
+          .read(routerProvider)
+          .go('/work?open=s2&from=project%3Am3air%3Anotes&budget=b1');
+      await tester.pumpAndSettle();
+      expect(find.text('Butler asks for more budget'), findsOneWidget);
+      // The pane must already be cancelled while the pointer is still down.
+      _expectSettledCancel(controller);
 
-    await gesture.moveBy(const Offset(20, 0));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text('Butler asks for more budget'), findsOneWidget);
-    expect(_location(container).queryParameters, {
-      'open': 's2',
-      'from': 'project:m3air:notes',
-    });
-    expect(find.byType(WorkConversation), findsOneWidget);
-    expect(find.byType(ProjectScreen), findsNothing);
-    _expectSettledCancel(controller);
-  });
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Butler asks for more budget'), findsOneWidget);
+      expect(_location(container).queryParameters, {
+        'open': 's2',
+        'from': 'project:m3air:notes',
+      });
+      expect(find.byType(WorkConversation), findsOneWidget);
+      expect(find.byType(ProjectScreen), findsNothing);
+      _expectSettledCancel(controller);
+    },
+    variant: _ownEdges,
+  );
 
   appTest('in-progress local drag cancels when the branch is hidden', (
     tester,
@@ -188,48 +194,50 @@ void main() {
     expect(find.byType(WorkConversation), findsOneWidget);
     expect(find.byType(ProjectScreen), findsNothing);
     _expectSettledCancel(controller);
-  });
+  }, variant: _ownEdges);
 
-  appTest('in-progress local drag cancels when restoring blocks connection', (
-    tester,
-  ) async {
-    final (container, gateway, controller) = await _open(tester);
-    final gesture = await _dragOver40(tester, controller);
+  appTest(
+    'in-progress local drag cancels when restoring blocks connection',
+    (tester) async {
+      final (container, gateway, controller) = await _open(tester);
+      final gesture = await _dragOver40(tester, controller);
 
-    final pending = Completer<ApiResponse>();
-    gateway.nextCapabilities = pending;
-    unawaited(container.read(connectionProvider.notifier).start());
-    await tester.pump();
-    await tester.pump();
-    final status = container.read(connectionProvider);
-    expect(status.phase, ConnectionPhase.connecting);
-    expect(status.restoringSession, isTrue);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
-    _expectSettledCancel(controller);
-    expect(_location(container).queryParameters, {
-      'open': 's2',
-      'from': 'project:m3air:notes',
-    });
-    expect(find.byType(WorkConversation), findsOneWidget);
+      final pending = Completer<ApiResponse>();
+      gateway.nextCapabilities = pending;
+      unawaited(container.read(connectionProvider.notifier).start());
+      await tester.pump();
+      await tester.pump();
+      final status = container.read(connectionProvider);
+      expect(status.phase, ConnectionPhase.connecting);
+      expect(status.restoringSession, isTrue);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      _expectSettledCancel(controller);
+      expect(_location(container).queryParameters, {
+        'open': 's2',
+        'from': 'project:m3air:notes',
+      });
+      expect(find.byType(WorkConversation), findsOneWidget);
 
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 20));
-    expect(_location(container).queryParameters, {
-      'open': 's2',
-      'from': 'project:m3air:notes',
-    });
-    expect(find.byType(WorkConversation), findsOneWidget);
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(_location(container).queryParameters, {
+        'open': 's2',
+        'from': 'project:m3air:notes',
+      });
+      expect(find.byType(WorkConversation), findsOneWidget);
 
-    pending.complete(reply(200, capabilitiesJson()));
-    await tester.pumpAndSettle();
-    expect(_location(container).queryParameters, {
-      'open': 's2',
-      'from': 'project:m3air:notes',
-    });
-    expect(find.byType(WorkConversation), findsOneWidget);
-    _expectSettledCancel(controller);
-  });
+      pending.complete(reply(200, capabilitiesJson()));
+      await tester.pumpAndSettle();
+      expect(_location(container).queryParameters, {
+        'open': 's2',
+        'from': 'project:m3air:notes',
+      });
+      expect(find.byType(WorkConversation), findsOneWidget);
+      _expectSettledCancel(controller);
+    },
+    variant: _ownEdges,
+  );
 
   appTest('in-progress local drag cancels when the drawer opens', (
     tester,
@@ -252,7 +260,7 @@ void main() {
     expect(find.byType(WorkConversation), findsOneWidget);
     expect(find.byType(ProjectScreen), findsNothing);
     _expectSettledCancel(controller);
-  });
+  }, variant: _ownEdges);
 
   appTest('a non-Chat tab does not watch a handover-shaped open item', (
     tester,

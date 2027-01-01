@@ -16,6 +16,10 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
+/// The app's own drags from the edge. Android keeps the edges of the screen to
+/// its Back gesture; a phone's browser elsewhere does not.
+final _ownEdges = TargetPlatformVariant.only(TargetPlatform.iOS);
+
 FakeGateway _gateway() {
   final gateway = FakeGateway();
   gateway.json['GET /api/nodes'] = (_) => {
@@ -356,8 +360,36 @@ void main() {
         );
         expect(scaffold.selectedIndex, AppTab.work.index);
       },
+      variant: _ownEdges,
     );
   }
+
+  appTest('Android keeps the edges of the screen to its Back gesture', (
+    tester,
+  ) async {
+    for (final (width, location) in [
+      (375.0, '/work'),
+      (1000.0, '/work'),
+      (375.0, '/work?open=s2&from=project%3Am3air%3Anotes'),
+      (700.0, '/work?open=s2&from=project%3Am3air%3Anotes'),
+    ]) {
+      final container = await pumpApp(
+        tester,
+        gateway: _conversationGateway(),
+        width: width,
+        height: 900,
+        location: location,
+      );
+      for (final x in [8.0, 77.0 + 8]) {
+        await _slowHorizontalDrag(tester, Offset(x, 400), 260);
+      }
+      expect(container.read(drawerOpenProvider), isFalse, reason: location);
+      expect(
+        '${container.read(routerProvider).routeInformationProvider.value.uri}',
+        location,
+      );
+    }
+  });
 
   testWidgets('drag outside the edge band is ignored in portrait', (
     tester,
@@ -373,7 +405,7 @@ void main() {
       await _slowHorizontalDrag(tester, Offset(x, 400), 260);
       expect(container.read(drawerOpenProvider), isFalse, reason: '$x');
     }
-  });
+  }, variant: _ownEdges);
 
   testWidgets('left drag on the sidebar closes the open drawer', (
     tester,
@@ -392,39 +424,41 @@ void main() {
     expect(find.byType(AppDrawer), findsNothing);
   });
 
-  testWidgets('drawer drag does not take the pane back edge at 375 or 700', (
-    tester,
-  ) async {
-    for (final width in [375.0, 700.0]) {
-      final container = await pumpApp(
-        tester,
-        gateway: _conversationGateway(),
-        width: width,
-        height: 900,
-        location: '/work?open=s2&from=project%3Am3air%3Anotes',
-      );
-      expect(find.byType(WorkConversation), findsOneWidget);
-      final pane = tester.getRect(find.byType(WorkConversation));
-      await _slowHorizontalDrag(
-        tester,
-        Offset(pane.left + 8, pane.top + pane.height * 0.5),
-        pane.width * 0.55,
-      );
-      expect(container.read(drawerOpenProvider), isFalse, reason: '$width');
-      expect(find.byType(AppDrawer), findsNothing, reason: '$width');
-      expect(
-        container
-            .read(routerProvider)
-            .routeInformationProvider
-            .value
-            .uri
-            .toString(),
-        '/work?open=project%3Am3air%3Anotes',
-        reason: '$width',
-      );
-      expect(find.byType(ProjectScreen), findsOneWidget, reason: '$width');
-    }
-  });
+  testWidgets(
+    'drawer drag does not take the pane back edge at 375 or 700',
+    (tester) async {
+      for (final width in [375.0, 700.0]) {
+        final container = await pumpApp(
+          tester,
+          gateway: _conversationGateway(),
+          width: width,
+          height: 900,
+          location: '/work?open=s2&from=project%3Am3air%3Anotes',
+        );
+        expect(find.byType(WorkConversation), findsOneWidget);
+        final pane = tester.getRect(find.byType(WorkConversation));
+        await _slowHorizontalDrag(
+          tester,
+          Offset(pane.left + 8, pane.top + pane.height * 0.5),
+          pane.width * 0.55,
+        );
+        expect(container.read(drawerOpenProvider), isFalse, reason: '$width');
+        expect(find.byType(AppDrawer), findsNothing, reason: '$width');
+        expect(
+          container
+              .read(routerProvider)
+              .routeInformationProvider
+              .value
+              .uri
+              .toString(),
+          '/work?open=project%3Am3air%3Anotes',
+          reason: '$width',
+        );
+        expect(find.byType(ProjectScreen), findsOneWidget, reason: '$width');
+      }
+    },
+    variant: _ownEdges,
+  );
 
   appTest('draft and model sheet survive drawer open and close', (
     tester,
@@ -470,7 +504,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Thinking'), findsOneWidget);
     expect(tester.widget<TextField>(field).controller!.text, 'Keep this draft');
-  });
+  }, variant: _ownEdges);
 
   testWidgets('a resize mid-drag cancels opening and keeps the tab', (
     tester,
@@ -500,7 +534,7 @@ void main() {
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(AppDrawer), findsNothing);
     expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
-  });
+  }, variant: _ownEdges);
 
   testWidgets('keyboard inset blocks opening drag', (tester) async {
     final container = await pumpApp(
@@ -515,7 +549,7 @@ void main() {
     expect(container.read(drawerOpenProvider), isFalse);
     tester.view.resetViewInsets();
     await tester.pump();
-  });
+  }, variant: _ownEdges);
 
   testWidgets('platform reduced motion still opens and closes by drag', (
     tester,
@@ -535,34 +569,36 @@ void main() {
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(AppDrawer), findsNothing);
     expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
-  });
+  }, variant: _ownEdges);
 
-  testWidgets('partial closed drag: Back cancels and release does not open', (
-    tester,
-  ) async {
-    final container = await pumpApp(
-      tester,
-      gateway: _gateway(),
-      width: 375,
-      height: 900,
-      location: '/work',
-    );
-    final gesture = await tester.startGesture(const Offset(8, 400));
-    await gesture.moveBy(const Offset(180, 0));
-    await tester.pump();
-    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
-    expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(180, 1));
-    await tester.binding.handlePopRoute();
-    await tester.pump();
-    await tester.pump();
-    await gesture.moveBy(const Offset(80, 0));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(container.read(drawerOpenProvider), isFalse);
-    expect(find.byType(AppDrawer), findsNothing);
-    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
-  });
+  testWidgets(
+    'partial closed drag: Back cancels and release does not open',
+    (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _gateway(),
+        width: 375,
+        height: 900,
+        location: '/work',
+      );
+      final gesture = await tester.startGesture(const Offset(8, 400));
+      await gesture.moveBy(const Offset(180, 0));
+      await tester.pump();
+      expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+      expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(180, 1));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump();
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(find.byType(AppDrawer), findsNothing);
+      expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+    },
+    variant: _ownEdges,
+  );
 
   testWidgets('mid-drag route push cancels the opening drag', (tester) async {
     final container = await pumpApp(
@@ -589,48 +625,50 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(AppDrawer), findsNothing);
-  });
+  }, variant: _ownEdges);
 
-  appTest('desktop focused editable keeps draft, selection and focus', (
-    tester,
-  ) async {
-    final session = FixtureSession('joined-mid-stream.json');
-    final container = await pumpApp(
-      tester,
-      gateway: _draftGateway(session),
-      width: 1300,
-      height: 900,
-      location: '/work?open=s2',
-    );
-    final field = find.byKey(const Key('composer-field'));
-    expect(field, findsOneWidget);
-    await tester.tap(field);
-    await tester.enterText(field, 'Keep focus on desktop');
-    await tester.pump();
-    const selection = TextSelection(baseOffset: 2, extentOffset: 9);
-    tester.widget<TextField>(field).controller!.selection = selection;
-    await tester.pump();
-    expect(hasEditableFocus(), isTrue);
+  appTest(
+    'desktop focused editable keeps draft, selection and focus',
+    (tester) async {
+      final session = FixtureSession('joined-mid-stream.json');
+      final container = await pumpApp(
+        tester,
+        gateway: _draftGateway(session),
+        width: 1300,
+        height: 900,
+        location: '/work?open=s2',
+      );
+      final field = find.byKey(const Key('composer-field'));
+      expect(field, findsOneWidget);
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep focus on desktop');
+      await tester.pump();
+      const selection = TextSelection(baseOffset: 2, extentOffset: 9);
+      tester.widget<TextField>(field).controller!.selection = selection;
+      await tester.pump();
+      expect(hasEditableFocus(), isTrue);
 
-    await _slowHorizontalDrag(tester, const Offset(73 + 8, 400), 240);
-    expect(container.read(drawerOpenProvider), isTrue);
-    expect(
-      tester.widget<TextField>(field).controller!.text,
-      'Keep focus on desktop',
-    );
-    expect(tester.widget<TextField>(field).controller!.selection, selection);
-    expect(hasEditableFocus(), isFalse, reason: 'page focus is excluded');
+      await _slowHorizontalDrag(tester, const Offset(73 + 8, 400), 240);
+      expect(container.read(drawerOpenProvider), isTrue);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Keep focus on desktop',
+      );
+      expect(tester.widget<TextField>(field).controller!.selection, selection);
+      expect(hasEditableFocus(), isFalse, reason: 'page focus is excluded');
 
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(container.read(drawerOpenProvider), isFalse);
-    expect(
-      tester.widget<TextField>(field).controller!.text,
-      'Keep focus on desktop',
-    );
-    expect(tester.widget<TextField>(field).controller!.selection, selection);
-    expect(hasEditableFocus(), isTrue, reason: 'composer focus restored');
-  });
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Keep focus on desktop',
+      );
+      expect(tester.widget<TextField>(field).controller!.selection, selection);
+      expect(hasEditableFocus(), isTrue, reason: 'composer focus restored');
+    },
+    variant: _ownEdges,
+  );
 
   appTest('mixed predictive gesture and drawer ownership', (tester) async {
     final container = await pumpApp(
@@ -671,95 +709,100 @@ void main() {
   });
 
   for (final width in [375.0, 700.0]) {
-    appTest('$width: opening drag is blocked over the Work file panel', (
-      tester,
-    ) async {
-      final container = await pumpApp(
-        tester,
-        gateway: _conversationGateway(),
-        width: width,
-        height: 900,
-        location: '/work?open=s2&side=panel:files&from=project%3Am3air%3Anotes',
-      );
-      expect(find.byType(PanelContainer), findsOneWidget);
-      expect(find.byType(WorkConversation), findsOneWidget);
-      final before = container
-          .read(routerProvider)
-          .routeInformationProvider
-          .value
-          .uri;
-      final listLeft = width < 600 ? 0.0 : 77.0;
-      await _slowHorizontalDrag(tester, Offset(listLeft + 8, 400), 220);
-      expect(container.read(drawerOpenProvider), isFalse);
-      expect(find.byType(AppDrawer), findsNothing);
-      expect(
-        container.read(routerProvider).routeInformationProvider.value.uri,
-        before,
-      );
-    });
+    appTest(
+      '$width: opening drag is blocked over the Work file panel',
+      (tester) async {
+        final container = await pumpApp(
+          tester,
+          gateway: _conversationGateway(),
+          width: width,
+          height: 900,
+          location:
+              '/work?open=s2&side=panel:files&from=project%3Am3air%3Anotes',
+        );
+        expect(find.byType(PanelContainer), findsOneWidget);
+        expect(find.byType(WorkConversation), findsOneWidget);
+        final before = container
+            .read(routerProvider)
+            .routeInformationProvider
+            .value
+            .uri;
+        final listLeft = width < 600 ? 0.0 : 77.0;
+        await _slowHorizontalDrag(tester, Offset(listLeft + 8, 400), 220);
+        expect(container.read(drawerOpenProvider), isFalse);
+        expect(find.byType(AppDrawer), findsNothing);
+        expect(
+          container.read(routerProvider).routeInformationProvider.value.uri,
+          before,
+        );
+      },
+      variant: _ownEdges,
+    );
   }
 
-  appTest('portrait Chat with the profile side open blocks opening drag', (
-    tester,
-  ) async {
-    Future<void> pumpLimited({int frames = 12, int ms = 50}) async {
-      for (var i = 0; i < frames; i++) {
-        await tester.pump(Duration(milliseconds: ms));
+  appTest(
+    'portrait Chat with the profile side open blocks opening drag',
+    (tester) async {
+      Future<void> pumpLimited({int frames = 12, int ms = 50}) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(Duration(milliseconds: ms));
+        }
       }
-    }
 
-    final container = await pumpApp(
-      tester,
-      gateway: PotProfileFixture().install(),
-      width: 700,
-      height: 900,
-      location: '/chat?open=pot:p-butler&side=profile',
-      settle: false,
-      reduceMotion: false,
-    );
-    await pumpLimited(frames: 20);
-    expect(find.byType(PotProfileScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('profile-scroll')), findsOneWidget);
-    final panel = tester.getRect(find.byKey(PircSideKeys.panel));
-    expect(panel.width, closeTo(440, 0.5));
-    expect(panel.left, closeTo(260, 0.5));
-    expect(panel.right, closeTo(700, 0.5));
-    expect(find.byKey(PircSideKeys.barrier), findsOneWidget);
-    expect(
-      tester
-          .getRect(find.byKey(PircSideKeys.barrier))
-          .contains(const Offset(10, 400)),
-      isTrue,
-    );
-    expect(find.byKey(PircSideKeys.scrim), findsOneWidget);
+      final container = await pumpApp(
+        tester,
+        gateway: PotProfileFixture().install(),
+        width: 700,
+        height: 900,
+        location: '/chat?open=pot:p-butler&side=profile',
+        settle: false,
+        reduceMotion: false,
+      );
+      await pumpLimited(frames: 20);
+      expect(find.byType(PotProfileScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile-scroll')), findsOneWidget);
+      final panel = tester.getRect(find.byKey(PircSideKeys.panel));
+      expect(panel.width, closeTo(440, 0.5));
+      expect(panel.left, closeTo(260, 0.5));
+      expect(panel.right, closeTo(700, 0.5));
+      expect(find.byKey(PircSideKeys.barrier), findsOneWidget);
+      expect(
+        tester
+            .getRect(find.byKey(PircSideKeys.barrier))
+            .contains(const Offset(10, 400)),
+        isTrue,
+      );
+      expect(find.byKey(PircSideKeys.scrim), findsOneWidget);
 
-    final info = container.read(routerProvider).routeInformationProvider;
-    var routeChanges = 0;
-    void onRouteChanged() => routeChanges++;
-    info.addListener(onRouteChanged);
-    addTearDown(() => info.removeListener(onRouteChanged));
+      final info = container.read(routerProvider).routeInformationProvider;
+      var routeChanges = 0;
+      void onRouteChanged() => routeChanges++;
+      info.addListener(onRouteChanged);
+      addTearDown(() => info.removeListener(onRouteChanged));
 
-    // The rightward drag over the rail belongs to the open profile side: it
-    // dismisses the profile once and never opens the drawer.
-    final gesture = await tester.startGesture(const Offset(77 + 8, 400));
-    for (var i = 0; i < 6; i++) {
-      await gesture.moveBy(const Offset(220 / 6, 0));
-      await tester.pump(const Duration(milliseconds: 60));
-    }
-    await tester.pump(const Duration(milliseconds: 200));
-    await gesture.up();
-    await pumpLimited(frames: 12);
-    expect(container.read(drawerOpenProvider), isFalse);
-    expect(find.byType(AppDrawer), findsNothing);
-    expect(routeChanges, 1);
-    expect(info.value.uri.queryParameters, {'open': 'pot:p-butler'});
-    expect(find.byType(PotProfileScreen), findsNothing);
-    expect(find.byKey(PircSideKeys.panel), findsNothing);
-    await pumpLimited(frames: 6);
-    expect(routeChanges, 1);
-    expect(find.byType(PotProfileScreen), findsNothing);
-    expect(container.read(drawerOpenProvider), isFalse);
-  });
+      // The rightward drag over the rail belongs to the open profile side: it
+      // dismisses the profile once and never opens the drawer.
+      final gesture = await tester.startGesture(const Offset(77 + 8, 400));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(220 / 6, 0));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.up();
+      await pumpLimited(frames: 12);
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(find.byType(AppDrawer), findsNothing);
+      expect(routeChanges, 1);
+      expect(info.value.uri.queryParameters, {'open': 'pot:p-butler'});
+      expect(find.byType(PotProfileScreen), findsNothing);
+      expect(find.byKey(PircSideKeys.panel), findsNothing);
+      await pumpLimited(frames: 6);
+      expect(routeChanges, 1);
+      expect(find.byType(PotProfileScreen), findsNothing);
+      expect(container.read(drawerOpenProvider), isFalse);
+    },
+    variant: _ownEdges,
+  );
 
   for (final width in [375.0, 1300.0]) {
     appTest('$width: externally opened drawer over content closes by drag', (
@@ -788,43 +831,45 @@ void main() {
     });
   }
 
-  appTest('current tab owns Escape while the hidden tab had a partial drag', (
-    tester,
-  ) async {
-    final container = await pumpApp(
-      tester,
-      gateway: ChatFixture().install(),
-      width: 375,
-      height: 900,
-      location: '/work',
-      reduceMotion: true,
-    );
-    final gesture = await tester.startGesture(const Offset(8, 400));
-    await gesture.moveBy(const Offset(160, 0));
-    await tester.pump();
-    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
-    expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(160, 1));
-    container.read(routerProvider).go('/chat');
-    await tester.pumpAndSettle();
-    expect(
-      container.read(routerProvider).routeInformationProvider.value.uri.path,
-      '/chat',
-    );
-    container.read(drawerOpenProvider.notifier).open();
-    await tester.pumpAndSettle();
-    expect(container.read(drawerOpenProvider), isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(container.read(drawerOpenProvider), isFalse);
-    expect(find.byType(AppDrawer), findsNothing);
-    await gesture.moveBy(const Offset(80, 0));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(container.read(drawerOpenProvider), isFalse);
-    expect(
-      container.read(routerProvider).routeInformationProvider.value.uri.path,
-      '/chat',
-    );
-  });
+  appTest(
+    'current tab owns Escape while the hidden tab had a partial drag',
+    (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: ChatFixture().install(),
+        width: 375,
+        height: 900,
+        location: '/work',
+        reduceMotion: true,
+      );
+      final gesture = await tester.startGesture(const Offset(8, 400));
+      await gesture.moveBy(const Offset(160, 0));
+      await tester.pump();
+      expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+      expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(160, 1));
+      container.read(routerProvider).go('/chat');
+      await tester.pumpAndSettle();
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri.path,
+        '/chat',
+      );
+      container.read(drawerOpenProvider.notifier).open();
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(find.byType(AppDrawer), findsNothing);
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri.path,
+        '/chat',
+      );
+    },
+    variant: _ownEdges,
+  );
 }

@@ -13,6 +13,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
+/// The app's own drags from the edge. Android keeps the edges of the screen to
+/// its Back gesture; a phone's browser elsewhere does not.
+final _ownEdges = TargetPlatformVariant.only(TargetPlatform.iOS);
+
 const _binding = {
   'version': 1,
   'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
@@ -227,43 +231,45 @@ Future<void> _slowDrag(WidgetTester tester, Offset start, double distance) =>
 
 void main() {
   for (final width in [375.0, 700.0]) {
-    appTest('${width.toInt()}px: slow 30% edge back cancels and keeps work', (
-      tester,
-    ) async {
-      final (work, container) = await _start(
-        tester,
-        width: width,
-        fromProject: true,
-      );
-      final before = _location(container);
-      final anchor = await _prepare(tester);
-      _expectDraftAndFocus(tester);
+    appTest(
+      '${width.toInt()}px: slow 30% edge back cancels and keeps work',
+      (tester) async {
+        final (work, container) = await _start(
+          tester,
+          width: width,
+          fromProject: true,
+        );
+        final before = _location(container);
+        final anchor = await _prepare(tester);
+        _expectDraftAndFocus(tester);
 
-      final pane = _pane(tester);
-      final gesture = await tester.startGesture(_paneEdge(tester));
-      const steps = 6;
-      for (var i = 0; i < steps; i++) {
-        await gesture.moveBy(Offset(pane.width * 0.30 / steps, 0));
-        await tester.pump(const Duration(milliseconds: 70));
-      }
-      final dragged = _pane(tester).left;
-      expect(
-        dragged,
-        greaterThan(pane.left + pane.width * 0.15),
-        reason: 'the pane follows the finger before release',
-      );
-      await tester.pump(const Duration(milliseconds: 120));
-      await gesture.up();
-      await tester.pumpAndSettle();
+        final pane = _pane(tester);
+        final gesture = await tester.startGesture(_paneEdge(tester));
+        const steps = 6;
+        for (var i = 0; i < steps; i++) {
+          await gesture.moveBy(Offset(pane.width * 0.30 / steps, 0));
+          await tester.pump(const Duration(milliseconds: 70));
+        }
+        final dragged = _pane(tester).left;
+        expect(
+          dragged,
+          greaterThan(pane.left + pane.width * 0.15),
+          reason: 'the pane follows the finger before release',
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      expect(_location(container), before);
-      expect(find.byType(WorkConversation), findsOneWidget);
-      expect(find.byType(ProjectScreen), findsNothing);
-      expect(_pane(tester).left, closeTo(pane.left, 0.5));
-      _expectDraftAndFocus(tester);
-      expect(tester.getTopLeft(anchor.finder.first).dy, anchor.top);
-      _expectNoSend(work);
-    });
+        expect(_location(container), before);
+        expect(find.byType(WorkConversation), findsOneWidget);
+        expect(find.byType(ProjectScreen), findsNothing);
+        expect(_pane(tester).left, closeTo(pane.left, 0.5));
+        _expectDraftAndFocus(tester);
+        expect(tester.getTopLeft(anchor.finder.first).dy, anchor.top);
+        _expectNoSend(work);
+      },
+      variant: _ownEdges,
+    );
 
     appTest(
       '${width.toInt()}px: slow edge back over 40% returns to the project once',
@@ -287,6 +293,7 @@ void main() {
         expect(find.byType(ProjectScreen), findsOneWidget);
         _expectNoSend(work);
       },
+      variant: _ownEdges,
     );
 
     appTest(
@@ -428,37 +435,40 @@ void main() {
         expect(_location(container), before);
         _expectNoSend(work);
       },
+      variant: _ownEdges,
     );
   }
 
-  appTest('a reconnect and rotation mid-drag do not commit a stale back', (
-    tester,
-  ) async {
-    final (work, container) = await _start(
-      tester,
-      width: 700,
-      fromProject: true,
-    );
-    final before = _location(container);
-    final pane = _pane(tester);
-    final gesture = await tester.startGesture(_paneEdge(tester));
-    await gesture.moveBy(Offset(pane.width * 0.25, 0));
-    await tester.pump();
+  appTest(
+    'a reconnect and rotation mid-drag do not commit a stale back',
+    (tester) async {
+      final (work, container) = await _start(
+        tester,
+        width: 700,
+        fromProject: true,
+      );
+      final before = _location(container);
+      final pane = _pane(tester);
+      final gesture = await tester.startGesture(_paneEdge(tester));
+      await gesture.moveBy(Offset(pane.width * 0.25, 0));
+      await tester.pump();
 
-    work.gateway.socket('/api/hints')!.serverClose(4400);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    tester.view.physicalSize = const Size(375, 900);
-    await tester.pump();
-    await gesture.moveBy(Offset(-pane.width * 0.20, 0));
-    await tester.pump();
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
+      work.gateway.socket('/api/hints')!.serverClose(4400);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      tester.view.physicalSize = const Size(375, 900);
+      await tester.pump();
+      await gesture.moveBy(Offset(-pane.width * 0.20, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(WorkConversation), findsOneWidget);
-    expect(find.byType(ProjectScreen), findsNothing);
-    expect(_location(container), before);
-    _expectNoSend(work);
-  });
+      expect(find.byType(WorkConversation), findsOneWidget);
+      expect(find.byType(ProjectScreen), findsNothing);
+      expect(_location(container), before);
+      _expectNoSend(work);
+    },
+    variant: _ownEdges,
+  );
 }

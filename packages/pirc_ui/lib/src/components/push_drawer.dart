@@ -16,9 +16,8 @@ import '../tokens.g.dart';
 /// the page, Escape or Back closes the drawer.
 ///
 /// The open state is held by the host through [open], [onOpen] and [onClose];
-/// only an in-progress drag is kept here. While closed, a rightward drag from
-/// the left edge of the list opens the drawer and takes priority over the
-/// page's own horizontal gestures; while open, a leftward drag on the page or
+/// only an in-progress drag is kept here. While closed, a rightward drag opens
+/// it from where [openFrom] says; while open, a leftward drag on the page or
 /// the sidebar closes it.
 class PushDrawer extends StatefulWidget {
   const PushDrawer({
@@ -31,6 +30,7 @@ class PushDrawer extends StatefulWidget {
     this.closeLabel = 'Close',
     this.canOpen,
     this.canDrag,
+    this.openFrom = PushDrawerOpenFrom.edge,
   });
 
   final bool open;
@@ -50,6 +50,8 @@ class PushDrawer extends StatefulWidget {
   /// connection is restoring or a route sits above this page).
   final bool Function()? canDrag;
 
+  final PushDrawerOpenFrom openFrom;
+
   /// 310 on phones, 396 on tablets, 412 on desktops.
   static double widthFor(PircLayout layout) => switch (layout) {
     PircLayout.compact => PircSize.drawerWidthPhone,
@@ -59,6 +61,18 @@ class PushDrawer extends StatefulWidget {
 
   @override
   State<PushDrawer> createState() => _PushDrawerState();
+}
+
+/// Where a drag to the right opens a [PushDrawer].
+enum PushDrawerOpenFrom {
+  /// The left edge of the list, before the page's own sideways drags.
+  edge,
+
+  /// Anywhere on the list that has no sideways drag of its own.
+  page,
+
+  /// Nowhere.
+  none,
 }
 
 enum _DrawerMotion { enter, exit, cancel }
@@ -292,9 +306,19 @@ class _PushDrawerState extends State<PushDrawer>
     return true;
   }
 
-  bool _allowRootPointer(PointerDownEvent _) {
+  bool _allowRootPointer(PointerDownEvent event) {
     if (_drawerWidth <= 0) return false;
-    if (!widget.open) return false;
+    if (!widget.open) {
+      final y = event.localPosition.dy;
+      if (widget.openFrom != PushDrawerOpenFrom.page ||
+          y < _listTop ||
+          y > _listBottom ||
+          !_allowedForDrag(true)) {
+        return false;
+      }
+      _pointerOpening = true;
+      return true;
+    }
     if (!_allowedForDrag(false)) {
       _pointerOpening = false;
       return false;
@@ -305,6 +329,7 @@ class _PushDrawerState extends State<PushDrawer>
 
   bool _allowEdgePointer(PointerDownEvent _) {
     if (_drawerWidth <= 0 || widget.open) return false;
+    if (widget.openFrom != PushDrawerOpenFrom.edge) return false;
     if (!_allowedForDrag(true)) return false;
     _pointerOpening = true;
     return true;

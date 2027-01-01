@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide DrawerButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -272,6 +273,9 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           layout == PircLayout.desktop;
     }
 
+    // The system goes back from Android's edges; the app leaves them alone.
+    final systemEdges = defaultTargetPlatform == TargetPlatform.android;
+
     final tabMotion = TabBranchMotionScope.maybeOf(context);
     Widget part(Widget child, String name) => TabContentMotion(
       key: child.key ?? ValueKey('tab-content:${tab.name}:$name'),
@@ -335,6 +339,9 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           closeLabel: l10n.closeDrawer,
           canOpen: canOpenDrawer,
           canDrag: canDragDrawer,
+          openFrom: systemEdges
+              ? PushDrawerOpenFrom.none
+              : PushDrawerOpenFrom.edge,
           drawer: const AppDrawer(),
           child: AdaptiveScaffold(
             destinations: [
@@ -404,6 +411,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
                 : null,
             canGoBack: paneBackEnabled,
             onBack: paneBackEnabled ? localBack : null,
+            edgeBack: !systemEdges,
             backPreview: preview,
             paneController: _pane,
             avatarMovement: avatarMovement,

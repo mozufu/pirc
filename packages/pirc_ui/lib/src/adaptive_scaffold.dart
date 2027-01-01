@@ -157,6 +157,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.canDismissSide,
     this.canGoBack = false,
     this.onBack,
+    this.edgeBack = true,
     this.backPreview,
     this.paneController,
     this.avatarMovement = false,
@@ -208,6 +209,10 @@ class AdaptiveScaffold extends StatefulWidget {
   /// Called once when a back gesture or predictive-back commit completes its
   /// gesture. The app decides where to navigate (possibly not the list).
   final VoidCallback? onBack;
+
+  /// Whether a drag from the left edge of the content goes back. Off where
+  /// the system has such a gesture of its own.
+  final bool edgeBack;
 
   /// Optional lazy preview shown under the current content while a back
   /// gesture or predictive-back drag previews a destination that is not the

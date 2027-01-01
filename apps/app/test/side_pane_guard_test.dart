@@ -16,6 +16,10 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/work_fixtures.dart';
 
+/// The app's own drags from the edge. Android keeps the edges of the screen to
+/// its Back gesture; a phone's browser elsewhere does not.
+final _ownEdges = TargetPlatformVariant.only(TargetPlatform.iOS);
+
 const _group = '/chat?open=t-mobile';
 const _info = '/chat?open=t-mobile&side=group-info';
 
@@ -388,5 +392,5 @@ void main() {
     expect(_location(container).toString(), _group);
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(GroupInfoScreen), findsNothing);
-  });
+  }, variant: _ownEdges);
 }
