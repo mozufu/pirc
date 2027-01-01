@@ -4,23 +4,23 @@ part of 'bubble.dart';
 /// selection and whole-message actions.
 class _BubbleReadingBody extends StatefulWidget {
   const _BubbleReadingBody({
-    super.key,
     required this.text,
     required this.style,
     required this.meta,
-    this.onSelectingChanged,
   });
 
   final Object text;
   final TextStyle style;
   final String? meta;
-  final ValueChanged<bool>? onSelectingChanged;
 
   @override
   State<_BubbleReadingBody> createState() => _BubbleReadingBodyState();
 }
 
-class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
+class _BubbleReadingBodyState extends State<_BubbleReadingBody>
+    implements BubbleDocument {
+  BubbleDocumentHost? _host;
+
   // Measurement cache: content, width, font, scale and viewport baseline.
   Object? _cachedText;
   double? _cachedWidth;
@@ -46,6 +46,36 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
   bool? _lastExpanded;
   bool _crossScreenFold = false;
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final host = BubbleDocumentHost.maybeOf(context);
+    if (!identical(host, _host)) {
+      _host?.detach(this);
+      _host = host?..attach(this);
+    }
+  }
+
+  @override
+  void dispose() {
+    _host?.detach(this);
+    super.dispose();
+  }
+
+  @override
+  void setMenuOpen(bool open) {}
+
+  @override
+  List<PircMessageCodeAction> codeActionsAt(Offset? globalPosition) => const [];
+
+  @override
+  Rect? get globalBounds {
+    final box = context.findRenderObject();
+    return box is RenderBox && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+  }
+
   void _toggleFold(BubbleReading reading) {
     final wasSelecting = _selecting;
     if (wasSelecting) {
@@ -56,17 +86,18 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
         _selecting = false;
         _selectionMade = false;
       });
-      widget.onSelectingChanged?.call(false);
+      _host?.selectingChanged(false);
     }
     reading.onExpandedChanged(!reading.expanded);
   }
 
+  @override
   void enterSelectionMode() {
     setState(() {
       _selecting = true;
       _selectionMade = false;
     });
-    widget.onSelectingChanged?.call(true);
+    _host?.selectingChanged(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_selecting) return;
       final region = _selectionKey.currentState?.selectableRegion;
@@ -89,7 +120,7 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_selecting) return;
         setState(() => _selecting = false);
-        widget.onSelectingChanged?.call(false);
+        _host?.selectingChanged(false);
       });
     }
   }

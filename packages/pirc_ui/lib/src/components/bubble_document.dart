@@ -69,12 +69,13 @@ class BubbleCorners extends InheritedWidget {
       radius != oldWidget.radius;
 }
 
-/// How a [BubbleDocument] reaches the bubble it is in. There is one only
-/// where the bubble has a menu; elsewhere the body brings its own.
+/// How a [BubbleDocument] reaches the menu of its message. There is one only
+/// where the message has a menu ([PircMessageMenu]); elsewhere the body brings
+/// its own.
 class BubbleDocumentHost extends InheritedWidget {
   const BubbleDocumentHost._(this._state, {required super.child});
 
-  final _BubbleState _state;
+  final _PircMessageMenuState _state;
 
   static BubbleDocumentHost? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BubbleDocumentHost>();

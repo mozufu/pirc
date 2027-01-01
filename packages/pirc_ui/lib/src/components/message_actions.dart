@@ -186,7 +186,7 @@ class _MessageHighlightLayer extends StatelessWidget {
 
 /// Paints the shared message selection tint and keyboard focus ring around a
 /// descendant such as a Chat bubble, following its own border radius.
-class _PircMessageHighlight extends StatelessWidget {
+class _PircMessageHighlight extends StatefulWidget {
   const _PircMessageHighlight({
     required this.borderRadius,
     required this.child,
@@ -196,8 +196,17 @@ class _PircMessageHighlight extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_PircMessageHighlight> createState() => _PircMessageHighlightState();
+}
+
+class _PircMessageHighlightState extends State<_PircMessageHighlight> {
+  /// Keeps what is marked while the marks come and go.
+  final _childKey = GlobalKey(debugLabel: 'message-highlight-child');
+
+  @override
   Widget build(BuildContext context) {
     final scope = _PircMessageHighlightScope.maybeOf(context);
+    final child = KeyedSubtree(key: _childKey, child: widget.child);
     if (scope == null) return child;
     return AnimatedBuilder(
       animation: scope.selection,
@@ -205,7 +214,7 @@ class _PircMessageHighlight extends StatelessWidget {
       builder: (context, child) => _MessageHighlightLayer(
         selected: scope.selection.value.clamp(0.0, 1.0),
         focusHighlight: scope.focusHighlight,
-        borderRadius: borderRadius,
+        borderRadius: widget.borderRadius,
         child: child!,
       ),
     );
@@ -251,6 +260,7 @@ class PircMessageActions extends StatefulWidget {
     this.enabled = true,
     this.liftOnOpen = true,
     this.highlightDescendant = false,
+    this.borderRadius,
     this.onMenuOpenChanged,
     this.focusNode,
     this.autofocus = false,
@@ -305,6 +315,9 @@ class PircMessageActions extends StatefulWidget {
   /// message uses this to tint only the bubble and keep the whole row's
   /// gestures and anchor.
   final bool highlightDescendant;
+
+  /// The shape of [child] for the tint and the ring around it.
+  final BorderRadius? borderRadius;
 
   /// Reports menu visibility so a revealing body can pause its playback.
   final ValueChanged<bool>? onMenuOpenChanged;
@@ -662,7 +675,8 @@ class _PircMessageActionsState extends State<PircMessageActions>
         builder: (context, child) => _MessageHighlightLayer(
           selected: _selectionController.value.clamp(0.0, 1.0),
           focusHighlight: _focusHighlight,
-          borderRadius: BorderRadius.circular(PircRadius.lg),
+          borderRadius:
+              widget.borderRadius ?? BorderRadius.circular(PircRadius.lg),
           child: child!,
         ),
       );

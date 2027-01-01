@@ -1074,29 +1074,34 @@ class UserMessage extends StatelessWidget {
                   ? constraints.maxWidth * 0.82
                   : constraints.maxWidth,
             ),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: PircSpacing.stackLg,
-                vertical: PircSpacing.stackMd,
-              ),
-              decoration: BoxDecoration(
-                color: colors['surface.bubble'],
-                borderRadius: BorderRadius.circular(PircRadius.xl),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (message.images.isNotEmpty)
-                    InlineImages(images: message.images),
-                  if (message.content.trim().isNotEmpty)
-                    FoldableMessageBody(
-                      messageId: message.id,
-                      source: message.content,
-                      lineHeight: 24 / 16,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                    ),
-                ],
+            child: WorkMessageMenu(
+              messageId: message.id,
+              source: message.content,
+              borderRadius: BorderRadius.circular(PircRadius.xl),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PircSpacing.stackLg,
+                  vertical: PircSpacing.stackMd,
+                ),
+                decoration: BoxDecoration(
+                  color: colors['surface.bubble'],
+                  borderRadius: BorderRadius.circular(PircRadius.xl),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (message.images.isNotEmpty)
+                      InlineImages(images: message.images),
+                    if (message.content.trim().isNotEmpty)
+                      FoldableMessageBody(
+                        messageId: message.id,
+                        source: message.content,
+                        lineHeight: 24 / 16,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1131,13 +1136,23 @@ class AssistantMessage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (message.content.trim().isNotEmpty)
-          FoldableMessageBody(
-            messageId: message.id,
-            source: message.content,
-            streaming: message.isPartial,
+        WorkMessageMenu(
+          messageId: message.id,
+          source: message.content,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (message.content.trim().isNotEmpty)
+                FoldableMessageBody(
+                  messageId: message.id,
+                  source: message.content,
+                  streaming: message.isPartial,
+                ),
+              if (message.images.isNotEmpty)
+                InlineImages(images: message.images),
+            ],
           ),
-        if (message.images.isNotEmpty) InlineImages(images: message.images),
+        ),
         if (message.tools.isNotEmpty) ...[
           const SizedBox(height: PircSpacing.stackSm),
           RunCard(tools: message.tools),

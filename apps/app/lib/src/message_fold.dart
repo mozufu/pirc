@@ -582,6 +582,39 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
   }
 }
 
+/// The menu of a whole message in Work: its text, the space around it and its
+/// pictures. Without a text there is nothing to offer.
+class WorkMessageMenu extends StatelessWidget {
+  const WorkMessageMenu({
+    super.key,
+    required this.messageId,
+    required this.source,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(PircRadius.lg)),
+  });
+
+  final String messageId;
+  final String source;
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (source.trim().isEmpty) return child;
+    final l10n = AppLocalizations.of(context);
+    final share = WorkMessageFoldScope.maybeOf(context, messageId)?.onShare;
+    return PircMessageMenu(
+      borderRadius: borderRadius,
+      onCopyWhole: () => copyMessage(context, source),
+      copyWholeLabel: l10n.copyWholeMessage,
+      selectTextLabel: l10n.selectText,
+      onShareWhole: share == null ? null : () => share(context, source),
+      shareLabel: l10n.share,
+      child: child,
+    );
+  }
+}
+
 /// A text of a pot's message in its bubble (Chat, groups and a pot's point of view).
 class PotMessageBody extends StatelessWidget {
   const PotMessageBody({

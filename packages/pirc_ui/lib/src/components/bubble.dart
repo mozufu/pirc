@@ -21,6 +21,7 @@ part 'bubble_document.dart';
 part 'bubble_fold.dart';
 part 'bubble_reading_body.dart';
 part 'message_actions.dart';
+part 'message_menu.dart';
 
 /// Reading state for a [Bubble] row (plan F §7 and §6.2.5).
 ///
@@ -244,43 +245,24 @@ class Bubble extends StatefulWidget {
 }
 
 class _BubbleState extends State<Bubble> {
-  final _bodyKey = GlobalKey<_BubbleReadingBodyState>(
-    debugLabel: 'bubble-reading-body',
-  );
-  final _partKeys = <int, GlobalKey>{};
-  bool _selecting = false;
-  final _documents = <BubbleDocument>[];
-
-  /// Where the message menu was asked for.
-  Offset? _menuAt;
-
-  /// The text the menu was opened on, or the first.
-  BubbleDocument? get _document {
-    final at = _menuAt;
-    for (final document in _documents) {
-      if (at != null && (document.globalBounds?.contains(at) ?? false)) {
-        return document;
-      }
-    }
-    return _documents.firstOrNull;
-  }
-
-  Widget _part(int index, BubbleReading? reading, Widget child) =>
-      reading == null
+  /// Gives [child] the menu of its message, in a conversation.
+  Widget _withMenu(
+    BubbleReading? reading,
+    Widget child, {
+    bool selectable = true,
+  }) => reading == null
       ? child
-      // Kept while the gestures around it come and go.
-      : KeyedSubtree(
-          key: _partKeys.putIfAbsent(
-            index,
-            () => GlobalKey(debugLabel: 'bubble-part-$index'),
-          ),
-          child: BubbleDocumentHost._(this, child: child),
+      : PircMessageMenu(
+          selectable: selectable,
+          onCopyWhole: reading.onCopyWhole,
+          copyWholeLabel: reading.copyWholeLabel,
+          selectTextLabel: reading.selectTextLabel,
+          onCopyCode: reading.onCopyCode,
+          copyCodeLabel: reading.copyCodeLabel,
+          onShareWhole: reading.onShareWhole,
+          shareLabel: reading.shareLabel,
+          child: child,
         );
-
-  void _onSelectingChanged(bool selecting) {
-    if (!mounted || _selecting == selecting) return;
-    setState(() => _selecting = selecting);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -338,13 +320,7 @@ class _BubbleState extends State<Bubble> {
           );
     Widget content() {
       if (reading != null) {
-        return _BubbleReadingBody(
-          key: _bodyKey,
-          text: text,
-          style: body,
-          meta: meta,
-          onSelectingChanged: _onSelectingChanged,
-        );
+        return _BubbleReadingBody(text: text, style: body, meta: meta);
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,7 +346,10 @@ class _BubbleState extends State<Bubble> {
         child: content(),
       );
       if (reading != null) {
-        bubble = _PircMessageHighlight(borderRadius: mineRadius, child: bubble);
+        bubble = _withMenu(
+          reading,
+          _PircMessageHighlight(borderRadius: mineRadius, child: bubble),
+        );
       }
       return Align(
         alignment: Alignment.centerRight,
@@ -432,10 +411,7 @@ class _BubbleState extends State<Bubble> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _part(index, reading, part.child),
-                      if (index == lastText) ?metaLine(),
-                    ],
+                    children: [part.child, if (index == lastText) ?metaLine()],
                   ),
                   index,
                 )
@@ -500,7 +476,7 @@ class _BubbleState extends State<Bubble> {
     );
     // `.r` is `row-reverse`: the avatar at the right edge, the bubble left
     // of it. In a right-to-left row, start is the right edge.
-    Widget result = Row(
+    final result = Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       textDirection: rightSide ? TextDirection.rtl : TextDirection.ltr,
       spacing: 8,
@@ -521,41 +497,11 @@ class _BubbleState extends State<Bubble> {
         ),
       ],
     );
-    if (reading != null) {
-      final onCopyCode = reading.onCopyCode;
-      result = PircMessageActions(
-        enabled: !_selecting,
-        highlightDescendant: true,
-        onCopyWhole: reading.onCopyWhole,
-        copyWholeLabel: reading.copyWholeLabel,
-        onSelectText: parts != null && lastText < 0
-            ? null
-            : () {
-                _document?.enterSelectionMode();
-                _bodyKey.currentState?.enterSelectionMode();
-              },
-        selectTextLabel: reading.selectTextLabel,
-        onShareWhole: reading.onShareWhole,
-        shareLabel: reading.shareLabel,
-        codeActionsBuilder: (position) => [
-          ...?(this.._menuAt = position)._document?.codeActionsAt(position),
-          if (onCopyCode != null)
-            PircMessageCodeAction(
-              label:
-                  reading.copyCodeLabel ??
-                  MaterialLocalizations.of(context).copyButtonLabel,
-              onSelected: onCopyCode,
-            ),
-        ],
-        onMenuOpenChanged: (open) {
-          for (final document in _documents) {
-            document.setMenuOpen(open);
-          }
-        },
-        child: result,
-      );
-    }
-    return result;
+    return _withMenu(
+      reading,
+      result,
+      selectable: parts == null || lastText >= 0,
+    );
   }
 }
 
