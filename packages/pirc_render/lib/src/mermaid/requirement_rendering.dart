@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
@@ -47,9 +48,9 @@ NativeRequirementStyle nativeRequirementStyle(
   bool dark,
 ) {
   final out = NativeRequirementStyle(
-    fill: dark ? const Color(0xff1f2020) : const Color(0xffedf3fe),
-    stroke: dark ? const Color(0xffcccccc) : const Color(0xff4176e6),
-    ink: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+    fill: DiagramColors.fill(dark),
+    stroke: DiagramColors.border(dark),
+    ink: DiagramColors.ink(dark),
   );
   String? fillValue, strokeValue;
   // The pinned renderer consumes styles copied into the node by the DB.
@@ -361,7 +362,7 @@ NativeRequirementLayout layoutNativeMermaidRequirement(
   final edgeStyle = NativeRequirementStyle(
     fill: Colors.transparent,
     stroke: Colors.transparent,
-    ink: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+    ink: DiagramColors.ink(dark),
   );
   final labels = [
     for (final rel in diagram.relations)
@@ -487,7 +488,7 @@ class NativeRequirementPainter extends CustomPainter {
   const NativeRequirementPainter(this.layout, {required this.dark});
   final NativeRequirementLayout layout;
   final bool dark;
-  Color get line => dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
+  Color get line => DiagramColors.line(dark);
   void _stroke(Canvas canvas, Path path, Paint paint, List<double> pattern) {
     if (pattern.isEmpty) {
       canvas.drawPath(path, paint);

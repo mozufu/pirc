@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
@@ -82,7 +83,7 @@ class NativeMermaidC4 extends StatelessWidget {
       screenWidth: MediaQuery.widthOf(context),
       fontFamily: fontFamily,
       resolveColor: nativeC4Color,
-      titleColor: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+      titleColor: DiagramColors.ink(dark),
     );
     final summary = [
       diagram.kind,
@@ -276,9 +277,7 @@ class NativeC4Painter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1,
       );
-      final markerColor = dark
-          ? const Color(0xffcccccc)
-          : const Color(0xff0f1115);
+      final markerColor = DiagramColors.ink(dark);
       if (rel.relation.kind != 'rel_b') {
         _arrow(canvas, rel.end, rel.control ?? rel.start, markerColor);
       }

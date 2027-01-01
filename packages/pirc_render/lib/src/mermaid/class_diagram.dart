@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
@@ -1688,12 +1689,10 @@ class _NativeMermaidClassPainter extends CustomPainter {
   final NativeMermaidClassDiagramLayout layout;
   final bool dark;
 
-  Color get line => dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  Color get classFill =>
-      dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
-  Color get classBorder =>
-      dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get ink => dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115);
+  Color get line => DiagramColors.line(dark);
+  Color get classFill => DiagramColors.fill(dark);
+  Color get classBorder => DiagramColors.border(dark);
+  Color get ink => DiagramColors.ink(dark);
   Color get namespaceFill =>
       dark ? const Color(0xff474949) : const Color(0xfff9fafb);
   Color get namespaceBorder =>

@@ -169,6 +169,7 @@ class NativeMarkdown extends StatefulWidget {
 typedef _BodyParts = ({
   Map<String, MarkdownElementBuilder> builders,
   Widget Function(Uri, String?, String?) imageBuilder,
+  MarkdownCheckboxBuilder checkboxBuilder,
   String Function(String) imageSourceTransform,
 });
 
@@ -405,9 +406,6 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
   final _bodyParts = <Object, _BodyParts>{};
   final _imageUris = _MarkdownImageUris();
 
-  static Widget _taskCheckbox(bool checked) =>
-      NativeTaskCheckbox(checked: checked);
-
   void _onTapLink(String text, String? href, String title) {
     if (href != null) onLink(href);
   }
@@ -424,6 +422,8 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
         (image ?? nativeHeldMarkdownImage)(_imageUris.restore(uri), title, alt);
     return (
       imageBuilder: imageBuilder,
+      checkboxBuilder: (checked) =>
+          NativeTaskCheckbox(checked: checked, lineHeight: size * height),
       imageSourceTransform: _imageUris.preserve,
       builders: {
         'pirc-stream-cursor': NativeCursorBuilder(),
@@ -1223,7 +1223,8 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       h6: heading(1),
       blockSpacing: size * (compact ? .55 : .85),
       listIndent: em * 1.5,
-      listBulletPadding: EdgeInsets.zero,
+      // Between a number and its text.
+      listBulletPadding: EdgeInsets.only(right: em * .3),
       code: TextStyle(
         fontFamily: 'monospace',
         fontSize: size * .87,
@@ -1318,7 +1319,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           ? _cursorPlacement(part)?.builders ?? const {}
           : const {},
       builders: parts.builders,
-      checkboxBuilder: _taskCheckbox,
+      checkboxBuilder: parts.checkboxBuilder,
       imageBuilder: parts.imageBuilder,
       imageSourceTransform: parts.imageSourceTransform,
       onTapLink: _onTapLink,
@@ -1559,6 +1560,22 @@ class _TableBuilder extends MarkdownElementBuilder {
     );
   }
 
+  /// A short cell is narrower than its column.
+  static Widget _aligned(NativeTableCell cell, Widget child) =>
+      switch (cell.alignment) {
+        'center' => Align(
+          alignment: Alignment.topCenter,
+          heightFactor: 1,
+          child: child,
+        ),
+        'right' => Align(
+          alignment: Alignment.topRight,
+          heightFactor: 1,
+          child: child,
+        ),
+        _ => child,
+      };
+
   @override
   bool isBlockElement() => true;
   @override
@@ -1574,30 +1591,26 @@ class _TableBuilder extends MarkdownElementBuilder {
       builder: (context, constraints) => Container(
         key: const ValueKey('native-markdown-table'),
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          border: Border.all(color: colors['line.default']),
-          borderRadius: BorderRadius.circular(12),
-        ),
+        // A clip needs a decoration.
+        decoration: const BoxDecoration(),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: _WebTableSizing(
             viewportWidth: constraints.maxWidth.isFinite
-                ? math.max(0, constraints.maxWidth - 2)
+                ? constraints.maxWidth
                 : 0,
             child: NativeSelectionGroup(
               table: true,
               child: Table(
                 defaultColumnWidth: const _WebTableColumnWidth(),
                 defaultVerticalAlignment: TableCellVerticalAlignment.top,
+                // Open at the sides: only lines between the rows.
                 border: TableBorder(
                   horizontalInside: BorderSide(color: colors['line.default']),
                 ),
                 children: [
                   for (var row = 0; row < table.rows.length; row++)
                     TableRow(
-                      decoration: row == 0
-                          ? BoxDecoration(color: colors['surface.subtle'])
-                          : null,
                       children: [
                         for (final (column, cell) in table.rows[row].indexed)
                           TableCell(
@@ -1617,35 +1630,38 @@ class _TableBuilder extends MarkdownElementBuilder {
                                 // this divider but does not reserve its layout
                                 // width, so allocate half on each side here.
                                 padding: EdgeInsets.fromLTRB(
-                                  10,
-                                  row == 0 ? 6 : 6.5,
-                                  10,
-                                  row == table.rows.length - 1 ? 6 : 6.5,
+                                  column == 0 ? 0 : 10,
+                                  row == 0 ? 4 : 8.5,
+                                  column == table.rows[row].length - 1 ? 0 : 10,
+                                  row == table.rows.length - 1 ? 4 : 8.5,
                                 ),
                                 child: _AnywhereWrapCell(
                                   enabled: row > 0,
-                                  child: NativeMarkdown(
-                                    source: cell.source,
-                                    inlineOnly: true,
-                                    chat: chat,
-                                    linkReferences: table.references,
-                                    fontSize: size * .92,
-                                    lineHeight: 1.5,
-                                    fontWeight: row == 0
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    alignment: switch (cell.alignment) {
-                                      'center' => WrapAlignment.center,
-                                      'right' => WrapAlignment.end,
-                                      _ => WrapAlignment.start,
-                                    },
-                                    onLink: onLink,
-                                    onHtmlNavigate: onHtmlNavigate,
-                                    mediaBuilder: mediaBuilder,
-                                    onFormSubmit: onFormSubmit,
-                                    imageBuilder: _cellImageBuilder(
-                                      context,
-                                      row == 0,
+                                  child: _aligned(
+                                    cell,
+                                    NativeMarkdown(
+                                      source: cell.source,
+                                      inlineOnly: true,
+                                      chat: chat,
+                                      linkReferences: table.references,
+                                      fontSize: size * .92,
+                                      lineHeight: 1.5,
+                                      fontWeight: row == 0
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      alignment: switch (cell.alignment) {
+                                        'center' => WrapAlignment.center,
+                                        'right' => WrapAlignment.end,
+                                        _ => WrapAlignment.start,
+                                      },
+                                      onLink: onLink,
+                                      onHtmlNavigate: onHtmlNavigate,
+                                      mediaBuilder: mediaBuilder,
+                                      onFormSubmit: onFormSubmit,
+                                      imageBuilder: _cellImageBuilder(
+                                        context,
+                                        row == 0,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -2194,23 +2210,38 @@ class _WebTableColumnWidth extends TableColumnWidth {
 /// Markdown task lists are disabled HTML inputs in the reference, not app
 /// actions. Draw the small checkbox directly, avoiding Material icon fonts.
 class NativeTaskCheckbox extends StatelessWidget {
-  const NativeTaskCheckbox({super.key, required this.checked});
+  const NativeTaskCheckbox({
+    super.key,
+    required this.checked,
+    required this.lineHeight,
+  });
   final bool checked;
+
+  /// The height of the line it stands in, before text scaling.
+  final double lineHeight;
+
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).extension<RenderColors>()!;
     return Semantics(
       checked: checked,
       enabled: false,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 6.75),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          widthFactor: 1,
-          heightFactor: 1,
-          child: CustomPaint(
-            size: const Size(13, 13),
-            painter: _TaskCheckboxPainter(checked, dark),
+      child: SizedBox(
+        height: MediaQuery.textScalerOf(context).scale(lineHeight),
+        child: Padding(
+          padding: const EdgeInsets.only(right: 2),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            child: CustomPaint(
+              size: const Size.square(15),
+              painter: _TaskCheckboxPainter(
+                checked: checked,
+                fill: colors['text.muted'],
+                edge: colors['line.strong'],
+                tick: colors['surface.page'],
+              ),
+            ),
           ),
         ),
       ),
@@ -2219,48 +2250,52 @@ class NativeTaskCheckbox extends StatelessWidget {
 }
 
 class _TaskCheckboxPainter extends CustomPainter {
-  const _TaskCheckboxPainter(this.checked, this.dark);
-  final bool checked, dark;
+  const _TaskCheckboxPainter({
+    required this.checked,
+    required this.fill,
+    required this.edge,
+    required this.tick,
+  });
+  final bool checked;
+  final Color fill, edge, tick;
+
   @override
   void paint(Canvas canvas, Size size) {
     final shape = RRect.fromRectAndRadius(
       Offset.zero & size,
-      const Radius.circular(2),
+      const Radius.circular(4),
     );
-    final edge = dark
-        ? (checked ? const Color(0xff757575) : const Color(0xff626262))
-        : const Color(0xffd1d1d1);
-    canvas.drawRRect(
-      shape,
-      Paint()
-        ..color = checked
-            ? edge
-            : (dark ? const Color(0xff3b3b3b) : const Color(0xfff8f8f8)),
-    );
-    canvas.drawRRect(
-      shape.deflate(.5),
-      Paint()
-        ..color = edge
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-    if (checked) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(3, 6.5)
-          ..lineTo(5.5, 9)
-          ..lineTo(10, 3.5),
+    if (!checked) {
+      canvas.drawRRect(
+        shape.deflate(.75),
         Paint()
-          ..color = (dark ? const Color(0xff3b3b3b) : const Color(0xffededed))
+          ..color = edge
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5,
       );
+      return;
     }
+    canvas.drawRRect(shape, Paint()..color = fill);
+    canvas.drawPath(
+      Path()
+        ..moveTo(4, 7.8)
+        ..lineTo(6.6, 10.3)
+        ..lineTo(11, 5.2),
+      Paint()
+        ..color = tick
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 1.6,
+    );
   }
 
   @override
-  bool shouldRepaint(_TaskCheckboxPainter oldDelegate) =>
-      checked != oldDelegate.checked || dark != oldDelegate.dark;
+  bool shouldRepaint(_TaskCheckboxPainter old) =>
+      checked != old.checked ||
+      fill != old.fill ||
+      edge != old.edge ||
+      tick != old.tick;
 }
 
 /// Lays its child out at full width and paints only whole [lineHeight] rows up

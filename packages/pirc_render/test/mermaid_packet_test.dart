@@ -176,8 +176,8 @@ void main() {
             .map((text) => text.text),
         ['0', '4', '5', '31', '32', '47', '48', '63'],
       );
-      expect(layout.blockFillColor, const Color(0xff333333));
-      expect(layout.blockStrokeColor, const Color(0xffe0dfdf));
+      expect(layout.blockFillColor, const Color(0xff2c2c2e));
+      expect(layout.blockStrokeColor, const Color(0xff4c4c50));
     },
   );
 

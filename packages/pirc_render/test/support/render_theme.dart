@@ -14,6 +14,7 @@ ThemeData renderTestTheme([Brightness brightness = Brightness.light]) {
     'line.hairline',
     'line.strong',
     'status.danger',
+    'surface.page',
     'surface.subtle',
     'text.muted',
     'text.primary',

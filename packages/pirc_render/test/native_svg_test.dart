@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_render/pirc_render.dart';
-import 'package:pirc_render/src/native_svg.dart';
 
 import 'support/render_theme.dart';
 
@@ -123,16 +122,9 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(_picture, findsOneWidget, reason: source);
           expect(tester.getSize(find.byType(SvgPicture)), const Size(120, 60));
-          await tester.tap(find.text('Show source'));
-          await tester.pumpAndSettle();
-          expect(find.byType(SvgPicture), findsNothing);
-          expect(
-            tester.widget<NativeCodeBlock>(find.byType(NativeCodeBlock)).source,
-            contains('fill="#36c"'),
-          );
-          await tester.tap(find.text('Show picture'));
-          await tester.pumpAndSettle();
-          expect(find.byType(SvgPicture), findsOneWidget);
+          // Nothing but the picture: no header, no frame, no source.
+          expect(find.byType(NativeCodeBlock), findsNothing);
+          expect(find.textContaining('svg'), findsNothing);
           await tester.pumpWidget(const SizedBox());
         }
       });
@@ -168,12 +160,68 @@ void main() {
     });
   }
 
+  test('a picture lies on paper only where it could not be read', () {
+    Color? paper(String inside, Brightness brightness, {String root = ''}) =>
+        NativeSvg.of(
+          '<svg viewBox="0 0 100 50" $root>$inside</svg>',
+        )!.paper(brightness);
+    const white = Color(0xffffffff);
+    for (final (inside, root, dark, light) in [
+      // No colour of its own is black.
+      ('<path d="M0 0h9v9z"/>', '', true, false),
+      ('<text>a</text>', 'fill="#eee"', false, true),
+      ('<circle r="4" fill="#3b6fd4"/>', '', false, false),
+      ('<circle r="4" fill="currentColor"/>', '', false, false),
+      ('<circle r="4" fill="none" stroke="#222"/>', '', true, false),
+      (
+        '<g style="fill:#111"><rect width="5" height="5"/></g>',
+        '',
+        true,
+        false,
+      ),
+      // A ground under all of it, and one under a part.
+      (
+        '<rect width="100%" height="100%" fill="#201c37"/><text>a</text>',
+        '',
+        false,
+        false,
+      ),
+      ('<rect width="50" height="50" fill="#201c37"/>', '', true, false),
+      ('<rect width="100" height="50" opacity=".1"/>', '', true, false),
+      (
+        '<defs><rect width="100" height="50" fill="#fff"/>'
+            '<linearGradient id="g"><stop stop-color="#101010"/>'
+            '</linearGradient></defs><circle r="9" fill="url(#g)"/>',
+        '',
+        true,
+        false,
+      ),
+    ]) {
+      expect(
+        paper(inside, Brightness.dark, root: root),
+        dark ? white : null,
+        reason: 'dark: $inside',
+      );
+      expect(
+        paper(inside, Brightness.light, root: root) != null,
+        light,
+        reason: 'light: $inside',
+      );
+    }
+    for (final brightness in Brightness.values) {
+      expect(
+        paper('<path d="M0 0"/>', brightness, root: 'style="background:#fed"'),
+        const Color(0xffffeedd),
+      );
+    }
+  });
+
   testWidgets('a picture fits its place, wide or tall', (tester) async {
     for (final (source, small, size) in [
-      ('<svg width="4000" height="2000"></svg>', false, const Size(376, 188)),
+      ('<svg width="4000" height="2000"></svg>', false, const Size(400, 200)),
       ('<svg viewBox="0 0 10 20"></svg>', false, const Size(240, 480)),
       ('<svg viewBox="0 0 10 20"></svg>', true, const Size(100, 200)),
-      ('<svg viewBox="0 0 20 10"></svg>', false, const Size(376, 188)),
+      ('<svg viewBox="0 0 20 10"></svg>', false, const Size(400, 200)),
     ]) {
       await _pump(tester, source, chat: small, onOpen: (_, _) {});
       expect(tester.getSize(find.byType(SvgPicture)), size, reason: source);
@@ -185,15 +233,17 @@ void main() {
     await _pump(tester, _box, onOpen: (_, picture) => opened = picture);
     await tester.tap(find.byType(SvgPicture));
     expect(opened!.name, 'A box');
+    expect(opened!.source, contains('fill="#36c"'));
     await tester.pumpWidget(
       MaterialApp(
+        theme: renderTestTheme(),
         home: Center(child: Builder(builder: opened!.builder)),
       ),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     // As large as the screen, not as in the message.
-    expect(tester.getSize(find.byType(SvgPicture)).width, 776);
+    expect(tester.getSize(find.byType(SvgPicture)).width, 800);
   });
 
   testWidgets('a diagram in a chat is a small picture that opens large', (

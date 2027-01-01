@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -7,31 +8,6 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:markdown/markdown.dart' as md;
 
 import 'kanban_model.dart';
-
-const _baseColumnPalette = <(double, double, double)>[
-  (210, 20, 83.0392156863),
-  (248.8235294118, 89.4736842105, 81.2745098039),
-  (278.8235294118, 89.4736842105, 81.2745098039),
-  (308.8235294118, 89.4736842105, 81.2745098039),
-  (338.8235294118, 89.4736842105, 81.2745098039),
-  (8.8235294118, 89.4736842105, 81.2745098039),
-  (68.8235294118, 89.4736842105, 85),
-  (128.8235294118, 89.4736842105, 81.2745098039),
-  (158.8235294118, 89.4736842105, 81.2745098039),
-  (188.8235294118, 89.4736842105, 81.2745098039),
-];
-const _darkColumnPalette = <(double, double, double)>[
-  (321.6393442623, 65.5913978495, 28.2352941176),
-  (194.4, 16.5562913907, 39.6078431373),
-  (23.0769230769, 49.0566037736, 30.7843137255),
-  (0, 83.3333333333, 33.5294117647),
-  (289.1666666667, 100, 24.1176470588),
-  (35.1315789474, 98.7012987013, 40.1960784314),
-  (106.1538461538, 84.4155844156, 25.0980392157),
-  (235, 21.4285714286, 20.9803921569),
-  (217.8378378378, 100, 31.7647058824),
-  (202.4516129032, 98.7261146496, 40.7843137255),
-];
 
 class NativeKanbanCardLayout {
   const NativeKanbanCardLayout({
@@ -128,7 +104,7 @@ NativeMermaidKanbanLayout layoutNativeMermaidKanban(
   const cardGap = 5.0;
   const outerPadding = 8.0;
   const columnTop = -300.0;
-  final textColor = dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
+  final textColor = DiagramColors.ink(dark);
   final font = fontFamily;
   final titleStyle = TextStyle(
     fontFamily: font,
@@ -281,7 +257,7 @@ NativeMermaidKanbanLayout layoutNativeMermaidKanban(
     dark: dark,
     fontFamily: font,
     background: dark ? const Color(0xff333333) : const Color(0xffffffff),
-    borderColor: dark ? const Color(0xffcccccc) : const Color(0xff4176e6),
+    borderColor: DiagramColors.border(dark),
     textColor: textColor,
   );
 }
@@ -518,36 +494,4 @@ Color? _priorityColor(String? priority) => switch (priority) {
   _ => null,
 };
 
-Color _columnFill(int index, bool dark) {
-  final palette = dark ? _darkColumnPalette : _baseColumnPalette;
-  final color = palette[index % palette.length];
-  return _fromHsl(color.$1, color.$2, color.$3);
-}
-
-Color _fromHsl(double hue, double saturation, double lightness) {
-  final h = (hue % 360) / 360;
-  final s = saturation / 100;
-  final l = lightness / 100;
-  if (s == 0) {
-    final gray = (l * 255).round();
-    return Color.fromARGB(255, gray, gray, gray);
-  }
-  final q = l < .5 ? l * (1 + s) : l + s - l * s;
-  final p = 2 * l - q;
-  double channel(double t) {
-    var value = t;
-    if (value < 0) value += 1;
-    if (value > 1) value -= 1;
-    if (value < 1 / 6) return p + (q - p) * 6 * value;
-    if (value < 1 / 2) return q;
-    if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
-    return p;
-  }
-
-  return Color.fromARGB(
-    255,
-    (channel(h + 1 / 3) * 255).round(),
-    (channel(h) * 255).round(),
-    (channel(h - 1 / 3) * 255).round(),
-  );
-}
+Color _columnFill(int index, bool dark) => DiagramColors.soft(index, dark);

@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
@@ -131,7 +132,7 @@ NativeMermaidArchitectureLayout layoutNativeMermaidArchitecture(
     throw FormatException(tr("Architecture viewport width must be positive"));
   }
 
-  final textColor = dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
+  final textColor = DiagramColors.ink(dark);
   final groupTitleStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 13,

@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -389,8 +390,7 @@ class _NativeMermaidPacketPalette {
 
   final bool dark;
 
-  Color get blockFill =>
-      dark ? const Color(0xff333333) : const Color(0xffefefef);
-  Color get blockStroke => dark ? const Color(0xffe0dfdf) : Colors.black;
-  Color get text => dark ? const Color(0xffe0dfdf) : Colors.black;
+  Color get blockFill => DiagramColors.fill(dark);
+  Color get blockStroke => DiagramColors.border(dark);
+  Color get text => DiagramColors.ink(dark);
 }

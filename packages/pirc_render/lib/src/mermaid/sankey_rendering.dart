@@ -91,12 +91,11 @@ class NativeMermaidSankeyPainter extends CustomPainter {
     for (final flow in layout.flows) {
       final startX = flow.path.getBounds().left;
       final endX = flow.path.getBounds().right;
-      final start = flow.sourceColor.withValues(alpha: 0.5);
-      final end = flow.targetColor.withValues(alpha: 0.5);
+      final start = flow.sourceColor.withValues(alpha: 0.35);
+      final end = flow.targetColor.withValues(alpha: 0.35);
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(1, flow.width)
-        ..blendMode = BlendMode.multiply
         ..shader = LinearGradient(
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,

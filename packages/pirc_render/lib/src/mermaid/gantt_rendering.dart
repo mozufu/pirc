@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -396,29 +397,19 @@ class NativeGanttPainter extends CustomPainter {
     canvas.scale(size.width / layout.size.width);
     final height = layout.size.height;
     final titleColor = dark ? const Color(0xfff9fffe) : const Color(0xff060504);
-    final outside = dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
+    final outside = DiagramColors.ink(dark);
     final grid = Paint()
-      ..color = (dark ? const Color(0xfff9fafb) : const Color(0xff0f1115))
+      ..color = DiagramColors.border(dark)
       ..strokeWidth = 1;
     for (final rect in layout.exclusions) {
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..color = dark ? const Color(0xff9f9758) : const Color(0xffeeeeee),
-      );
+      canvas.drawRect(rect, Paint()..color = DiagramColors.fill(dark));
     }
     for (final item in layout.tasks) {
       final section = item.task.sectionIndex % 4;
-      final band = dark
-          ? section.isEven
-                ? const Color(0xffb4ac76)
-                : const Color(0xff333333)
-          : section.isEven
-          ? const Color(0xfff9fafb)
-          : Colors.white;
+      final band = DiagramColors.fill(dark);
       canvas.drawRect(
         Rect.fromLTWH(0, item.bounds.top - 2, layout.size.width - 37.5, 24),
-        Paint()..color = band.withValues(alpha: .2),
+        Paint()..color = band.withValues(alpha: section.isEven ? .5 : 0),
       );
     }
     for (final tick in layout.ticks) {
@@ -437,27 +428,14 @@ class NativeGanttPainter extends CustomPainter {
       final active = flags.contains(NativeMermaidGanttTaskStatus.active),
           done = flags.contains(NativeMermaidGanttTaskStatus.done),
           critical = flags.contains(NativeMermaidGanttTaskStatus.critical);
-      var fill = dark ? const Color(0xff595c5c) : const Color(0xffedf3fe);
-      var stroke = dark ? Colors.white : const Color(0xff4176e6);
-      if (active) {
-        fill = dark ? const Color(0xff81b1db) : Colors.white;
-        stroke = critical
-            ? dark
-                  ? const Color(0xffe83737)
-                  : const Color(0xffff8888)
-            : dark
-            ? Colors.white
-            : const Color(0xffedf3fe);
-      } else if (done) {
-        fill = const Color(0xffd3d3d3);
-        stroke = critical
-            ? dark
-                  ? const Color(0xffe83737)
-                  : const Color(0xffff8888)
-            : const Color(0xff808080);
-      } else if (critical) {
-        fill = dark ? const Color(0xffe83737) : Colors.red;
-        stroke = dark ? const Color(0xffe83737) : const Color(0xffff8888);
+      final hue = critical ? 7 : 0;
+      var fill = DiagramColors.soft(hue, dark);
+      var stroke = DiagramColors.mark(hue, dark);
+      if (done) {
+        fill = DiagramColors.fill(dark);
+        if (!critical) stroke = DiagramColors.border(dark);
+      } else if (!active && !critical) {
+        stroke = stroke.withValues(alpha: 0);
       }
       canvas.save();
       if (item.task.isMilestone) {
@@ -479,12 +457,7 @@ class NativeGanttPainter extends CustomPainter {
           ..strokeWidth = 2,
       );
       canvas.restore();
-      final inside = dark ? Colors.white : const Color(0xff0f1115);
-      final labelColor = item.anchor == TextAlign.center
-          ? done
-                ? const Color(0xff0f1115)
-                : inside
-          : outside;
+      final labelColor = outside;
       _label(
         canvas,
         item.task.label,
@@ -534,7 +507,7 @@ class NativeGanttPainter extends CustomPainter {
         Offset(x, 25),
         Offset(x, height - 25),
         Paint()
-          ..color = dark ? const Color(0xffdb5757) : Colors.red
+          ..color = DiagramColors.mark(7, dark)
           ..strokeWidth = 2,
       );
     }

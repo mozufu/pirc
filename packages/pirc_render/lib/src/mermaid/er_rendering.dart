@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'diagram_colors.dart';
 import 'er_diagram.dart';
 import 'flowchart.dart';
 
@@ -247,10 +248,10 @@ class _ErPainter extends CustomPainter {
   final NativeMermaidErDiagramLayout layout;
   final bool dark;
   final String? family;
-  Color get ink => dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
-  Color get border => dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get line => dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  Color get fill => dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
+  Color get ink => DiagramColors.ink(dark);
+  Color get border => DiagramColors.border(dark);
+  Color get line => DiagramColors.line(dark);
+  Color get fill => DiagramColors.fill(dark);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -353,15 +354,7 @@ class _ErPainter extends CustomPainter {
           rect.width,
           entity.rowHeight,
         );
-        canvas.drawRect(
-          rowRect,
-          Paint()
-            ..color = (dark
-                ? (row % 2 == 0
-                      ? const Color(0xff2c2d2d)
-                      : const Color(0xff060606))
-                : Colors.white),
-        );
+        canvas.drawRect(rowRect, Paint()..color = DiagramColors.label(dark));
         canvas.drawRect(rowRect, rowStroke);
         final value = entity.entity.attributes[row];
         final fields = [
@@ -426,7 +419,11 @@ class _ErPainter extends CustomPainter {
       ..moveTo(x, -9)
       ..lineTo(x, 9);
     void circle(double x) {
-      canvas.drawCircle(Offset(x, 0), 6, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        Offset(x, 0),
+        6,
+        Paint()..color = DiagramColors.label(dark),
+      );
       canvas.drawCircle(Offset(x, 0), 6, stroke);
     }
 

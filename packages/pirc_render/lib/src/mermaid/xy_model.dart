@@ -105,7 +105,7 @@ class NativeMermaidXYChartSeries {
 /// Parsed subset of Mermaid 11.17.2 `xychart-beta` source.
 ///
 /// This keeps data in source order. The chart layout stage derives x coordinates,
-/// inferred y domains, palette colors and SVG user-unit geometry.
+/// inferred y domains, SVG user-unit geometry.
 class NativeMermaidXYChartDiagram {
   NativeMermaidXYChartDiagram({
     required this.title,
@@ -137,38 +137,4 @@ class NativeMermaidXYChartDiagram {
     }
     return parts.join('. ');
   }
-}
-
-class NativeMermaidXYChartPalette {
-  const NativeMermaidXYChartPalette._();
-
-  static const lightBackground = Color(0xFFFFFFFF);
-  static const lightText = Color(0xFF0F1115);
-  static const lightSeries = <Color>[
-    Color(0xFFFFF4DD),
-    Color(0xFFFFD8B1),
-    Color(0xFFFFA07A),
-    Color(0xFFECEFF1),
-    Color(0xFFD6DBDF),
-    Color(0xFFC3E0A8),
-    Color(0xFFFFB6A4),
-    Color(0xFFFFD74D),
-    Color(0xFF738FA7),
-    Color(0xFFFFFFF0),
-  ];
-
-  static const darkBackground = Color(0xFF333333);
-  static const darkText = Color(0xFFE0DFDF);
-  static const darkSeries = <Color>[
-    Color(0xFF3498DB),
-    Color(0xFF2ECC71),
-    Color(0xFFE74C3C),
-    Color(0xFFF1C40F),
-    Color(0xFFBDC3C7),
-    Color(0xFFFFFFFF),
-    Color(0xFF34495E),
-    Color(0xFF9B59B6),
-    Color(0xFF1ABC9C),
-    Color(0xFFE67E22),
-  ];
 }

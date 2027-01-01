@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 // D3 Sankey breadth/relaxation logic adapted from d3-sankey 0.12.3.
 // Copyright 2015 Mike Bostock; BSD-3-Clause, see D3_SANKEY_LICENSE.txt.
@@ -237,9 +238,9 @@ NativeSankeyLayout layoutNativeMermaidSankey(
     fontFamily: fontFamily,
     fontSize: 14,
     height: kTextHeightNone,
-    color: dark ? const Color(0xffcccccc) : const Color(0xff333333),
+    color: DiagramColors.ink(dark),
   );
-  final colors = _tableau10;
+  final colors = [for (var i = 0; i < 8; i++) DiagramColors.mark(i, dark)];
   final rawNodeBounds = <_Node, Rect>{
     for (final node in nodes)
       node: Rect.fromLTRB(node.x0, node.y0, node.x1, node.y1),
@@ -593,16 +594,3 @@ void _computeLinkBreadths(List<_Node> nodes) {
     }
   }
 }
-
-const _tableau10 = <Color>[
-  Color(0xff4e79a7),
-  Color(0xfff28e2c),
-  Color(0xffe15759),
-  Color(0xff76b7b2),
-  Color(0xff59a14f),
-  Color(0xffedc949),
-  Color(0xffaf7aa1),
-  Color(0xffff9da7),
-  Color(0xff9c755f),
-  Color(0xffbab0ab),
-];

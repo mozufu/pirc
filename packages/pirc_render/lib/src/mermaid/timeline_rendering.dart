@@ -4,9 +4,9 @@ import '../render_l10n.dart';
 // native text metrics; product code never reads reference fixtures or SVGs.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'classic_palette.dart';
 import 'timeline_model.dart';
 import 'timeline_node.dart';
+import 'diagram_colors.dart';
 
 class NativeTimelineTypography
     extends ThemeExtension<NativeTimelineTypography> {
@@ -142,7 +142,7 @@ NativeTimelineLayout layoutNativeMermaidTimeline(
     letterSpacing: letterSpacing,
     fontWeight: FontWeight.w400,
     fontVariations: const [FontVariation('opsz', 13)],
-    color: dark ? const Color(0xffd3d3d3) : const Color(0xff0f1115),
+    color: DiagramColors.ink(dark),
   );
   final nodes = <NativeTimelinePlacedNode>[];
   final connectors = <NativeTimelineConnector>[];
@@ -468,16 +468,7 @@ NativeTimelineLayout layoutNativeMermaidTimeline(
   );
 }
 
-Color _timelineTextColor(bool dark) =>
-    dark ? const Color(0xffd3d3d3) : const Color(0xff0f1115);
-Color _brightness(Color color, bool enabled) => !enabled
-    ? color
-    : Color.fromARGB(
-        (color.a * 255).round(),
-        (color.r * 255 * 1.2).round().clamp(0, 255),
-        (color.g * 255 * 1.2).round().clamp(0, 255),
-        (color.b * 255 * 1.2).round().clamp(0, 255),
-      );
+Color _timelineTextColor(bool dark) => DiagramColors.ink(dark);
 
 class NativeMermaidTimeline extends StatelessWidget {
   const NativeMermaidTimeline({
@@ -558,10 +549,7 @@ class NativeMermaidTimeline extends StatelessWidget {
                                     maxLines: 1,
                                     textScaler: TextScaler.noScaling,
                                     style: layout.textStyle.copyWith(
-                                      color: _brightness(
-                                        _timelineTextColor(dark),
-                                        node.event,
-                                      ),
+                                      color: _timelineTextColor(dark),
                                     ),
                                   ),
                                 ),
@@ -636,7 +624,7 @@ class NativeTimelinePainter extends CustomPainter {
             base + perpendicular * 2 * line.width,
             tip,
           ], true),
-          Paint()..color = Colors.black,
+          Paint()..color = DiagramColors.line(layout.dark),
         );
       }
     }
@@ -651,11 +639,7 @@ class NativeTimelinePainter extends CustomPainter {
       canvas.translate(node.position.dx, node.position.dy);
       canvas.drawPath(
         node.geometry.backgroundPath,
-        Paint()
-          ..color = _brightness(
-            mermaidClassicSectionColor(node.colorIndex, layout.dark),
-            node.event,
-          ),
+        Paint()..color = DiagramColors.soft(node.colorIndex, layout.dark),
       );
       if (node.geometry.bottomRulePath != null) {
         canvas.drawPath(
@@ -663,10 +647,7 @@ class NativeTimelinePainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3
-            ..color = _brightness(
-              mermaidClassicInverseColor(node.colorIndex, layout.dark),
-              node.event,
-            ),
+            ..color = DiagramColors.mark(node.colorIndex, layout.dark),
         );
       }
       canvas.restore();

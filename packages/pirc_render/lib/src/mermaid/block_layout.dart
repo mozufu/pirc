@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -70,7 +71,7 @@ NativeMermaidBlockLayout layoutNativeMermaidBlock(
   final style = TextStyle(
     fontFamily: fontFamily,
     fontSize: fontSize,
-    color: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+    color: DiagramColors.ink(dark),
     letterSpacing: 0,
   );
   final root = _measure(diagram.root, style, padding);

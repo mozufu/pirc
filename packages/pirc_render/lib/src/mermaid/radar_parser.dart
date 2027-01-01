@@ -46,233 +46,239 @@ NativeMermaidRadarDiagram parseNativeMermaidRadar(String source) {
     }
     if (trimmed.startsWith('%%')) continue;
 
-    final statement = _stripInlineComment(trimmed).trim();
-    if (statement.isEmpty) continue;
-    if (!sawHeader) {
-      if (statement != 'radar-beta') {
-        throw FormatException(
-          tr("Expected radar-beta header, found: {0}", [statement]),
-          source,
-          lineNumber,
-        );
-      }
-      sawHeader = true;
-      continue;
-    }
-
-    final titleMatch = RegExp(
-      r'^title\s+(.+)$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (titleMatch != null) {
-      if (titleSeen) {
-        throw FormatException(tr("Duplicate radar title"), source, lineNumber);
-      }
-      titleSeen = true;
-      title = _decodeRadarTitle(titleMatch[1]!, source, lineNumber);
-      continue;
-    }
-
-    final accTitleMatch = RegExp(
-      r'^accTitle\s*:\s*(.*)$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (accTitleMatch != null) {
-      accessibleTitle = _decodeOptionalText(
-        accTitleMatch[1]!,
-        source,
-        lineNumber,
-      );
-      continue;
-    }
-    final accDescriptionMatch = RegExp(
-      r'^accDescr\s*:\s*(.*)$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (accDescriptionMatch != null) {
-      accessibleDescription = _decodeOptionalText(
-        accDescriptionMatch[1]!,
-        source,
-        lineNumber,
-      );
-      continue;
-    }
-    if (RegExp(
-      r'^accDescr\s*\{\s*$',
-      caseSensitive: false,
-    ).hasMatch(statement)) {
-      final body = <String>[];
-      var closed = false;
-      while (++index < lines.length) {
-        final row = lines[index];
-        final close = row.indexOf('}');
-        if (close >= 0) {
-          body.add(row.substring(0, close));
-          if (_stripInlineComment(row.substring(close + 1)).trim().isNotEmpty) {
-            throw FormatException(
-              tr("Unexpected text after accDescr block"),
-              source,
-              index + 1,
-            );
-          }
-          closed = true;
-          break;
+    for (final statement in _radarStatements(_stripInlineComment(trimmed))) {
+      if (!sawHeader) {
+        if (statement != 'radar-beta' && statement != 'radar') {
+          throw FormatException(
+            tr("Expected radar-beta header, found: {0}", [statement]),
+            source,
+            lineNumber,
+          );
         }
-        body.add(row);
+        sawHeader = true;
+        continue;
       }
-      if (!closed) {
-        throw FormatException(
-          tr("Unclosed accDescr block"),
-          source,
-          lineNumber,
-        );
-      }
-      accessibleDescription = body.join('\n').trim();
-      continue;
-    }
 
-    final axisMatch = RegExp(
-      r'^axis\s+([A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)(?:\s*\[\s*(.+?)\s*\])?\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (axisMatch != null) {
-      final name = axisMatch[1]!;
-      if (axes.length >= 24) {
-        throw FormatException(
-          tr("Radar supports at most 24 axes"),
-          source,
-          lineNumber,
-        );
+      final titleMatch = RegExp(
+        r'^title\s+(.+)$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (titleMatch != null) {
+        if (titleSeen) {
+          throw FormatException(
+            tr("Duplicate radar title"),
+            source,
+            lineNumber,
+          );
+        }
+        titleSeen = true;
+        title = _decodeRadarTitle(titleMatch[1]!, source, lineNumber);
+        continue;
       }
-      if (!axisNames.add(name)) {
-        throw FormatException(
-          tr("Duplicate radar axis: {0}", [name]),
-          source,
-          lineNumber,
-        );
-      }
-      final rawLabel = axisMatch[2];
-      axes.add(
-        NativeMermaidRadarAxis(
-          name: name,
-          label: rawLabel == null
-              ? name
-              : _decodeRadarLabel(rawLabel, source, lineNumber),
-        ),
-      );
-      continue;
-    }
 
-    final curveMatch = RegExp(
-      r'^curve\s+([A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)(?:\s*\[\s*(.+?)\s*\])?\s*\{(.*)\}\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (curveMatch != null) {
-      final name = curveMatch[1]!;
-      if (curves.length >= 12) {
-        throw FormatException(
-          tr("Radar supports at most 12 curves"),
+      final accTitleMatch = RegExp(
+        r'^accTitle\s*:\s*(.*)$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (accTitleMatch != null) {
+        accessibleTitle = _decodeOptionalText(
+          accTitleMatch[1]!,
           source,
           lineNumber,
         );
+        continue;
       }
-      if (!curveNames.add(name)) {
-        throw FormatException(
-          tr("Duplicate radar curve: {0}", [name]),
+      final accDescriptionMatch = RegExp(
+        r'^accDescr\s*:\s*(.*)$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (accDescriptionMatch != null) {
+        accessibleDescription = _decodeOptionalText(
+          accDescriptionMatch[1]!,
           source,
           lineNumber,
         );
+        continue;
       }
-      final label = curveMatch[2] == null
-          ? name
-          : _decodeRadarLabel(curveMatch[2]!, source, lineNumber);
-      final entries = _parseCurveEntries(
-        curveMatch[3]!,
-        axes,
+      if (RegExp(
+        r'^accDescr\s*\{\s*$',
+        caseSensitive: false,
+      ).hasMatch(statement)) {
+        final body = <String>[];
+        var closed = false;
+        while (++index < lines.length) {
+          final row = lines[index];
+          final close = row.indexOf('}');
+          if (close >= 0) {
+            body.add(row.substring(0, close));
+            if (_stripInlineComment(
+              row.substring(close + 1),
+            ).trim().isNotEmpty) {
+              throw FormatException(
+                tr("Unexpected text after accDescr block"),
+                source,
+                index + 1,
+              );
+            }
+            closed = true;
+            break;
+          }
+          body.add(row);
+        }
+        if (!closed) {
+          throw FormatException(
+            tr("Unclosed accDescr block"),
+            source,
+            lineNumber,
+          );
+        }
+        accessibleDescription = body.join('\n').trim();
+        continue;
+      }
+
+      final axisMatch = RegExp(
+        r'^axis\s+([A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)(?:\s*\[\s*(.+?)\s*\])?\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (axisMatch != null) {
+        final name = axisMatch[1]!;
+        if (axes.length >= 24) {
+          throw FormatException(
+            tr("Radar supports at most 24 axes"),
+            source,
+            lineNumber,
+          );
+        }
+        if (!axisNames.add(name)) {
+          throw FormatException(
+            tr("Duplicate radar axis: {0}", [name]),
+            source,
+            lineNumber,
+          );
+        }
+        final rawLabel = axisMatch[2];
+        axes.add(
+          NativeMermaidRadarAxis(
+            name: name,
+            label: rawLabel == null
+                ? name
+                : _decodeRadarLabel(rawLabel, source, lineNumber),
+          ),
+        );
+        continue;
+      }
+
+      final curveMatch = RegExp(
+        r'^curve\s+([A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)(?:\s*\[\s*(.+?)\s*\])?\s*\{(.*)\}\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (curveMatch != null) {
+        final name = curveMatch[1]!;
+        if (curves.length >= 12) {
+          throw FormatException(
+            tr("Radar supports at most 12 curves"),
+            source,
+            lineNumber,
+          );
+        }
+        if (!curveNames.add(name)) {
+          throw FormatException(
+            tr("Duplicate radar curve: {0}", [name]),
+            source,
+            lineNumber,
+          );
+        }
+        final label = curveMatch[2] == null
+            ? name
+            : _decodeRadarLabel(curveMatch[2]!, source, lineNumber);
+        final entries = _parseCurveEntries(
+          curveMatch[3]!,
+          axes,
+          source,
+          lineNumber,
+        );
+        curves.add(
+          NativeMermaidRadarCurve(name: name, label: label, entries: entries),
+        );
+        continue;
+      }
+
+      final showLegendMatch = RegExp(
+        r'^showLegend\s+(true|false)\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (showLegendMatch != null) {
+        options = _copyRadarOptions(
+          options,
+          showLegend: showLegendMatch[1]!.toLowerCase() == 'true',
+        );
+        continue;
+      }
+
+      final ticksMatch = RegExp(
+        r'^ticks\s+(?:0|[1-9]\d*)\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (ticksMatch != null) {
+        final rawTicks = int.parse(statement.split(RegExp(r'\s+')).last);
+        if (rawTicks > 100000) {
+          throw FormatException(
+            tr("Radar ticks exceed the supported source bound"),
+            source,
+            lineNumber,
+          );
+        }
+        // Mermaid 11.17.2 clamps requests above 32 ticks in its DB.
+        options = _copyRadarOptions(
+          options,
+          ticks: rawTicks.clamp(0, 32).toInt(),
+        );
+        continue;
+      }
+
+      final maxMatch = RegExp(
+        r'^max\s+(\d+(?:\.\d+)?)\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (maxMatch != null) {
+        options = _copyRadarOptions(
+          options,
+          max: _parseRadarNumber(maxMatch[1]!, source, lineNumber),
+          setMax: true,
+        );
+        continue;
+      }
+      final minMatch = RegExp(
+        r'^min\s+(\d+(?:\.\d+)?)\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (minMatch != null) {
+        options = _copyRadarOptions(
+          options,
+          min: _parseRadarNumber(minMatch[1]!, source, lineNumber),
+        );
+        continue;
+      }
+      final graticuleMatch = RegExp(
+        r'^graticule\s+(circle|polygon)\s*$',
+        caseSensitive: false,
+      ).firstMatch(statement);
+      if (graticuleMatch != null) {
+        options = _copyRadarOptions(
+          options,
+          graticule: graticuleMatch[1]!.toLowerCase() == 'polygon'
+              ? NativeMermaidRadarGraticule.polygon
+              : NativeMermaidRadarGraticule.circle,
+        );
+        continue;
+      }
+
+      throw FormatException(
+        tr("Unsupported or invalid native radar statement: {0}", [statement]),
         source,
         lineNumber,
       );
-      curves.add(
-        NativeMermaidRadarCurve(name: name, label: label, entries: entries),
-      );
-      continue;
     }
-
-    final showLegendMatch = RegExp(
-      r'^showLegend\s+(true|false)\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (showLegendMatch != null) {
-      options = _copyRadarOptions(
-        options,
-        showLegend: showLegendMatch[1]!.toLowerCase() == 'true',
-      );
-      continue;
-    }
-
-    final ticksMatch = RegExp(
-      r'^ticks\s+(?:0|[1-9]\d*)\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (ticksMatch != null) {
-      final rawTicks = int.parse(statement.split(RegExp(r'\s+')).last);
-      if (rawTicks > 100000) {
-        throw FormatException(
-          tr("Radar ticks exceed the supported source bound"),
-          source,
-          lineNumber,
-        );
-      }
-      // Mermaid 11.17.2 clamps requests above 32 ticks in its DB.
-      options = _copyRadarOptions(
-        options,
-        ticks: rawTicks.clamp(0, 32).toInt(),
-      );
-      continue;
-    }
-
-    final maxMatch = RegExp(
-      r'^max\s+(\d+(?:\.\d+)?)\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (maxMatch != null) {
-      options = _copyRadarOptions(
-        options,
-        max: _parseRadarNumber(maxMatch[1]!, source, lineNumber),
-        setMax: true,
-      );
-      continue;
-    }
-    final minMatch = RegExp(
-      r'^min\s+(\d+(?:\.\d+)?)\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (minMatch != null) {
-      options = _copyRadarOptions(
-        options,
-        min: _parseRadarNumber(minMatch[1]!, source, lineNumber),
-      );
-      continue;
-    }
-    final graticuleMatch = RegExp(
-      r'^graticule\s+(circle|polygon)\s*$',
-      caseSensitive: false,
-    ).firstMatch(statement);
-    if (graticuleMatch != null) {
-      options = _copyRadarOptions(
-        options,
-        graticule: graticuleMatch[1]!.toLowerCase() == 'polygon'
-            ? NativeMermaidRadarGraticule.polygon
-            : NativeMermaidRadarGraticule.circle,
-      );
-      continue;
-    }
-
-    throw FormatException(
-      tr("Unsupported or invalid native radar statement: {0}", [statement]),
-      source,
-      lineNumber,
-    );
   }
 
   if (!sawHeader) throw FormatException(tr("Expected radar-beta header"));
@@ -505,6 +511,31 @@ String _decodeOptionalText(String raw, String source, int line) {
     return _decodeRadarLabel(value, source, line);
   }
   return value;
+}
+
+/// `axis a, b["B"]` and `curve x{1, 2}, y{3, 4}` say several things in one line.
+Iterable<String> _radarStatements(String line) sync* {
+  final text = line.trim();
+  final list = RegExp(
+    r'^(axis|curve)\s+',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (list == null) {
+    if (text.isNotEmpty) yield text;
+    return;
+  }
+  var start = list.end, depth = 0, quoted = false;
+  for (var i = start; i <= text.length; i++) {
+    final end = i == text.length;
+    final char = end ? ',' : text[i];
+    if (char == '"') quoted = !quoted;
+    if (!quoted && '[{'.contains(char)) depth++;
+    if (!quoted && ']}'.contains(char)) depth--;
+    if (end || (char == ',' && !quoted && depth == 0)) {
+      yield '${list.group(1)} ${text.substring(start, i).trim()}';
+      start = i + 1;
+    }
+  }
 }
 
 String _stripInlineComment(String line) {

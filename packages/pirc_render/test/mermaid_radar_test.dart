@@ -23,6 +23,17 @@ Map<String, dynamic> _webCapture(String id, String colorScheme) {
 }
 
 void main() {
+  test('one line may name several axes and curves', () {
+    final diagram = parseNativeMermaidRadar(
+      'radar\naxis a["A, first"], b, c["C"]\ncurve x["X"]{1, 2, 3}, y{3, 2, 1}',
+    );
+    expect(diagram.axes.map((axis) => axis.label), ['A, first', 'b', 'C']);
+    expect(diagram.curves.map((curve) => curve.entries), [
+      [1, 2, 3],
+      [3, 2, 1],
+    ]);
+  });
+
   final oracle = _readJson(
     '../../fixtures/mobile-parity/mermaid-radar-oracle.json',
   );
@@ -293,8 +304,8 @@ curve C{1, 2, 3}
           );
         }
         expect(layout.legendLabels, ['Current', 'Target']);
-        expect(layout.curves.first.color, const Color(0xff74a2f7));
-        expect(layout.axisColor, const Color(0xff81858c));
+        expect(layout.curves.first.color, const Color(0xff257de0));
+        expect(layout.axisColor, const Color(0xff8b9097));
       },
     );
 
@@ -328,10 +339,10 @@ curve C{1, 2, 3}
       expect(layout.viewBoxSize, const Size(700, 700));
       expect(layout.size, const Size(700, 700));
       expect(layout.legendLabels, ['Fire mage', 'Stone knight']);
-      expect(layout.curves.first.color, const Color(0xff1f2020));
-      expect(layout.curves[1].color, const Color(0xff0b0000));
-      expect(layout.axisColor, const Color(0xffd3d3d3));
-      expect(layout.textColor, const Color(0xffcccccc));
+      expect(layout.curves.first.color, const Color(0xff338ced));
+      expect(layout.curves[1].color, const Color(0xffe76624));
+      expect(layout.axisColor, const Color(0xff8a8e94));
+      expect(layout.textColor, const Color(0xfff9fafb));
     });
   });
 

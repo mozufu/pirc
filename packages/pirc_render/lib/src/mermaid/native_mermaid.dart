@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'package:flutter/material.dart';
 import '../native_picture.dart';
@@ -100,262 +101,317 @@ class _NativeMermaidState extends State<NativeMermaid> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     Widget? figure;
     String? error;
-    if (ready) {
+    final (:title, :body) = _withoutFrontMatter(source);
+    final plain = body.replaceAll(_settings, '');
+    // Settings a diagram cannot follow, such as a theme, do not keep it from
+    // being drawn.
+    for (final text in [body, if (plain != body) plain]) {
+      if (!ready || figure != null) break;
       try {
-        final kind = source
-            .split('\n')
-            .map((line) => line.trim())
-            .firstWhere(
-              (line) => line.isNotEmpty && !line.startsWith('%%'),
-              orElse: () => '',
-            );
-        if (RegExp(r'^(flowchart|graph)\s').hasMatch(kind)) {
-          figure = NativeMermaidFlowchart(
-            source: source,
-            dark: dark,
-            parsed: parseNativeMermaidFlowchart(source),
-          );
-        } else if (RegExp(
-          r'^requirementDiagram(?:\s|$)',
-          caseSensitive: false,
-        ).hasMatch(kind)) {
-          final diagram = parseNativeMermaidRequirement(source);
-          _release(
-            layoutNativeMermaidRequirement(diagram, dark: dark).painters,
-          );
-          figure = NativeMermaidRequirement(diagram: diagram, dark: dark);
-        } else if (RegExp(r'^packet(?:-beta)?(?:\s|$)').hasMatch(kind)) {
-          figure = NativeMermaidPacket(
-            diagram: parseNativeMermaidPacket(source),
-            dark: dark,
-          );
-        } else if (RegExp(r'^radar-beta(?:\s|$)').hasMatch(kind)) {
-          figure = NativeMermaidRadar(
-            diagram: parseNativeMermaidRadar(source),
-            dark: dark,
-          );
-        } else if (RegExp(r'^architecture(?:-beta)?(?:\s|$)').hasMatch(kind)) {
-          figure = NativeMermaidArchitecture(
-            diagram: parseNativeMermaidArchitecture(source),
-            dark: dark,
-          );
-        } else if (RegExp(
-          r'^C4(?:Context|Container|Component|Dynamic|Deployment)(?:\s|$)',
-        ).hasMatch(kind)) {
-          final diagram = parseNativeMermaidC4(source);
-          validateNativeC4Styles(diagram);
-          _release(
-            layoutNativeMermaidC4(
-              diagram,
-              screenWidth: MediaQuery.widthOf(context),
-              resolveColor: nativeC4Color,
-            ).painters,
-          );
-          figure = NativeMermaidC4(diagram: diagram, dark: dark);
-        } else if (RegExp(
-          r'^gitGraph\b',
-          caseSensitive: false,
-        ).hasMatch(kind)) {
-          final diagram = parseNativeMermaidGitGraph(source);
-          figure = NativeMermaidGitGraph(diagram: diagram, dark: dark);
-        } else if (kind.toLowerCase() == 'mindmap') {
-          final diagram = parseNativeMermaidMindmap(source);
-          layoutNativeMermaidMindmap(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily:
-                Theme.of(
-                  context,
-                ).extension<NativeMindmapTypography>()?.fontFamily ??
-                Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            letterSpacing:
-                Theme.of(
-                  context,
-                ).extension<NativeMindmapTypography>()?.labelLetterSpacing ??
-                0,
-          );
-          figure = NativeMermaidMindmap(diagram: diagram, dark: dark);
-        } else if (kind.startsWith('timeline')) {
-          final diagram = parseNativeMermaidTimeline(source);
-          final typography =
-              Theme.of(context).extension<NativeTimelineTypography>() ??
-              const NativeTimelineTypography();
-          layoutNativeMermaidTimeline(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily:
-                typography.fontFamily ??
-                Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            letterSpacing: typography.letterSpacing,
-            titleFontSize: typography.titleFontSize,
-            titleLetterSpacing: typography.titleLetterSpacing,
-            svgXHeight: typography.svgXHeight,
-          );
-          figure = NativeMermaidTimeline(diagram: diagram, dark: dark);
-        } else if (kind == 'sequenceDiagram') {
-          figure = NativeMermaidSequence(
-            source: source,
-            dark: dark,
-            parsed: parseNativeMermaidSequence(source),
-          );
-        } else if (kind == 'classDiagram' || kind == 'classDiagram-v2') {
-          figure = NativeMermaidClassDiagram(
-            source: source,
-            dark: dark,
-            parsed: parseNativeMermaidClassDiagram(source),
-          );
-        } else if (kind == 'erDiagram') {
-          figure = NativeMermaidErDiagram(
-            source: source,
-            dark: dark,
-            parsed: parseNativeMermaidErDiagram(source),
-          );
-        } else if (kind == 'stateDiagram-v2') {
-          figure = NativeMermaidStateDiagram(
-            source: source,
-            dark: dark,
-            parsed: parseNativeMermaidStateDiagram(source),
-          );
-        } else if (kind == 'quadrantChart') {
-          final diagram = parseNativeMermaidQuadrant(source);
-          layoutNativeMermaidQuadrant(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = NativeMermaidQuadrant(diagram: diagram, dark: dark);
-        } else if (RegExp(r'^xychart(?:-beta)?(?:\s|$)').hasMatch(kind)) {
-          final diagram = parseNativeMermaidXYChart(source);
-          layoutNativeMermaidXYChart(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = NativeMermaidXYChart(diagram: diagram, dark: dark);
-        } else if (kind == 'gantt') {
-          final diagram = parseNativeMermaidGantt(source, clock: clock);
-          final layout = layoutNativeMermaidGantt(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = NativeMermaidGantt(
-            diagram: diagram,
-            layout: layout,
-            dark: dark,
-            clock: clock,
-          );
-        } else if (RegExp(r'^pie(?:\s|$)').hasMatch(kind)) {
-          figure = NativeMermaidPie(
-            diagram: parseNativeMermaidPie(source),
-            dark: dark,
-          );
-        } else if (RegExp(r'^block(?:-beta)?$').hasMatch(kind)) {
-          final diagram = parseNativeMermaidBlock(source);
-          layoutNativeMermaidBlock(
-            diagram,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = NativeMermaidBlockChart(diagram: diagram, dark: dark);
-        } else if (kind == 'kanban') {
-          final board = parseNativeMermaidKanban(source);
-          layoutNativeMermaidKanban(
-            board,
-            width: MediaQuery.widthOf(context),
-            dark: dark,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = Align(
-            alignment: Alignment.topCenter,
-            child: NativeMermaidKanban(board: board, dark: dark),
-          );
-        } else if (RegExp(r'^sankey(?:-beta)?$').hasMatch(kind)) {
-          final diagram = parseNativeMermaidSankey(source);
-          layoutNativeMermaidSankey(
-            diagram,
-            dark: dark,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          );
-          figure = Align(
-            alignment: Alignment.topCenter,
-            child: NativeMermaidSankey(diagram: diagram, dark: dark),
-          );
-        } else if (kind.toLowerCase() == 'journey') {
-          figure = NativeMermaidJourney(
-            diagram: parseNativeMermaidJourney(source),
-            dark: dark,
-          );
-        } else {
-          throw FormatException(
-            tr(
-              "This diagram type is not yet supported by the native Mermaid renderer",
-            ),
-          );
-        }
+        figure = _figure(context, text, dark: dark, clock: clock);
+        error = null;
       } on FormatException catch (e) {
         error = 'Mermaid: ${e.message.split('\n').first}';
       } catch (_) {
         // A diagram the parser or layout fails on keeps its source in view.
-        figure = null;
         error = 'Mermaid: ${tr("Content could not be rendered")}';
       }
     }
-    return Container(
-      key: const ValueKey('native-mermaid-block'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors['web.bg'],
-        border: Border.all(color: colors['web.line-dark']),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child:
-          (figure == null
-              ? null
-              : small
-              ? NativeSmallDiagram(source: source, figure: figure)
-              : _MermaidSvgLineBox(
+    if (figure != null && title != null) {
+      figure = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.5,
+                fontWeight: FontWeight.w600,
+                color: DiagramColors.ink(dark),
+              ),
+            ),
+          ),
+          figure,
+        ],
+      );
+    }
+    const key = ValueKey('native-mermaid-block');
+    if (figure != null) {
+      // Straight on the page: the nodes are its only surfaces.
+      return Container(
+        key: key,
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(vertical: small ? 0 : 4),
+        child: small
+            ? NativeSmallDiagram(source: source, figure: figure)
+            : NativePictureButton(
+                picture: nativeDiagramPicture(source),
+                readsOut: true,
+                child: _MermaidSvgLineBox(
                   fontSize: fontSize,
                   lineHeight: lineHeight,
                   child: figure,
-                )) ??
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  source,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    height: 1.6,
-                    letterSpacing: 0,
-                    color: colors['text.secondary'],
-                  ),
                 ),
               ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.65,
-                      color: colors['status.danger'],
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-            ],
+      );
+    }
+    return Container(
+      key: key,
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors['code.bg'],
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Text(
+              source,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 1.6,
+                letterSpacing: 0,
+                color: colors['text.secondary'],
+              ),
+            ),
           ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                error,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.65,
+                  color: colors['status.danger'],
+                  letterSpacing: 0,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `%%{init: ...}%%`, which may cover several lines.
+final _settings = RegExp(r'%%\{.*?\}%%[ \t]*\n?', dotAll: true);
+
+({String? title, String body}) _withoutFrontMatter(String source) {
+  final match = RegExp(
+    r'^\s*---[ \t]*\n(.*?)\n[ \t]*---[ \t]*(?:\n|$)',
+    dotAll: true,
+  ).firstMatch(source);
+  if (match == null) return (title: null, body: source);
+  final title = RegExp(
+    r'^title:[ \t]*(.+?)[ \t]*$',
+    multiLine: true,
+  ).firstMatch(match.group(1)!)?.group(1);
+  return (
+    title: title == null || title.length < 2
+        ? title
+        : title.replaceAll(RegExp('^["\']|["\']\$'), ''),
+    body: source.substring(match.end),
+  );
+}
+
+Widget _figure(
+  BuildContext context,
+  String source, {
+  required bool dark,
+  DateTime? clock,
+}) {
+  final kind = source
+      .split('\n')
+      .map((line) => line.trim())
+      .firstWhere(
+        (line) => line.isNotEmpty && !line.startsWith('%%'),
+        orElse: () => '',
+      );
+  if (RegExp(r'^(flowchart|graph)(-elk)?(\s|$)').hasMatch(kind)) {
+    return NativeMermaidFlowchart(
+      source: source,
+      dark: dark,
+      parsed: parseNativeMermaidFlowchart(source),
+    );
+  } else if (RegExp(
+    r'^requirementDiagram(?:\s|$)',
+    caseSensitive: false,
+  ).hasMatch(kind)) {
+    final diagram = parseNativeMermaidRequirement(source);
+    _release(layoutNativeMermaidRequirement(diagram, dark: dark).painters);
+    return NativeMermaidRequirement(diagram: diagram, dark: dark);
+  } else if (RegExp(r'^packet(?:-beta)?(?:\s|$)').hasMatch(kind)) {
+    return NativeMermaidPacket(
+      diagram: parseNativeMermaidPacket(source),
+      dark: dark,
+    );
+  } else if (RegExp(r'^radar(?:-beta)?(?:\s|$)').hasMatch(kind)) {
+    return NativeMermaidRadar(
+      diagram: parseNativeMermaidRadar(source),
+      dark: dark,
+    );
+  } else if (RegExp(r'^architecture(?:-beta)?(?:\s|$)').hasMatch(kind)) {
+    return NativeMermaidArchitecture(
+      diagram: parseNativeMermaidArchitecture(source),
+      dark: dark,
+    );
+  } else if (RegExp(
+    r'^C4(?:Context|Container|Component|Dynamic|Deployment)(?:\s|$)',
+  ).hasMatch(kind)) {
+    final diagram = parseNativeMermaidC4(source);
+    validateNativeC4Styles(diagram);
+    _release(
+      layoutNativeMermaidC4(
+        diagram,
+        screenWidth: MediaQuery.widthOf(context),
+        resolveColor: nativeC4Color,
+      ).painters,
+    );
+    return NativeMermaidC4(diagram: diagram, dark: dark);
+  } else if (RegExp(r'^gitGraph\b', caseSensitive: false).hasMatch(kind)) {
+    final diagram = parseNativeMermaidGitGraph(source);
+    return NativeMermaidGitGraph(diagram: diagram, dark: dark);
+  } else if (kind.toLowerCase() == 'mindmap') {
+    final diagram = parseNativeMermaidMindmap(source);
+    layoutNativeMermaidMindmap(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily:
+          Theme.of(context).extension<NativeMindmapTypography>()?.fontFamily ??
+          Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      letterSpacing:
+          Theme.of(
+            context,
+          ).extension<NativeMindmapTypography>()?.labelLetterSpacing ??
+          0,
+    );
+    return NativeMermaidMindmap(diagram: diagram, dark: dark);
+  } else if (kind.startsWith('timeline')) {
+    final diagram = parseNativeMermaidTimeline(source);
+    final typography =
+        Theme.of(context).extension<NativeTimelineTypography>() ??
+        const NativeTimelineTypography();
+    layoutNativeMermaidTimeline(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily:
+          typography.fontFamily ??
+          Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      letterSpacing: typography.letterSpacing,
+      titleFontSize: typography.titleFontSize,
+      titleLetterSpacing: typography.titleLetterSpacing,
+      svgXHeight: typography.svgXHeight,
+    );
+    return NativeMermaidTimeline(diagram: diagram, dark: dark);
+  } else if (kind == 'sequenceDiagram') {
+    return NativeMermaidSequence(
+      source: source,
+      dark: dark,
+      parsed: parseNativeMermaidSequence(source),
+    );
+  } else if (kind == 'classDiagram' || kind == 'classDiagram-v2') {
+    return NativeMermaidClassDiagram(
+      source: source,
+      dark: dark,
+      parsed: parseNativeMermaidClassDiagram(source),
+    );
+  } else if (kind == 'erDiagram') {
+    return NativeMermaidErDiagram(
+      source: source,
+      dark: dark,
+      parsed: parseNativeMermaidErDiagram(source),
+    );
+  } else if (kind == 'stateDiagram-v2') {
+    return NativeMermaidStateDiagram(
+      source: source,
+      dark: dark,
+      parsed: parseNativeMermaidStateDiagram(source),
+    );
+  } else if (kind == 'quadrantChart') {
+    final diagram = parseNativeMermaidQuadrant(source);
+    layoutNativeMermaidQuadrant(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return NativeMermaidQuadrant(diagram: diagram, dark: dark);
+  } else if (RegExp(r'^xychart(?:-beta)?(?:\s|$)').hasMatch(kind)) {
+    final diagram = parseNativeMermaidXYChart(source);
+    layoutNativeMermaidXYChart(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return NativeMermaidXYChart(diagram: diagram, dark: dark);
+  } else if (kind == 'gantt') {
+    final diagram = parseNativeMermaidGantt(source, clock: clock);
+    final layout = layoutNativeMermaidGantt(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return NativeMermaidGantt(
+      diagram: diagram,
+      layout: layout,
+      dark: dark,
+      clock: clock,
+    );
+  } else if (RegExp(r'^pie(?:\s|$)').hasMatch(kind)) {
+    return NativeMermaidPie(diagram: parseNativeMermaidPie(source), dark: dark);
+  } else if (RegExp(r'^block(?:-beta)?$').hasMatch(kind)) {
+    final diagram = parseNativeMermaidBlock(source);
+    layoutNativeMermaidBlock(
+      diagram,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return NativeMermaidBlockChart(diagram: diagram, dark: dark);
+  } else if (kind == 'kanban') {
+    final board = parseNativeMermaidKanban(source);
+    layoutNativeMermaidKanban(
+      board,
+      width: MediaQuery.widthOf(context),
+      dark: dark,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: NativeMermaidKanban(board: board, dark: dark),
+    );
+  } else if (RegExp(r'^sankey(?:-beta)?$').hasMatch(kind)) {
+    final diagram = parseNativeMermaidSankey(source);
+    layoutNativeMermaidSankey(
+      diagram,
+      dark: dark,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: NativeMermaidSankey(diagram: diagram, dark: dark),
+    );
+  } else if (kind.toLowerCase() == 'journey') {
+    return NativeMermaidJourney(
+      diagram: parseNativeMermaidJourney(source),
+      dark: dark,
+    );
+  } else {
+    throw FormatException(
+      tr(
+        "This diagram type is not yet supported by the native Mermaid renderer",
+      ),
     );
   }
 }

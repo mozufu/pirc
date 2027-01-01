@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -499,19 +500,13 @@ class MermaidStatePainter extends CustomPainter {
   final MermaidStateDiagramModel model;
   final bool dark;
   final String? fontFamily;
-  Color get nodeFill =>
-      dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
-  Color get nodeStroke =>
-      dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get edgeColor =>
-      dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  Color get textColor =>
-      dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115);
-  Color get terminalColor =>
-      dark ? const Color(0xfff4f4f4) : const Color(0xff81858c);
-  Color get interior => dark ? const Color(0xff333333) : Colors.white;
-  Color get labelBackground =>
-      dark ? const Color(0xff585858) : const Color(0xfff1f3f5);
+  Color get nodeFill => DiagramColors.fill(dark);
+  Color get nodeStroke => DiagramColors.border(dark);
+  Color get edgeColor => DiagramColors.line(dark);
+  Color get textColor => DiagramColors.ink(dark);
+  Color get terminalColor => DiagramColors.line(dark);
+  Color get interior => DiagramColors.label(dark);
+  Color get labelBackground => DiagramColors.label(dark);
 
   Map<String, String> _styles(MermaidStateNode node) {
     final result = <String, String>{};
@@ -606,12 +601,7 @@ class MermaidStatePainter extends CustomPainter {
           ),
           Paint()..color = labelBackground,
         );
-        _label(
-          canvas,
-          text,
-          route.labelCenter,
-          dark ? const Color(0xffcccccc) : textColor,
-        );
+        _label(canvas, text, route.labelCenter, textColor);
       }
     }
     for (final node in layout.nodes.where((n) => !n.node.isGroup)) {
@@ -698,24 +688,15 @@ class MermaidStatePainter extends CustomPainter {
         }
         return;
       case 'note':
+        canvas.drawRect(box, Paint()..color = DiagramColors.soft(3, dark));
         canvas.drawRect(
           box,
           Paint()
-            ..color = dark ? const Color(0xff474949) : const Color(0xfffff5ad),
-        );
-        canvas.drawRect(
-          box,
-          Paint()
-            ..color = dark ? const Color(0xff2f2f2f) : const Color(0xffe4db95)
+            ..color = DiagramColors.mark(3, dark).withValues(alpha: .6)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.3,
         );
-        _label(
-          canvas,
-          node.label,
-          box.center,
-          dark ? const Color(0xffb8b6b6) : const Color(0xff333333),
-        );
+        _label(canvas, node.label, box.center, textColor);
         return;
     }
     final rounded = RRect.fromRectAndRadius(box, const Radius.circular(5));

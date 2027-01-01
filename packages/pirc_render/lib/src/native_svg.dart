@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:xml/xml.dart';
 
+import 'html_background_gradient.dart' show parseNativeCssColor;
 import 'svg_dimensions.dart';
 
 /// An SVG a message holds as text, made safe to draw as a still picture:
@@ -14,6 +15,7 @@ class NativeSvg {
     required this.text,
     required this.size,
     required this.fixedSize,
+    required this._inks,
   });
 
   /// The cleaned document.
@@ -26,6 +28,24 @@ class NativeSvg {
 
   /// Whether it names its own size. Otherwise it is as wide as its place.
   final bool fixedSize;
+
+  final _Inks _inks;
+
+  /// Whether it has a ground of its own under all of it.
+  bool get covered => _inks.covered;
+
+  /// What it has to lie on to be read on a page of [brightness], or null when
+  /// it can be drawn straight on the page: it has a ground of its own, or its
+  /// colours show there.
+  Color? paper(Brightness brightness) {
+    if (_inks.covered) return null;
+    return _inks.ground ??
+        switch (brightness) {
+          Brightness.dark when _inks.dark => const Color(0xffffffff),
+          Brightness.light when _inks.onlyLight => const Color(0xff1c1c1e),
+          _ => null,
+        };
+  }
 
   /// A source longer than this stays text.
   static const maxLength = 256 * 1024;
@@ -92,6 +112,7 @@ class NativeSvg {
         text: text.where((line) => line.isNotEmpty).join('\n'),
         size: size,
         fixedSize: fixed('width') || fixed('height'),
+        inks: _Inks.of(root, size),
       );
     } on Object {
       return null;
@@ -179,4 +200,155 @@ class _StyleRules {
     if (styles.isEmpty) return;
     element.setAttribute('style', [...styles, ?own].join(';'));
   }
+}
+
+/// How the drawing stands to the page under it.
+class _Inks {
+  const _Inks({
+    required this.covered,
+    required this.ground,
+    required this.dark,
+    required this.onlyLight,
+  });
+
+  /// Its first shape covers all of it.
+  final bool covered;
+
+  /// The background its root asks for, which the library does not draw.
+  final Color? ground;
+
+  /// Something in it cannot be read on a dark page.
+  final bool dark;
+
+  /// Nothing in it can be read on a light page.
+  final bool onlyLight;
+
+  static const _shapes = {
+    'rect',
+    'path',
+    'circle',
+    'ellipse',
+    'line',
+    'polyline',
+    'polygon',
+    'text',
+  };
+  static final _reference = RegExp(r'''url\(\s*["']?#([^"')\s]+)''');
+  static const _undrawn = {
+    'defs',
+    'clipPath',
+    'mask',
+    'pattern',
+    'marker',
+    'symbol',
+  };
+
+  static _Inks of(XmlElement root, Size size) {
+    final stops = <String, List<Color>>{
+      for (final gradient in root.descendantElements)
+        if (gradient.name.local.endsWith('Gradient'))
+          ?gradient.getAttribute('id'): [
+            for (final stop in gradient.childElements)
+              ?_color(_own(stop, 'stop-color') ?? 'black'),
+          ],
+    };
+    List<Color> paints(XmlElement element, String property, String? initial) {
+      final value = _inherited(element, property) ?? initial;
+      if (value == null || value == 'none' || value == 'currentColor') {
+        return const [];
+      }
+      final reference = _reference.firstMatch(value);
+      if (reference != null) return stops[reference[1]] ?? const [];
+      return [?_color(value)];
+    }
+
+    XmlElement? first;
+    final inks = <double>[];
+    void visit(XmlElement element) {
+      for (final child in element.childElements) {
+        final name = child.name.local;
+        if (_undrawn.contains(name)) continue;
+        if (_shapes.contains(name)) {
+          first ??= child;
+          for (final color in [
+            if (name != 'line') ...paints(child, 'fill', 'black'),
+            ...paints(child, 'stroke', null),
+          ]) {
+            if (color.a > .1) inks.add(color.computeLuminance());
+          }
+        }
+        visit(child);
+      }
+    }
+
+    visit(root);
+    final ground = _own(root, 'background-color') ?? _own(root, 'background');
+    return _Inks(
+      covered:
+          first != null &&
+          _covers(first!, root, size) &&
+          paints(first!, 'fill', 'black').any((color) => color.a > .9),
+      ground: ground == null ? null : _color(ground),
+      dark: inks.any((light) => light < .12),
+      onlyLight: inks.isNotEmpty && inks.every((light) => light > .6),
+    );
+  }
+
+  static bool _covers(XmlElement shape, XmlElement root, Size size) {
+    if (shape.name.local != 'rect') return false;
+    for (XmlNode? node = shape; node is XmlElement; node = node.parent) {
+      if (node.getAttribute('transform') != null) return false;
+      final opacity = double.tryParse(_own(node, 'opacity') ?? '1') ?? 1;
+      if (opacity < .9) return false;
+    }
+    final box = (root.getAttribute('viewBox') ?? '')
+        .split(RegExp(r'[\s,]+'))
+        .map(double.tryParse)
+        .toList();
+    final view = box.length == 4 && !box.contains(null)
+        ? Rect.fromLTWH(box[0]!, box[1]!, box[2]!, box[3]!)
+        : Offset.zero & size;
+    double? length(String name, double whole) {
+      final value = shape.getAttribute(name)?.trim();
+      if (value == null) return null;
+      if (value.endsWith('%')) {
+        final part = double.tryParse(value.substring(0, value.length - 1));
+        return part == null ? null : whole * part / 100;
+      }
+      return double.tryParse(value.replaceAll('px', ''));
+    }
+
+    final width = length('width', view.width) ?? 0;
+    final height = length('height', view.height) ?? 0;
+    final x = length('x', view.width) ?? 0;
+    final y = length('y', view.height) ?? 0;
+    const slack = .03;
+    return x <= view.left + view.width * slack &&
+        y <= view.top + view.height * slack &&
+        x + width >= view.right - view.width * slack &&
+        y + height >= view.bottom - view.height * slack;
+  }
+
+  static String? _own(XmlElement element, String property) {
+    final style = element.getAttribute('style');
+    if (style != null) {
+      for (final part in style.split(';').reversed) {
+        final colon = part.indexOf(':');
+        if (colon > 0 && part.substring(0, colon).trim() == property) {
+          return part.substring(colon + 1).trim();
+        }
+      }
+    }
+    return element.getAttribute(property)?.trim();
+  }
+
+  static String? _inherited(XmlElement element, String property) {
+    for (XmlNode? node = element; node is XmlElement; node = node.parent) {
+      final value = _own(node, property);
+      if (value != null && value != 'inherit') return value;
+    }
+    return null;
+  }
+
+  static Color? _color(String value) => parseNativeCssColor(value.trim());
 }

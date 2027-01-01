@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'dart:convert';
@@ -245,44 +246,9 @@ class MermaidPiePainter extends CustomPainter {
   final String? fontFamily;
   late final Size size;
   late final double viewLeft;
-  Color get legendColor =>
-      dark ? const Color(0xffd3d3d3) : const Color(0xff0f1115);
-  Color get sliceTextColor =>
-      dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
-  List<Color> get palette {
-    if (dark) {
-      return const [
-        Color(0xff0b0000),
-        Color(0xff4d1037),
-        Color(0xff3f5258),
-        Color(0xff4f2f1b),
-        Color(0xff6e0a0a),
-        Color(0xff3b0048),
-        Color(0xff995a01),
-        Color(0xff154706),
-        Color(0xff161722),
-        Color(0xff00296f),
-        Color(0xff01629c),
-        Color(0xffcccccc),
-      ];
-    }
-    // CSS-computed sRGB values from the pinned base theme. Using these avoids
-    // a half-channel HSL rounding difference between Flutter and Chromium.
-    return const [
-      Color(0xffedf3fe),
-      Color(0xfff1f3f5),
-      Color(0xfff9fafb),
-      Color(0xffbdd3fb),
-      Color(0xffd3dae0),
-      Color(0xffdae1e7),
-      Color(0xffe5bdfb),
-      Color(0xffbdfbe5),
-      Color(0xfffeedf3),
-      Color(0xffd28cf9),
-      Color(0xff8cf9d2),
-      Color(0xfffbbdd3),
-    ];
-  }
+  Color get legendColor => DiagramColors.ink(dark);
+  Color get sliceTextColor => DiagramColors.ink(dark);
+  Color colorOf(int index) => DiagramColors.soft(index, dark);
 
   double _width(String value, double fontSize) {
     final painter = _text(value, fontSize, legendColor);
@@ -334,7 +300,7 @@ class MermaidPiePainter extends CustomPainter {
       center,
       186,
       Paint()
-        ..color = Colors.black
+        ..color = DiagramColors.label(dark)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
@@ -343,8 +309,7 @@ class MermaidPiePainter extends CustomPainter {
     var angle = -math.pi / 2;
     for (final entry in slices) {
       final sweep = entry.value / filteredTotal * math.pi * 2;
-      final color =
-          palette[diagram.sections.keys.toList().indexOf(entry.key) % 12];
+      final color = colorOf(diagram.sections.keys.toList().indexOf(entry.key));
       final rect = Rect.fromCircle(center: center, radius: 185);
       final path = Path();
       if (sweep >= math.pi * 2 - 1e-10) {
@@ -354,15 +319,12 @@ class MermaidPiePainter extends CustomPainter {
         path.arcTo(rect, angle, sweep, false);
         path.close();
       }
-      canvas.saveLayer(
-        rect.inflate(2),
-        Paint()..color = Colors.white.withValues(alpha: .7),
-      );
+      canvas.saveLayer(rect.inflate(2), Paint());
       canvas.drawPath(path, Paint()..color = color);
       canvas.drawPath(
         path,
         Paint()
-          ..color = Colors.black
+          ..color = DiagramColors.label(dark)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -389,7 +351,7 @@ class MermaidPiePainter extends CustomPainter {
     var index = 0;
     for (final entry in diagram.sections.entries) {
       final y = 225 - diagram.sections.length * 11.0 + index * 22;
-      final color = palette[index % 12];
+      final color = colorOf(index);
       final rect = Rect.fromLTWH(441, y, 18, 18);
       canvas.drawRect(rect, Paint()..color = color);
       canvas.drawRect(

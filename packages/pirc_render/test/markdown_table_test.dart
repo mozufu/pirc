@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirc_render/pirc_render.dart';
+import 'package:pirc_render/src/native_markdown.dart';
 
 import 'support/render_theme.dart';
 
@@ -118,4 +118,44 @@ void main() {
       }
     });
   }
+
+  testWidgets('the columns keep the sides the source gives them', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host('| Aaa | Bbb | Ccc |\n|:---|:---:|---:|\n| a | b | c |'),
+    );
+    final table = tester.getRect(find.byType(Table));
+    Rect word(String text) =>
+        tester.getRect(find.textContaining(text, findRichText: true).first);
+    for (final text in ['Aaa', 'a']) {
+      expect(word(text).left, moreOrLessEquals(table.left, epsilon: 1));
+    }
+    for (final text in ['Ccc', 'c']) {
+      expect(word(text).right, moreOrLessEquals(table.right, epsilon: 1));
+    }
+    expect(word('b').center.dx, moreOrLessEquals(word('Bbb').center.dx));
+  });
+
+  testWidgets('a task stands on the line of its words', (tester) async {
+    for (final scale in [1.0, 2.0]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: _host('- [x] done\n- [ ] open'),
+        ),
+      );
+      for (final (index, text) in ['done', 'open'].indexed) {
+        final line = find.textContaining(text, findRichText: true).first;
+        final box = find.descendant(
+          of: find.byType(NativeTaskCheckbox).at(index),
+          matching: find.byType(CustomPaint),
+        );
+        expect(
+          tester.getCenter(box).dy,
+          moreOrLessEquals(tester.getCenter(line).dy, epsilon: 1.5),
+        );
+      }
+    }
+  });
 }

@@ -83,17 +83,24 @@ class NativeSvgBlockSyntax extends md.BlockSyntax {
   static final _tag = RegExp(r'<svg(?=[\s>/])|</svg\s*>');
 
   @override
-  RegExp get pattern => RegExp(r'^ {0,3}<svg(?=[\s>/]|$)');
+  RegExp get pattern => _start;
 
   @override
   bool canParse(md.BlockParser parser) =>
       super.canParse(parser) && _length(parser) != null;
 
-  /// The number of lines up to the end of the picture.
-  int? _length(md.BlockParser parser) {
+  int? _length(md.BlockParser parser) =>
+      lengthAt((offset) => parser.peek(offset)?.content);
+
+  static final _start = RegExp(r'^ {0,3}<svg(?=[\s>/]|$)');
+
+  /// The number of lines up to the end of the picture that starts here, or
+  /// null when none does. [lineAt] gives the line that many lines on.
+  static int? lengthAt(String? Function(int offset) lineAt) {
+    if (!_start.hasMatch(lineAt(0) ?? '')) return null;
     var depth = 0;
     for (var i = 0; i < _maxLines; i++) {
-      final line = parser.peek(i)?.content;
+      final line = lineAt(i);
       if (line == null) return null;
       for (final tag in _tag.allMatches('$line\n')) {
         depth += tag[0]!.startsWith('</') ? -1 : 1;

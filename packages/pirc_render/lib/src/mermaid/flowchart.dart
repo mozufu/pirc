@@ -1,11 +1,13 @@
+import 'diagram_colors.dart';
 import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:html/parser.dart' as html;
+import 'flow_shapes.dart';
 import 'state_style.dart';
 
-enum MermaidFlowNodeShape { rectangle, rounded, diamond, circle }
+export 'flow_shapes.dart' show MermaidFlowNodeShape;
 
 enum MermaidFlowLineStyle { solid, dotted, thick }
 
@@ -36,9 +38,27 @@ class MermaidFlowNode {
     this.label,
     this.shape, {
     this.style = const MermaidFlowNodeStyle(),
+    this.group,
   });
   final String id, label;
   final MermaidFlowNodeShape shape;
+  final MermaidFlowNodeStyle style;
+
+  /// The id of the subgraph it stands in.
+  final String? group;
+}
+
+/// A `subgraph`: a frame around nodes and other subgraphs.
+class MermaidFlowGroup {
+  const MermaidFlowGroup(
+    this.id,
+    this.label, {
+    this.parent,
+    this.direction,
+    this.style = const MermaidFlowNodeStyle(),
+  });
+  final String id, label;
+  final String? parent, direction;
   final MermaidFlowNodeStyle style;
 }
 
@@ -49,9 +69,13 @@ class MermaidFlowEdge {
     this.label,
     this.lineStyle,
     this.startMarker,
-    this.endMarker,
-  );
+    this.endMarker, {
+    this.hidden = false,
+  });
   final String from, to, label;
+
+  /// `~~~` only places its nodes.
+  final bool hidden;
   final MermaidFlowLineStyle lineStyle;
   final MermaidFlowMarker startMarker, endMarker;
 }
@@ -60,9 +84,12 @@ class MermaidFlowchartGraph {
   MermaidFlowchartGraph(
     this.direction,
     Iterable<MermaidFlowNode> nodes,
-    Iterable<MermaidFlowEdge> edges,
-  ) : nodes = List.unmodifiable(nodes),
-      edges = List.unmodifiable(edges);
+    Iterable<MermaidFlowEdge> edges, {
+    Iterable<MermaidFlowGroup> groups = const [],
+  }) : nodes = List.unmodifiable(nodes),
+       edges = List.unmodifiable(edges),
+       groups = List.unmodifiable(groups);
+  final List<MermaidFlowGroup> groups;
   final String direction;
   final List<MermaidFlowNode> nodes;
   final List<MermaidFlowEdge> edges;
@@ -77,7 +104,7 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
     throw FormatException(tr("Missing flowchart header."));
   }
   final header = RegExp(
-    r'^(?:flowchart|graph)\s+(TD|TB|LR|BT|RL)$',
+    r'^(?:flowchart|graph)(?:-elk)?(?:\s+(TD|TB|LR|BT|RL))?$',
     caseSensitive: false,
   ).firstMatch(statements.first);
   if (header == null) {
@@ -85,13 +112,15 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
       tr("Expected graph/flowchart and a direction (TD, TB, LR, BT, or RL)."),
     );
   }
-  final h = header.group(1)!.toUpperCase();
-  final direction = h == 'TD' ? 'TB' : h;
+  final direction = _direction(header.group(1) ?? 'TB');
   final nodes = <String, MermaidFlowNode>{};
   final edges = <MermaidFlowEdge>[];
   final classDefinitions = <String, MermaidFlowNodeStyle>{};
   final assignedClasses = <String, List<String>>{};
   final nodeStyles = <String, MermaidFlowNodeStyle>{};
+  final groups = <String, MermaidFlowGroup>{};
+  final open = <String>[];
+  final groupOf = <String, String>{};
   void assign(String id, String name) {
     assignedClasses.putIfAbsent(id, () => <String>[]).add(name);
   }
@@ -101,6 +130,7 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
     if (old == null || n.explicit) {
       nodes[n.id] = MermaidFlowNode(n.id, n.label, n.shape);
     }
+    if (open.isNotEmpty) groupOf.putIfAbsent(n.id, () => open.last);
     cursor.ws();
     if (cursor.s.startsWith(':::', cursor.i)) {
       cursor.i += 3;
@@ -159,8 +189,56 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
       }
       continue;
     }
+    final group = RegExp(
+      r'^subgraph(?:\s+(.+))?$',
+      dotAll: true,
+    ).firstMatch(text);
+    if (group != null) {
+      final heading = (group.group(1) ?? '').trim();
+      final named = RegExp(
+        r'^([^\s\["]+)\s*\[(.+)\]$',
+        dotAll: true,
+      ).firstMatch(heading);
+      final label = _plainLabel(named?.group(2) ?? heading);
+      var id = named?.group(1) ?? label;
+      if (id.isEmpty || groups.containsKey(id)) id = '$id#${groups.length}';
+      if (groups.length >= 100) {
+        throw FormatException(
+          tr("Native flowcharts support at most 500 nodes."),
+        );
+      }
+      groups[id] = MermaidFlowGroup(id, label, parent: open.lastOrNull);
+      open.add(id);
+      continue;
+    }
+    if (text == 'end' && open.isNotEmpty) {
+      open.removeLast();
+      continue;
+    }
+    final turned = RegExp(
+      r'^direction\s+(TD|TB|LR|BT|RL)$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (turned != null) {
+      if (open.isNotEmpty) {
+        final old = groups[open.last]!;
+        groups[old.id] = MermaidFlowGroup(
+          old.id,
+          old.label,
+          parent: old.parent,
+          direction: _direction(turned.group(1)!),
+        );
+      }
+      continue;
+    }
+    // What these say has no place in a still picture.
     if (RegExp(
-      r'^(subgraph|linkStyle|click|accTitle|accDescr|direction|title|flowchart-v)(?:\s|$)',
+      r'^(linkStyle|click|href|accTitle|accDescr)(?:[\s:{]|$)',
+    ).hasMatch(text)) {
+      continue;
+    }
+    if (RegExp(
+      r'^(subgraph|title|flowchart-v)(?:\s|$)',
       caseSensitive: false,
     ).hasMatch(text)) {
       throw FormatException(
@@ -170,8 +248,19 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
       );
     }
     final c = _Cursor(text);
-    var from = _node(c);
-    add(from, c);
+    List<String> row() {
+      final ids = <String>[];
+      while (true) {
+        final node = _node(c);
+        add(node, c);
+        ids.add(node.id);
+        c.ws();
+        if (c.end || c.s[c.i] != '&') return ids;
+        c.i++;
+      }
+    }
+
+    var from = row();
     while (true) {
       c.ws();
       if (c.end) break;
@@ -180,36 +269,78 @@ MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
       if (c.end) {
         throw FormatException(tr("Mermaid edge has no destination node."));
       }
-      final to = _node(c);
-      add(to, c);
-      edges.add(
-        MermaidFlowEdge(
-          from.id,
-          to.id,
-          link.label,
-          link.style,
-          link.start,
-          link.end,
-        ),
-      );
+      final to = row();
+      for (final a in from) {
+        for (final b in to) {
+          edges.add(
+            MermaidFlowEdge(
+              a,
+              b,
+              link.label,
+              link.style,
+              link.start,
+              link.end,
+              hidden: link.hidden,
+            ),
+          );
+        }
+      }
       from = to;
     }
   }
   if (edges.length > 500) {
     throw FormatException(tr("Native flowcharts support at most 500 edges."));
   }
-  final styledNodes = nodes.values.map((node) {
-    var style = classDefinitions['default'] ?? const MermaidFlowNodeStyle();
-    final classes = assignedClasses[node.id] ?? const <String>[];
-    for (final name in classes) {
+  // A subgraph named inside a later one stands in it.
+  String? parentOf(String id) {
+    final parent = groups[id]!.parent ?? groupOf[id];
+    for (String? at = parent; at != null; at = groups[at]!.parent) {
+      if (at == id) return null;
+    }
+    return parent;
+  }
+
+  MermaidFlowNodeStyle styleOf(String id, {bool node = true}) {
+    var style = const MermaidFlowNodeStyle();
+    for (final name in [if (node) 'default', ...?assignedClasses[id]]) {
       style = style.merge(
         classDefinitions[name] ?? const MermaidFlowNodeStyle(),
       );
     }
-    style = style.merge(nodeStyles[node.id] ?? const MermaidFlowNodeStyle());
-    return MermaidFlowNode(node.id, node.label, node.shape, style: style);
-  });
-  return MermaidFlowchartGraph(direction, styledNodes, edges);
+    return style.merge(nodeStyles[id] ?? const MermaidFlowNodeStyle());
+  }
+
+  return MermaidFlowchartGraph(
+    direction,
+    [
+      // A subgraph is no node, though a connection may name it.
+      for (final node in nodes.values)
+        if (!groups.containsKey(node.id))
+          MermaidFlowNode(
+            node.id,
+            node.label,
+            node.shape,
+            style: styleOf(node.id),
+            group: groupOf[node.id],
+          ),
+    ],
+    edges,
+    groups: [
+      for (final group in groups.values)
+        MermaidFlowGroup(
+          group.id,
+          group.label,
+          parent: parentOf(group.id),
+          direction: group.direction,
+          style: styleOf(group.id, node: false),
+        ),
+    ],
+  );
+}
+
+String _direction(String name) {
+  final direction = name.toUpperCase();
+  return direction == 'TD' ? 'TB' : direction;
 }
 
 List<String> _styleNames(String source) {
@@ -246,11 +377,7 @@ MermaidFlowNodeStyle _parseFlowStyle(String source) {
       final color = value == 'none' && name != 'color'
           ? const Color(0x00000000)
           : parseNativeMermaidStateColor(value);
-      if (color == null) {
-        throw FormatException(
-          tr("Unsupported Mermaid style color: {0}", [value]),
-        );
-      }
+      if (color == null) continue;
       result = result.merge(
         MermaidFlowNodeStyle(
           fill: name == 'fill' ? color : null,
@@ -261,12 +388,8 @@ MermaidFlowNodeStyle _parseFlowStyle(String source) {
     } else if (name == 'stroke-width') {
       final match = RegExp(r'^(\d+(?:\.\d*)?|\.\d+)(?:px)?$').firstMatch(value);
       final width = match == null ? null : double.tryParse(match.group(1)!);
-      if (width == null || !width.isFinite) {
-        throw FormatException(tr("Unsupported Mermaid stroke width"));
-      }
+      if (width == null || !width.isFinite) continue;
       result = result.merge(MermaidFlowNodeStyle(strokeWidth: width));
-    } else {
-      throw FormatException(tr("Unsupported Mermaid node style: {0}", [name]));
     }
   }
   return result;
@@ -285,13 +408,24 @@ class MermaidFlowchartEdgeLayout {
   final Offset labelCenter;
 }
 
+class MermaidFlowchartGroupLayout {
+  const MermaidFlowchartGroupLayout(this.group, this.bounds);
+  final MermaidFlowGroup group;
+  final Rect bounds;
+}
+
 class MermaidFlowchartLayout {
   MermaidFlowchartLayout(
     this.size,
     Iterable<MermaidFlowchartNodeLayout> nodes,
-    Iterable<MermaidFlowchartEdgeLayout> edges,
-  ) : nodes = List.unmodifiable(nodes),
-      edges = List.unmodifiable(edges);
+    Iterable<MermaidFlowchartEdgeLayout> edges, {
+    Iterable<MermaidFlowchartGroupLayout> groups = const [],
+  }) : nodes = List.unmodifiable(nodes),
+       edges = List.unmodifiable(edges),
+       groups = List.unmodifiable(groups);
+
+  /// The outer ones first.
+  final List<MermaidFlowchartGroupLayout> groups;
   final Size size;
   final List<MermaidFlowchartNodeLayout> nodes;
   final List<MermaidFlowchartEdgeLayout> edges;
@@ -311,12 +445,26 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
   if (graph.nodes.isEmpty) {
     return MermaidFlowchartLayout(const Size(16, 16), const [], const []);
   }
+  if (graph.groups.isNotEmpty) {
+    return _layoutGroups(
+      graph,
+      fontFamily,
+      nodeSpacing: nodeSpacing,
+      rankSpacing: rankSpacing,
+      diagramPadding: diagramPadding,
+    );
+  }
   final ids = graph.nodes.map((n) => n.id).toList();
   final adjacency = <String, List<String>>{for (final id in ids) id: []};
   for (final e in graph.edges) {
     adjacency[e.from]!.add(e.to);
   }
   final components = _scc(ids, adjacency);
+  // A loop starts where the author did.
+  final written = {for (final (i, id) in ids.indexed) id: i};
+  for (final component in components) {
+    component.sort((a, b) => written[a]!.compareTo(written[b]!));
+  }
   final componentOf = <String, int>{};
   for (var i = 0; i < components.length; i++) {
     for (final id in components[i]) {
@@ -374,6 +522,26 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
     for (final n in graph.nodes)
       n.id: nodeSizes?[n.id] ?? _measure(n, fontFamily),
   };
+  // A connection over several ranks has a place of its own in each of them,
+  // so that it does not run through the nodes there.
+  final places = <int, List<String>>{};
+  final steps = <(String, String)>[];
+  for (var i = 0; i < graph.edges.length; i++) {
+    final edge = graph.edges[i];
+    final first = rank[edge.from]!, last = rank[edge.to]!;
+    if (last <= first) continue;
+    var previous = edge.from;
+    for (var r = first + 1; r < last; r++) {
+      final place = '\u0000$i:$r';
+      (places[i] ??= <String>[]).add(place);
+      (layers[r] ??= <String>[]).add(place);
+      sizes[place] = Size.zero;
+      steps.add((previous, place));
+      previous = place;
+    }
+    steps.add((previous, edge.to));
+  }
+  _untangle(layers, steps);
   final ranks = layers.keys.toList()..sort();
   final vertical = graph.direction != 'LR' && graph.direction != 'RL';
   final depthSizes = <int, double>{}, crossSizes = <int, double>{};
@@ -428,6 +596,7 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
   }
   if (ranks.isNotEmpty) depthExtent -= rankSpacing;
 
+  final byId = {for (final node in graph.nodes) node.id: node};
   final centers = <String, Offset>{};
   final nodeLayouts = <MermaidFlowchartNodeLayout>[];
   for (final r in ranks) {
@@ -445,17 +614,16 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
         _ => Offset(across, along),
       };
       centers[id] = point;
+      if (!byId.containsKey(id)) {
+        cross += crossSize + nodeSpacing;
+        continue;
+      }
       final rect = Rect.fromCenter(
         center: point,
         width: size.width,
         height: size.height,
       );
-      nodeLayouts.add(
-        MermaidFlowchartNodeLayout(
-          graph.nodes.firstWhere((n) => n.id == id),
-          rect,
-        ),
-      );
+      nodeLayouts.add(MermaidFlowchartNodeLayout(byId[id]!, rect));
       cross += crossSize + nodeSpacing;
     }
   }
@@ -496,7 +664,7 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
     final back = rank[e.to]! <= rank[e.from]!;
     final track = margin + lanePad - 8 - (i % 8) * 7;
     final path = back
-        ? _backPath(from.bounds, to.bounds, vertical, track, i.isEven)
+        ? _backPath(from.bounds, to.bounds, vertical, track, crossExtent)
         : _forwardPath(
             from.bounds,
             to.bounds,
@@ -504,6 +672,10 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
             graph.direction,
             from.node.shape,
             to.node.shape,
+            through: [
+              for (final place in places[i] ?? const <String>[])
+                centers[place]!,
+            ],
           );
     final metric = path.computeMetrics().first;
     edgeLayouts.add(
@@ -513,7 +685,18 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
         back
             ? (metric.getTangentForOffset(metric.length / 2)?.position ??
                   centers[e.from]!)
-            : _bendPoint(from.bounds, to.bounds, vertical, graph.direction),
+            : _bendPoint(
+                from.bounds,
+                places[i] == null
+                    ? to.bounds
+                    : Rect.fromCenter(
+                        center: centers[places[i]!.first]!,
+                        width: vertical ? 0 : depthSizes[rank[e.from]! + 1]!,
+                        height: vertical ? depthSizes[rank[e.from]! + 1]! : 0,
+                      ),
+                vertical,
+                graph.direction,
+              ),
       ),
     );
   }
@@ -547,6 +730,10 @@ class NativeMermaidFlowchart extends StatelessWidget {
     final layout = layoutNativeMermaidFlowchart(graph, fontFamily: family);
     final description = StringBuffer('Flowchart, direction ');
     description.write(graph.direction);
+    for (final group in graph.groups) {
+      description.write('. Group: ');
+      description.write(group.label);
+    }
     for (final n in graph.nodes) {
       description.write('. Node: ');
       description.write(n.label);
@@ -594,14 +781,48 @@ class _Painter extends CustomPainter {
   final bool dark;
   final String source;
   final String? family;
-  Color get line => dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  Color get fill => dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
-  Color get border => dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get ink => dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
+  Color get line => DiagramColors.line(dark);
+  Color get fill => DiagramColors.fill(dark);
+  Color get border => DiagramColors.border(dark);
+  Color get ink => DiagramColors.ink(dark);
+
+  /// The colour of words on [style]: its own, or one that can be read on the
+  /// ground the author chose for one theme only.
+  Color _inkOn(MermaidFlowNodeStyle style) {
+    if (style.color case final Color color) return color;
+    final ground = style.fill;
+    if (ground == null || ground.a < .5) return ink;
+    return DiagramColors.ink(ground.computeLuminance() < .3);
+  }
 
   @override
   void paint(Canvas c, Size size) {
+    for (final item in layout.groups) {
+      final style = item.group.style;
+      final frame = RRect.fromRectAndRadius(
+        item.bounds,
+        const Radius.circular(12),
+      );
+      c
+        ..drawRRect(
+          frame,
+          Paint()
+            ..color = style.fill ?? fill.withValues(alpha: dark ? .35 : .45),
+        )
+        ..drawRRect(
+          frame,
+          Paint()
+            ..color = style.stroke ?? border
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = style.strokeWidth ?? 1,
+        );
+      // Beside the middle, where the connections come in.
+      final heading = _text(item.group.label, _inkOn(style), family)..layout();
+      heading.paint(c, item.bounds.topLeft + const Offset(_groupPad, 8));
+      heading.dispose();
+    }
     for (final item in layout.edges) {
+      if (item.edge.hidden) continue;
       final p = Paint()
         ..color = line
         ..style = PaintingStyle.stroke
@@ -652,10 +873,12 @@ class _Painter extends CustomPainter {
           width: text.width,
           height: text.height,
         );
-        c.drawRect(
-          box,
-          Paint()
-            ..color = dark ? const Color(0xff535353) : const Color(0xfff1f3f5),
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            box.inflate(2),
+            Radius.circular(box.shortestSide / 2),
+          ),
+          Paint()..color = DiagramColors.label(dark),
         );
         text.paint(
           c,
@@ -676,32 +899,12 @@ class _Painter extends CustomPainter {
                 : item.node.style.stroke ?? border
             ..style = PaintingStyle.stroke
             ..strokeWidth = item.node.style.strokeWidth ?? 1;
-      switch (item.node.shape) {
-        case MermaidFlowNodeShape.rectangle:
-          c.drawRect(r, f);
-          c.drawRect(r, s);
-          break;
-        case MermaidFlowNodeShape.rounded:
-          final rr = RRect.fromRectAndRadius(r, const Radius.circular(5));
-          c.drawRRect(rr, f);
-          c.drawRRect(rr, s);
-          break;
-        case MermaidFlowNodeShape.circle:
-          c.drawOval(r, f);
-          c.drawOval(r, s);
-          break;
-        case MermaidFlowNodeShape.diamond:
-          final path = Path()
-            ..moveTo(r.center.dx, r.top)
-            ..lineTo(r.right, r.center.dy)
-            ..lineTo(r.center.dx, r.bottom)
-            ..lineTo(r.left, r.center.dy)
-            ..close();
-          c.drawPath(path, f);
-          c.drawPath(path, s);
-          break;
-      }
-      final text = _text(item.node.label, item.node.style.color ?? ink, family)
+      final outline = item.node.shape.outline(r);
+      c
+        ..drawPath(outline, f)
+        ..drawPath(outline, s);
+      if (item.node.shape.inner(r) case final Path inner) c.drawPath(inner, s);
+      final text = _text(item.node.label, _inkOn(item.node.style), family)
         ..layout();
       text.paint(
         c,
@@ -781,7 +984,14 @@ class _Node {
 }
 
 class _Link {
-  const _Link(this.label, this.style, this.start, this.end);
+  const _Link(
+    this.label,
+    this.style,
+    this.start,
+    this.end, {
+    this.hidden = false,
+  });
+  final bool hidden;
   final String label;
   final MermaidFlowLineStyle style;
   final MermaidFlowMarker start, end;
@@ -803,7 +1013,7 @@ List<String> _statements(String source) {
       escape = false;
       continue;
     }
-    if (x == r'\') {
+    if (x == r'\' && (next == '"' || next == '|')) {
       b.write(x);
       escape = true;
       continue;
@@ -850,10 +1060,12 @@ List<String> _statements(String source) {
   return out;
 }
 
+final _idCharacter = RegExp(r'[\p{L}\p{N}\p{M}_-]', unicode: true);
+
 _Node _node(_Cursor c) {
   c.ws();
   final start = c.i;
-  while (!c.end && RegExp(r'[A-Za-z0-9_-]').hasMatch(c.s[c.i])) {
+  while (!c.end && _idCharacter.hasMatch(c.s[c.i])) {
     if (c.s[c.i] == '-' &&
         c.i + 1 < c.s.length &&
         ['-', '.', '>'].contains(c.s[c.i + 1])) {
@@ -863,153 +1075,76 @@ _Node _node(_Cursor c) {
   }
   if (start == c.i) throw FormatException(tr("Expected a node ID."));
   final id = c.s.substring(start, c.i), endId = c.i;
+  if (c.s.startsWith('@{', c.i)) return _described(c, id);
+  // A flag follows its id at once: `A >text]` is no node.
+  final flag = !c.end && c.s[c.i] == '>';
   c.ws();
-  var shape = MermaidFlowNodeShape.rectangle, label = id, explicit = false;
-  if (!c.end && (c.s[c.i] == '[' || c.s[c.i] == '(' || c.s[c.i] == '{')) {
-    explicit = true;
-    if ([
-      '[[',
-      '[(',
-      '[/',
-      '[\\',
-      '([',
-      '{{',
-      '(((',
-    ].any((prefix) => c.s.startsWith(prefix, c.i))) {
-      throw FormatException(
-        tr("This Mermaid node shape is not yet supported natively."),
-      );
-    }
-    final open = c.s[c.i],
-        close = open == '['
-            ? ']'
-            : open == '{'
-            ? '}'
-            : ')';
-    if (open == '(' && c.i + 1 < c.s.length && c.s[c.i + 1] == '(') {
-      shape = MermaidFlowNodeShape.circle;
-      c.i += 2;
-      final begin = c.i;
-      var nesting = 0;
-      var closed = false;
-      while (!c.end) {
-        final x = c.s[c.i];
-        if (x == '(') nesting++;
-        if (x == ')' && nesting > 0) {
-          nesting--;
-        } else if (x == ')' && c.i + 1 < c.s.length && c.s[c.i + 1] == ')') {
-          label = c.s.substring(begin, c.i);
-          c.i += 2;
-          closed = true;
-          break;
+  for (final (open, closes) in MermaidFlowNodeShape.brackets) {
+    if (!c.s.startsWith(open, c.i) || (open == '>' && !flag)) continue;
+    c.i += open.length;
+    final begin = c.i;
+    final (left, right) = switch (open[open.length - 1]) {
+      '(' => ('(', ')'),
+      '{' => ('{', '}'),
+      _ => ('[', ']'),
+    };
+    var depth = 0, quoted = false;
+    for (; !c.end; c.i++) {
+      final x = c.s[c.i];
+      if (x == '"') quoted = !quoted;
+      if (quoted) continue;
+      if (depth == 0) {
+        for (final MapEntry(key: close, value: shape) in closes.entries) {
+          if (!c.s.startsWith(close, c.i)) continue;
+          final label = _plainLabel(c.s.substring(begin, c.i));
+          c.i += close.length;
+          return _Node(id, label, shape, true);
         }
-        c.i++;
       }
-      if (!closed) throw FormatException(tr("Unclosed circle node."));
-    } else {
-      shape = open == '['
-          ? MermaidFlowNodeShape.rectangle
-          : open == '{'
-          ? MermaidFlowNodeShape.diamond
-          : MermaidFlowNodeShape.rounded;
-      c.i++;
-      final begin = c.i;
-      var depth = 1, quoted = false, closed = false;
-      while (!c.end) {
-        final x = c.s[c.i];
-        if (x == '"') quoted = !quoted;
-        if (!quoted && x == open) depth++;
-        if (!quoted && x == close) {
-          depth--;
-          if (depth == 0) {
-            label = c.s.substring(begin, c.i);
-            c.i++;
-            closed = true;
-            break;
-          }
-        }
-        c.i++;
-      }
-      if (!closed) throw FormatException(tr("Unclosed node label."));
+      if (x == left) depth++;
+      if (x == right && depth > 0) depth--;
     }
-    label = _plainLabel(label);
-  } else {
-    c.i = endId;
+    throw FormatException(tr("Unclosed node label."));
   }
-  return _Node(id, label, shape, explicit);
+  c.i = endId;
+  return _Node(id, id, MermaidFlowNodeShape.rectangle, false);
 }
+
+/// `A@{ shape: cyl, label: "Store" }`.
+_Node _described(_Cursor c, String id) {
+  final end = c.s.indexOf('}', c.i);
+  if (end < 0) throw FormatException(tr("Unclosed node label."));
+  var shape = MermaidFlowNodeShape.rectangle, label = id;
+  for (final entry in RegExp(
+    r'(\w+)\s*:\s*("[^"]*"|[^,}]+)',
+  ).allMatches(c.s.substring(c.i + 2, end))) {
+    final value = entry.group(2)!.trim();
+    if (entry.group(1) == 'shape') shape = MermaidFlowNodeShape.named(value);
+    if (entry.group(1) == 'label') label = _plainLabel(value);
+  }
+  c.i = end + 1;
+  return _Node(id, label, shape, true);
+}
+
+// The links as Mermaid reads them: whole ones of any length, and the openings
+// of those with words in the middle.
+final _wholeLink = RegExp(r'([<ox]?)(~{3,}|--+[-xo>]|==+[=xo>]|-?\.+-[xo>]?)');
+final _linkOpening = RegExp(r'([<ox]?)(--|==|-\.)');
+final _linkEnds = {
+  '--': RegExp(r'\s*(--+[-xo>])'),
+  '==': RegExp(r'\s*(==+[=xo>])'),
+  '-.': RegExp(r'\s*(-?\.+-[xo>]?)'),
+};
 
 _Link _edge(_Cursor c) {
   c.ws();
-  const ops = [
-    '<-->',
-    'o--o',
-    'x--x',
-    'o--x',
-    'x--o',
-    'o-->',
-    'x-->',
-    '--o',
-    '--x',
-    '-->',
-    '---',
-    '--',
-    '-.->',
-    '-.-',
-    '-.',
-    '==>',
-    '===',
-    '==',
-  ];
-  String? op;
-  for (final candidate in ops) {
-    if (c.s.startsWith(candidate, c.i)) {
-      op = candidate;
-      break;
-    }
-  }
-  if (op == null) {
-    throw FormatException(tr("Unsupported Mermaid edge syntax."));
-  }
-  c.i += op.length;
-  final style = op.startsWith('=')
-      ? MermaidFlowLineStyle.thick
-      : (op.contains('.')
-            ? MermaidFlowLineStyle.dotted
-            : MermaidFlowLineStyle.solid);
-  var start = op.startsWith('<')
-      ? MermaidFlowMarker.arrow
-      : (op.startsWith('o')
-            ? MermaidFlowMarker.circle
-            : (op.startsWith('x')
-                  ? MermaidFlowMarker.cross
-                  : MermaidFlowMarker.none));
-  var end = op.endsWith('>')
-      ? MermaidFlowMarker.arrow
-      : (op.endsWith('o')
-            ? MermaidFlowMarker.circle
-            : (op.endsWith('x')
-                  ? MermaidFlowMarker.cross
-                  : MermaidFlowMarker.none));
   var label = '';
-  final legacy = RegExp(
-    r'^\s+(.+?)\s+(-\.->|-->|==>|--o|--x|---|===|-\.-)(?=\s|[A-Za-z0-9_])',
-  ).firstMatch(c.s.substring(c.i));
-  if (['--', '==', '-.'].contains(op) && legacy != null) {
-    label = legacy.group(1)!.trim();
-    final suffix = legacy.group(2)!;
-    end = suffix.endsWith('o')
-        ? MermaidFlowMarker.circle
-        : suffix.endsWith('x')
-        ? MermaidFlowMarker.cross
-        : suffix.endsWith('>')
-        ? MermaidFlowMarker.arrow
-        : MermaidFlowMarker.none;
-    c.i += legacy.end;
-  } else {
-    if (['--', '==', '-.'].contains(op)) {
-      throw FormatException(tr("Incomplete Mermaid edge operator."));
-    }
+  String operator, head;
+  final whole = _wholeLink.matchAsPrefix(c.s, c.i);
+  if (whole != null) {
+    head = whole.group(1)!;
+    operator = whole.group(2)!;
+    c.i = whole.end;
     c.ws();
     if (!c.end && c.s[c.i] == '|') {
       final begin = ++c.i;
@@ -1028,12 +1163,46 @@ _Link _edge(_Cursor c) {
         c.i++;
       }
       if (c.end) throw FormatException(tr("Unclosed edge label."));
-      label = c.s.substring(begin, c.i).trim();
+      label = c.s.substring(begin, c.i);
       c.i++;
     }
+  } else {
+    final opening = _linkOpening.matchAsPrefix(c.s, c.i);
+    if (opening == null) {
+      throw FormatException(tr("Unsupported Mermaid edge syntax."));
+    }
+    head = opening.group(1)!;
+    final rest = c.s.substring(opening.end);
+    final end = _linkEnds[opening.group(2)!]!.firstMatch(rest);
+    if (end == null || end.start == 0) {
+      throw FormatException(tr("Incomplete Mermaid edge operator."));
+    }
+    label = rest.substring(0, end.start);
+    operator = end.group(1)!;
+    c.i = opening.end + end.end;
   }
-  if (start != end) start = MermaidFlowMarker.none;
-  return _Link(_plainLabel(label), style, start, end);
+  MermaidFlowMarker marker(String sign) => switch (sign) {
+    '<' || '>' => MermaidFlowMarker.arrow,
+    'o' => MermaidFlowMarker.circle,
+    'x' => MermaidFlowMarker.cross,
+    _ => MermaidFlowMarker.none,
+  };
+  final start = marker(head);
+  final end = marker(operator[operator.length - 1]);
+  if (head == '<' && end == MermaidFlowMarker.none) {
+    throw FormatException(tr("Unsupported Mermaid edge syntax."));
+  }
+  return _Link(
+    _plainLabel(label),
+    operator.startsWith('=')
+        ? MermaidFlowLineStyle.thick
+        : operator.contains('.')
+        ? MermaidFlowLineStyle.dotted
+        : MermaidFlowLineStyle.solid,
+    start == end ? start : MermaidFlowMarker.none,
+    end,
+    hidden: operator.startsWith('~'),
+  );
 }
 
 String _plainLabel(String value) {
@@ -1042,6 +1211,22 @@ String _plainLabel(String value) {
     label = label.substring(1, label.length - 1);
   }
   label = label.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+  // Words keep their place without their weight, as in "`**bold**`".
+  if (label.length > 1 && label.startsWith('`') && label.endsWith('`')) {
+    label = label
+        .substring(1, label.length - 1)
+        .replaceAllMapped(
+          RegExp(r'(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1'),
+          (match) => match[2]!,
+        );
+  }
+  label = label.replaceAll(
+    RegExp(
+      r'</?(?:b|i|u|s|em|strong|small|code|span|div|p|sub|sup|font)(?:\s[^<>]*)?>',
+      caseSensitive: false,
+    ),
+    '',
+  );
   if (RegExp(r'<[^>]*>').hasMatch(label) ||
       label.contains(String.fromCharCode(96))) {
     throw FormatException(tr("Unsupported Mermaid label markup."));
@@ -1060,15 +1245,9 @@ String _plainLabel(String value) {
 
 Size _measure(MermaidFlowNode node, String? family) {
   final p = _text(node.label, Colors.black, family)..layout();
-  var w = p.width + 60, h = p.height + 30;
-  if (node.shape == MermaidFlowNodeShape.circle) {
-    w = h = math.max(p.width, p.height) + 30;
-  }
-  if (node.shape == MermaidFlowNodeShape.diamond) {
-    w = h = p.width + p.height + 30;
-  }
+  final size = node.shape.around(p.size);
   p.dispose();
-  return Size(w, h);
+  return size;
 }
 
 TextPainter _text(String t, Color color, String? family) => TextPainter(
@@ -1144,63 +1323,354 @@ Path _forwardPath(
   bool vertical,
   String direction,
   MermaidFlowNodeShape sa,
-  MermaidFlowNodeShape sb,
-) {
-  final middle = _bendPoint(a, b, vertical, direction);
-  final p = _intersection(a, sa, middle - a.center);
-  final q = _intersection(b, sb, middle - b.center);
-  // d3 curveBasis for the three-point route, with a rank-aligned approach.
-  final start = (p * 5 + middle) / 6;
-  final firstEnd = (p + middle * 4 + q) / 6;
-  final end = (middle + q * 5) / 6;
-  final c1 = (p * 2 + middle) / 3;
-  final c2 = (p + middle * 2) / 3;
-  final c3 = (middle * 2 + q) / 3;
-  final c4 = (middle + q * 2) / 3;
-  return Path()
-    ..moveTo(p.dx, p.dy)
-    ..lineTo(start.dx, start.dy)
-    ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, firstEnd.dx, firstEnd.dy)
-    ..cubicTo(c3.dx, c3.dy, c4.dx, c4.dy, end.dx, end.dy)
-    ..lineTo(q.dx, q.dy);
-}
-
-Path _backPath(Rect a, Rect b, bool vertical, double track, bool leading) {
-  final p = Path();
-  if (vertical) {
-    final x = leading ? track : a.right + 8,
-        s = Offset(leading ? a.left : a.right, a.center.dy),
-        e = Offset(leading ? b.left : b.right, b.center.dy);
-    return p
-      ..moveTo(s.dx, s.dy)
-      ..lineTo(x, s.dy)
-      ..lineTo(x, e.dy)
-      ..lineTo(e.dx, e.dy);
+  MermaidFlowNodeShape sb, {
+  List<Offset> through = const [],
+}) {
+  final bends = <Offset>[];
+  var before = a;
+  for (final place in through) {
+    final here = Rect.fromCenter(center: place, width: 1, height: 1);
+    bends
+      ..add(_bendPoint(before, here, vertical, direction))
+      ..add(place);
+    before = here;
   }
-  final y = leading ? track : a.bottom + 8,
-      s = Offset(a.center.dx, leading ? a.top : a.bottom),
-      e = Offset(b.center.dx, leading ? b.top : b.bottom);
-  return p
-    ..moveTo(s.dx, s.dy)
-    ..lineTo(s.dx, y)
-    ..lineTo(e.dx, y)
-    ..lineTo(e.dx, e.dy);
+  bends.add(_bendPoint(before, b, vertical, direction));
+  return _curve([
+    sa.edge(a, bends.first - a.center),
+    ...bends,
+    sb.edge(b, bends.last - b.center),
+  ]);
 }
 
-Offset _intersection(Rect r, MermaidFlowNodeShape shape, Offset v) {
-  final dx = v.dx == 0 && v.dy == 0 ? 1.0 : v.dx,
-      dy = v.dx == 0 && v.dy == 0 ? 0.0 : v.dy;
-  final scale = switch (shape) {
-    MermaidFlowNodeShape.circle => (r.width / 2) / math.sqrt(dx * dx + dy * dy),
-    MermaidFlowNodeShape.diamond =>
-      1 / (dx.abs() / (r.width / 2) + dy.abs() / (r.height / 2)),
-    _ =>
-      math
-          .min(
-            dx == 0 ? double.infinity : r.width / 2 / dx.abs(),
-            dy == 0 ? double.infinity : r.height / 2 / dy.abs(),
-          )
-          .toDouble(),
+/// d3's curveBasis through three points or more.
+Path _curve(List<Offset> points) {
+  final start = (points[0] * 5 + points[1]) / 6;
+  final path = Path()
+    ..moveTo(points.first.dx, points.first.dy)
+    ..lineTo(start.dx, start.dy);
+  for (var i = 1; i < points.length; i++) {
+    final a = points[i - 1], b = points[i];
+    final next = i + 1 < points.length ? points[i + 1] : b;
+    final c1 = (a * 2 + b) / 3;
+    final c2 = (a + b * 2) / 3;
+    final end = (a + b * 4 + next) / 6;
+    path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
+  }
+  return path..lineTo(points.last.dx, points.last.dy);
+}
+
+/// Reorders each rank by where its neighbours are, if that makes fewer
+/// connections cross. The order of the source stays otherwise.
+void _untangle(Map<int, List<String>> layers, List<(String, String)> steps) {
+  final up = <String, List<String>>{}, down = <String, List<String>>{};
+  for (final (a, b) in steps) {
+    (down[a] ??= []).add(b);
+    (up[b] ??= []).add(a);
+  }
+  final ranks = layers.keys.toList()..sort();
+  int crossings() {
+    var total = 0;
+    for (var k = 1; k < ranks.length; k++) {
+      final above = layers[ranks[k - 1]]!;
+      final at = {for (final (i, id) in layers[ranks[k]]!.indexed) id: i};
+      // Counts inversions with a tree over the positions of the lower rank.
+      final tree = List.filled(at.length + 1, 0);
+      var seen = 0;
+      for (final id in above) {
+        final ends = [
+          for (final to in down[id] ?? const <String>[])
+            if (at[to] case final int position) position,
+        ];
+        for (final end in ends) {
+          var smaller = 0;
+          for (var i = end + 1; i > 0; i -= i & -i) {
+            smaller += tree[i];
+          }
+          total += seen - smaller;
+        }
+        for (final end in ends) {
+          for (var i = end + 1; i < tree.length; i += i & -i) {
+            tree[i]++;
+          }
+          seen++;
+        }
+      }
+    }
+    return total;
+  }
+
+  var least = crossings();
+  if (least == 0) return;
+  var best = {
+    for (final rank in ranks) rank: [...layers[rank]!],
   };
-  return r.center + Offset(dx * scale, dy * scale);
+  for (var round = 0; round < 8 && least > 0; round++) {
+    final downwards = round.isEven;
+    for (final rank in downwards ? ranks.skip(1) : ranks.reversed.skip(1)) {
+      final beside = layers[rank + (downwards ? -1 : 1)];
+      if (beside == null) continue;
+      final at = {for (final (i, id) in beside.indexed) id: i};
+      final layer = layers[rank]!;
+      final wish = <String, double>{};
+      for (final (i, id) in layer.indexed) {
+        final near = [
+          for (final other in (downwards ? up : down)[id] ?? const <String>[])
+            if (at[other] case final int position) position,
+        ];
+        wish[id] = near.isEmpty
+            ? i * beside.length / layer.length
+            : near.reduce((a, b) => a + b) / near.length;
+      }
+      final order = {for (final (i, id) in layer.indexed) id: i};
+      layer.sort((a, b) {
+        final by = wish[a]!.compareTo(wish[b]!);
+        return by != 0 ? by : order[a]!.compareTo(order[b]!);
+      });
+    }
+    final now = crossings();
+    if (now < least) {
+      least = now;
+      best = {
+        for (final rank in ranks) rank: [...layers[rank]!],
+      };
+    }
+  }
+  layers.addAll(best);
+}
+
+/// The heading of a subgraph and the room around what it holds.
+const _groupHead = 34.0, _groupPad = 16.0;
+
+/// A layout with subgraphs: each is laid out alone and then stands as one node
+/// among its neighbours.
+MermaidFlowchartLayout _layoutGroups(
+  MermaidFlowchartGraph graph,
+  String? fontFamily, {
+  required double nodeSpacing,
+  required double rankSpacing,
+  required double diagramPadding,
+}) {
+  final groups = {for (final group in graph.groups) group.id: group};
+  final nodes = {for (final node in graph.nodes) node.id: node};
+  // What holds [id], the nearest first and the page, null, last.
+  List<String?> around(String id) {
+    final chain = <String?>[];
+    String? at = nodes.containsKey(id) ? nodes[id]!.group : groups[id]!.parent;
+    while (at != null) {
+      chain.add(at);
+      at = groups[at]!.parent;
+    }
+    return chain..add(null);
+  }
+
+  // Each connection belongs to the smallest frame around both of its ends,
+  // between the two things that stand there.
+  final inside = <String?, List<(MermaidFlowEdge, String, String)>>{};
+  for (final edge in graph.edges) {
+    final from = [edge.from, ...around(edge.from)];
+    final to = [edge.to, ...around(edge.to)];
+    // A frame that is an end holds the other end: it has no line of its own.
+    if (from.contains(edge.to) != to.contains(edge.from)) continue;
+    final a = from.indexWhere((at) => to.skip(1).contains(at), 1);
+    final home = from[a];
+    (inside[home] ??= []).add((
+      edge,
+      from[a - 1]!,
+      to[to.indexOf(home, 1) - 1]!,
+    ));
+  }
+
+  final nodeBounds = <String, Rect>{};
+  final contentWidth = <String, double>{};
+  final groupBounds = <String, Rect>{};
+  final edges = <MermaidFlowEdge, MermaidFlowchartEdgeLayout>{};
+  final homes = <MermaidFlowEdge, String?>{};
+  String directionOf(String? id) =>
+      (id == null ? null : groups[id]!.direction) ??
+      (id == null ? graph.direction : directionOf(groups[id]!.parent));
+
+  // Lays out what stands in [home] and returns its size. Every position is
+  // relative to it until [place] moves it.
+  late final void Function(String? home, Offset by) place;
+  place = (home, by) {
+    for (final node in graph.nodes.where((node) => node.group == home)) {
+      nodeBounds[node.id] = nodeBounds[node.id]!.shift(by);
+    }
+    for (final MapEntry(key: edge, value: at) in homes.entries) {
+      if (at != home || edges[edge] == null) continue;
+      final old = edges[edge]!;
+      edges[edge] = MermaidFlowchartEdgeLayout(
+        edge,
+        old.path.shift(by),
+        old.labelCenter + by,
+      );
+    }
+    for (final group in graph.groups.where((group) => group.parent == home)) {
+      groupBounds[group.id] = groupBounds[group.id]!.shift(by);
+      place(group.id, by);
+    }
+  };
+  Size lay(String? home) {
+    final children = graph.groups.where((group) => group.parent == home);
+    final sizes = <String, Size>{};
+    for (final child in children) {
+      final heading = _text(child.label, Colors.black, fontFamily)..layout();
+      final inner = lay(child.id);
+      contentWidth[child.id] = inner.width;
+      sizes[child.id] = Size(
+        math.max(inner.width, heading.width) + 2 * _groupPad,
+        inner.height + _groupHead + _groupPad,
+      );
+      heading.dispose();
+    }
+    final here = inside[home] ?? const [];
+    final standIns = [
+      for (final (edge, from, to) in here)
+        MermaidFlowEdge(
+          from,
+          to,
+          edge.label,
+          edge.lineStyle,
+          edge.startMarker,
+          edge.endMarker,
+        ),
+    ];
+    final layout = layoutNativeMermaidFlowchart(
+      MermaidFlowchartGraph(directionOf(home), [
+        for (final node in graph.nodes)
+          if (node.group == home) node,
+        for (final child in children)
+          MermaidFlowNode(
+            child.id,
+            child.label,
+            MermaidFlowNodeShape.rectangle,
+          ),
+      ], standIns),
+      fontFamily: fontFamily,
+      nodeSizes: sizes,
+      nodeSpacing: nodeSpacing,
+      rankSpacing: rankSpacing,
+      diagramPadding: home == null ? diagramPadding : 0,
+    );
+    for (final item in layout.nodes) {
+      final id = item.node.id;
+      if (!groups.containsKey(id)) {
+        nodeBounds[id] = item.bounds;
+        continue;
+      }
+      groupBounds[id] = item.bounds;
+      place(
+        id,
+        item.bounds.topLeft +
+            Offset((item.bounds.width - contentWidth[id]!) / 2, _groupHead),
+      );
+    }
+    for (final (i, (edge, from, to)) in here.indexed) {
+      homes[edge] = home;
+      // One that ends deeper inside a frame is drawn once all is in place.
+      if (from == edge.from && to == edge.to) edges[edge] = layout.edges[i];
+    }
+    return layout.size;
+  }
+
+  final size = lay(null);
+  MermaidFlowchartEdgeLayout across(MermaidFlowEdge edge) {
+    (Rect, MermaidFlowNodeShape) end(String id) => nodes.containsKey(id)
+        ? (nodeBounds[id]!, nodes[id]!.shape)
+        : (groupBounds[id]!, MermaidFlowNodeShape.rectangle);
+    final (a, sa) = end(edge.from);
+    final (b, sb) = end(edge.to);
+    final direction = directionOf(homes[edge]);
+    final ahead = switch (direction) {
+      'LR' => b.left > a.right,
+      'RL' => b.right < a.left,
+      'BT' => b.bottom < a.top,
+      _ => b.top > a.bottom,
+    };
+    final vertical = direction == 'TB' || direction == 'BT';
+    if (ahead) {
+      return MermaidFlowchartEdgeLayout(
+        edge,
+        _forwardPath(a, b, vertical, direction, sa, sb),
+        _bendPoint(a, b, vertical, direction),
+      );
+    }
+    final middle = (a.center + b.center) / 2;
+    return MermaidFlowchartEdgeLayout(
+      edge,
+      _curve([
+        sa.edge(a, b.center - a.center),
+        middle,
+        sb.edge(b, a.center - b.center),
+      ]),
+      middle,
+    );
+  }
+
+  int depth(MermaidFlowGroup group) => around(group.id).length;
+  return MermaidFlowchartLayout(
+    size,
+    [
+      for (final node in graph.nodes)
+        MermaidFlowchartNodeLayout(node, nodeBounds[node.id]!),
+    ],
+    [
+      for (final edge in graph.edges)
+        if (homes.containsKey(edge)) edges[edge] ?? across(edge),
+    ],
+    groups: [
+      for (final group in [
+        ...graph.groups,
+      ]..sort((a, b) => depth(a).compareTo(depth(b))))
+        if (groupBounds[group.id] case final Rect bounds)
+          MermaidFlowchartGroupLayout(group, bounds),
+    ],
+  );
+}
+
+/// A connection that leads back runs along the nearer edge of the chart, in
+/// the lane [track] away from it. One to its own node is a small loop.
+Path _backPath(Rect a, Rect b, bool vertical, double track, double extent) {
+  final across = vertical ? a.center.dx : a.center.dy;
+  final leading = a != b && across <= extent / 2;
+  if (a == b) {
+    final side = vertical ? a.centerRight : a.bottomCenter;
+    final along = vertical ? const Offset(0, 1) : const Offset(1, 0);
+    final out = vertical ? const Offset(1, 0) : const Offset(0, 1);
+    final reach = math.min(8.0, (vertical ? a.height : a.width) / 4);
+    return _curve([
+      side - along * reach,
+      side - along * reach + out * 18,
+      side + along * reach + out * 18,
+      side + along * reach,
+    ]);
+  }
+  final lane = leading ? track : extent - track;
+  final start = vertical
+      ? (leading ? a.centerLeft : a.centerRight)
+      : (leading ? a.topCenter : a.bottomCenter);
+  final end = vertical
+      ? (leading ? b.centerLeft : b.centerRight)
+      : (leading ? b.topCenter : b.bottomCenter);
+  final first = vertical ? Offset(lane, start.dy) : Offset(start.dx, lane);
+  final second = vertical ? Offset(lane, end.dy) : Offset(end.dx, lane);
+  Offset towards(Offset from, Offset to) {
+    final way = to - from;
+    return way.distance == 0
+        ? from
+        : from + way / way.distance * math.min(8, way.distance / 2);
+  }
+
+  final path = Path()..moveTo(start.dx, start.dy);
+  for (final (before, corner, after) in [
+    (start, first, second),
+    (first, second, end),
+  ]) {
+    final into = towards(corner, before), out = towards(corner, after);
+    path
+      ..lineTo(into.dx, into.dy)
+      ..quadraticBezierTo(corner.dx, corner.dy, out.dx, out.dy);
+  }
+  return path..lineTo(end.dx, end.dy);
 }

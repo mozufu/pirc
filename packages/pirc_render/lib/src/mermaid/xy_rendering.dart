@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -123,7 +124,6 @@ class NativeMermaidXYChartLayout {
     required this.viewBoxSize,
     required this.size,
     required this.scale,
-    required this.background,
     required this.plotBounds,
     required Iterable<NativeMermaidXYChartSeriesLayout> series,
     required this.xAxis,
@@ -138,7 +138,6 @@ class NativeMermaidXYChartLayout {
   final Size viewBoxSize;
   final Size size;
   final double scale;
-  final Color background;
   final Rect plotBounds;
   final List<NativeMermaidXYChartSeriesLayout> series;
   final NativeMermaidXYChartAxisLayout xAxis;
@@ -174,9 +173,7 @@ NativeMermaidXYChartLayout layoutNativeMermaidXYChart(
     throw FormatException(tr("XY chart has no plot data"));
   }
 
-  final themeText = dark
-      ? NativeMermaidXYChartPalette.darkText
-      : NativeMermaidXYChartPalette.lightText;
+  final themeText = DiagramColors.ink(dark);
   // Mermaid measures hidden SVG tspans with getBoundingClientRect() and then
   // uses those CSS-pixel dimensions as SVG user units. Its hidden SVG inherits
   // the viewport width, while the rendered diagram may be inside a narrower
@@ -186,9 +183,7 @@ NativeMermaidXYChartLayout layoutNativeMermaidXYChart(
     1.0,
     (measurementViewportWidth ?? width) / config.width,
   );
-  final colors = dark
-      ? NativeMermaidXYChartPalette.darkSeries
-      : NativeMermaidXYChartPalette.lightSeries;
+  final colors = [for (var i = 0; i < 8; i++) DiagramColors.mark(i, dark)];
   final xDomain = _xDomain(diagram);
   final yDomain = _yDomain(diagram);
   final xTickValues = _axisTicks(
@@ -496,9 +491,6 @@ NativeMermaidXYChartLayout layoutNativeMermaidXYChart(
     viewBoxSize: viewBoxSize,
     size: size,
     scale: scale,
-    background: dark
-        ? NativeMermaidXYChartPalette.darkBackground
-        : NativeMermaidXYChartPalette.lightBackground,
     plotBounds: plotBounds,
     series: seriesLayouts,
     xAxis: xAxisLayout,
@@ -1224,10 +1216,6 @@ class _NativeMermaidXYChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(layout.scale);
-    canvas.drawRect(
-      Offset.zero & layout.viewBoxSize,
-      Paint()..color = layout.background,
-    );
     if (layout.title != null) {
       _paintText(canvas, layout.title!, layout.fontFamily);
     }

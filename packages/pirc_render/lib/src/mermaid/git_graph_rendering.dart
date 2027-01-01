@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 // Native, bounded Mermaid 11.17.2 gitGraph renderer.
 // Upstream source is MIT licensed; see MERMAID_MIT_LICENSE.txt.
@@ -7,36 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'git_graph_model.dart';
 
-const _gitColorsLight = <(double, double, double)>[
-  (218.8235294118, 89.4736842105, 71.2745098039),
-  (210, 16.6666666667, 70.2941176471),
-  (210, 20, 73.0392156863),
-  (188.8235294118, 89.4736842105, 71.2745098039),
-  (158.8235294118, 89.4736842105, 71.2745098039),
-  (128.8235294118, 89.4736842105, 71.2745098039),
-  (278.8235294118, 89.4736842105, 71.2745098039),
-  (338.8235294118, 89.4736842105, 71.2745098039),
-];
-const _gitColorsDark = <(double, double, double)>[
-  (180, 1.5873015873, 48.3529411765),
-  (321.6393442623, 65.5913978495, 38.2352941176),
-  (194.4, 16.5562913907, 49.6078431373),
-  (23.0769230769, 49.0566037736, 40.7843137255),
-  (0, 83.3333333333, 43.5294117647),
-  (289.1666666667, 100, 24.1176470588),
-  (35.1315789474, 98.7012987013, 40.1960784314),
-  (106.1538461538, 84.4155844156, 35.0980392157),
-];
-
-Color _branchColor(int index, bool dark) {
-  final values = (dark ? _gitColorsDark : _gitColorsLight)[index % 8];
-  return HSLColor.fromAHSL(
-    1,
-    values.$1,
-    values.$2 / 100,
-    values.$3 / 100,
-  ).toColor();
-}
+Color _branchColor(int index, bool dark) => DiagramColors.mark(index, dark);
 
 class NativeGitGraphBranchLayout {
   const NativeGitGraphBranchLayout({
@@ -144,25 +116,25 @@ NativeGitGraphLayout layoutNativeMermaidGitGraph(
     fontSize: titleFontSize,
     height: kTextHeightNone,
     fontWeight: FontWeight.w400,
-    color: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+    color: DiagramColors.ink(dark),
   );
   final branchStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: branchFontSize,
     height: kTextHeightNone,
-    color: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+    color: DiagramColors.ink(dark),
   );
   final commitLabelStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: idFontSize,
     height: kTextHeightNone,
-    color: dark ? const Color(0xffb7b5b5) : const Color(0xff0e0c0a),
+    color: DiagramColors.ink(dark),
   );
   final tagStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: tagFontSize,
     height: kTextHeightNone,
-    color: dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115),
+    color: DiagramColors.ink(dark),
   );
 
   Size measure(String text, TextStyle style) {
@@ -570,9 +542,7 @@ class NativeGitGraphPainter extends CustomPainter {
   }
 
   void _paintBranchSpines(Canvas canvas) {
-    final color = layout.dark
-        ? const Color(0xffd3d3d3)
-        : const Color(0xff81858c);
+    final color = DiagramColors.line(layout.dark);
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -609,16 +579,12 @@ class NativeGitGraphPainter extends CustomPainter {
       final bounds = branch.labelBounds;
       canvas.drawRRect(
         RRect.fromRectAndRadius(bounds, const Radius.circular(4)),
-        Paint()..color = branch.color,
+        Paint()..color = DiagramColors.soften(branch.color, layout.dark),
       );
       _paintText(
         canvas,
         branch.branch.name,
-        layout.branchStyle.copyWith(
-          color: layout.dark
-              ? const Color(0xffcccccc)
-              : const Color(0xff0f1115),
-        ),
+        layout.branchStyle.copyWith(color: DiagramColors.ink(layout.dark)),
         bounds.left + 6,
         bounds.top +
             (bounds.height -
@@ -633,17 +599,12 @@ class NativeGitGraphPainter extends CustomPainter {
       final commit = item.commit;
       final center = item.center;
       final color = item.color;
-      final primary = layout.dark
-          ? const Color(0xff1f2020)
-          : const Color(0xffedf3fe);
+      final primary = DiagramColors.fill(layout.dark);
       switch (commit.renderedType) {
         case NativeGitCommitType.highlight:
           canvas.drawRect(
             Rect.fromCenter(center: center, width: 20, height: 20),
-            Paint()
-              ..color = layout.dark
-                  ? const Color(0xffe0dfdf)
-                  : const Color(0xff8b5d08),
+            Paint()..color = DiagramColors.ink(layout.dark),
           );
           canvas.drawRect(
             Rect.fromCenter(center: center, width: 12, height: 12),
@@ -728,10 +689,7 @@ class NativeGitGraphPainter extends CustomPainter {
     }
     canvas.drawRRect(
       RRect.fromRectAndRadius(labelRect, const Radius.circular(2)),
-      Paint()
-        ..color = layout.dark
-            ? const Color(0x80606060)
-            : const Color(0x80f1f3f5),
+      Paint()..color = DiagramColors.label(layout.dark).withValues(alpha: .8),
     );
     _paintText(
       canvas,
@@ -753,15 +711,10 @@ class NativeGitGraphPainter extends CustomPainter {
         width: textSize.width + 10,
         height: textSize.height + 8,
       );
-      final color = layout.dark
-          ? const Color(0xffcccccc)
-          : const Color(0xff4176e6);
+      final color = DiagramColors.border(layout.dark);
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(2)),
-        Paint()
-          ..color = layout.dark
-              ? const Color(0xff1f2020)
-              : const Color(0xffedf3fe),
+        Paint()..color = DiagramColors.fill(layout.dark),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(2)),

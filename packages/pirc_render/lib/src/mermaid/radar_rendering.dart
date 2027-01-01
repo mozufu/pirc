@@ -1,9 +1,9 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'classic_palette.dart';
 import 'radar_model.dart';
 
 enum NativeMermaidRadarTextAnchor { start, middle, end }
@@ -296,16 +296,16 @@ NativeMermaidRadarLayout layoutNativeMermaidRadar(
     curves.add(
       NativeMermaidRadarCurveLayout(
         curve: curve,
-        color: mermaidClassicSectionColor(curveIndex, dark),
+        color: DiagramColors.mark(curveIndex, dark),
         points: points,
         segments: _closedCurveSegments(points, config.curveTension),
       ),
     );
   }
 
-  final themeText = dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
-  final themeAxis = dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  const graticuleColor = Color(0xffdedede);
+  final themeText = DiagramColors.ink(dark);
+  final themeAxis = DiagramColors.line(dark);
+  final graticuleColor = DiagramColors.border(dark);
   const legendBoxSize = 12.0;
   final legend = <NativeMermaidRadarLegendLayout>[];
   if (diagram.options.showLegend) {

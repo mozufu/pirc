@@ -13,7 +13,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'mindmap_model.dart';
 import 'mindmap_cose.dart';
 import 'state_style.dart';
-import 'classic_palette.dart';
+import 'diagram_colors.dart';
 
 /// Typeface metadata for system fonts whose native font loader does not
 /// activate the same built-in tracking as the browser's platform font path.
@@ -546,21 +546,18 @@ Color _fill(NativeMermaidMindmapNode node, bool dark) {
   if (node.sectionIndex != null &&
       node.shape == NativeMermaidMindmapShape.circle &&
       (node.className ?? '').split(RegExp(r'\s+')).contains('disabled')) {
-    return const Color(0xffd3d3d3);
+    return DiagramColors.fill(dark);
   }
   if (node.sectionIndex == null) {
-    return dark ? const Color(0xff797d7d) : _section(0, false);
+    return _section(0, dark);
   }
   return _section(node.sectionIndex! + 1, dark);
 }
 
-Color _labelColor(NativeMermaidMindmapNode node, bool dark) => !dark
-    ? const Color(0xff0f1115)
-    : node.sectionIndex == null
-    ? const Color(0xff2c2c2c)
-    : const Color(0xffd3d3d3);
-Color _section(int index, bool dark) => mermaidClassicSectionColor(index, dark);
-Color _inverse(int index, bool dark) => mermaidClassicInverseColor(index, dark);
+Color _labelColor(NativeMermaidMindmapNode node, bool dark) =>
+    DiagramColors.ink(dark);
+Color _section(int index, bool dark) => DiagramColors.soft(index, dark);
+Color _inverse(int index, bool dark) => DiagramColors.mark(index, dark);
 
 class NativeMermaidMindmap extends StatelessWidget {
   const NativeMermaidMindmap({

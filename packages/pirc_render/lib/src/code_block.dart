@@ -490,11 +490,8 @@ class NativeCodeBlock extends StatefulWidget {
     required this.language,
     this.headerLineHeight = 1.65,
     this.maxHeight,
-    this.action,
   });
 
-  /// Another action in the header, before Copy.
-  final NativeCodeAction? action;
   final String source, language;
   final double headerLineHeight;
 
@@ -639,7 +636,6 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
                 language: widget.language.isEmpty ? 'text' : widget.language,
                 lineHeight: widget.headerLineHeight,
                 actions: [
-                  ?widget.action,
                   (
                     label: copied ? tr("Copied") : tr("Copy"),
                     onPressed: copySource,

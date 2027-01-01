@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
@@ -922,20 +923,13 @@ class _NativeSequencePainter extends CustomPainter {
   final double scale;
   final double horizontalOffset;
 
-  Color get actorFill =>
-      dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
-  Color get actorBorder =>
-      dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get textColor =>
-      dark ? const Color(0xffd3d3d3) : const Color(0xff0f1115);
-  Color get lineColor =>
-      dark ? const Color(0xffd3d3d3) : const Color(0xff0f1115);
-  Color get noteFill =>
-      dark ? const Color(0xff474949) : const Color(0xfffff5ad);
-  Color get noteBorder =>
-      dark ? const Color(0xff2f2f2f) : const Color(0xffe4db95);
-  Color get noteText =>
-      dark ? const Color(0xffb8b6b6) : const Color(0xff333333);
+  Color get actorFill => DiagramColors.fill(dark);
+  Color get actorBorder => DiagramColors.border(dark);
+  Color get textColor => DiagramColors.ink(dark);
+  Color get lineColor => DiagramColors.ink(dark);
+  Color get noteFill => DiagramColors.soft(3, dark);
+  Color get noteBorder => DiagramColors.mark(3, dark).withValues(alpha: .6);
+  Color get noteText => DiagramColors.ink(dark);
   Color get activationFill =>
       dark ? const Color(0xff474949) : const Color(0xfff1f3f5);
   Color get frameFill =>
@@ -1011,7 +1005,7 @@ class _NativeSequencePainter extends CustomPainter {
 
   void _paintLifelines(Canvas canvas) {
     final paint = Paint()
-      ..color = dark ? const Color(0xffcccccc) : const Color(0xff4176e6)
+      ..color = DiagramColors.border(dark)
       ..strokeWidth = 0.5
       ..style = PaintingStyle.stroke;
     for (final participant in layout.diagram.participants) {

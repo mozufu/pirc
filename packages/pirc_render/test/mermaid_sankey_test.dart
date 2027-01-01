@@ -264,7 +264,7 @@ void main() {
         }
       });
       expect(samples, isNotNull);
-      expect(samples![0].toARGB32(), const Color(0xff4e79a7).toARGB32());
+      expect(samples![0].toARGB32(), const Color(0xff257de0).toARGB32());
       expect(samples[1], isNot(const Color(0xffffffff)));
     });
   });

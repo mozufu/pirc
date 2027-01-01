@@ -11,9 +11,18 @@ import 'render_theme.dart';
 
 /// A picture drawn from text in a message, to be shown large.
 class NativePicture {
-  const NativePicture({required this.name, required this.builder});
+  const NativePicture({
+    required this.name,
+    required this.builder,
+    required this.source,
+    required this.language,
+  });
 
   final String name;
+
+  /// What it is drawn from, and the language of that.
+  final String source;
+  final String language;
 
   /// Draws it as large as its place, in the theme it is built in.
   final WidgetBuilder builder;
@@ -49,19 +58,24 @@ class NativePictureButton extends StatelessWidget {
     super.key,
     required this.picture,
     required this.child,
+    this.readsOut = false,
   });
 
   final NativePicture picture;
   final Widget child;
 
+  /// Whether [child] describes itself to a screen reader better than the name
+  /// of the picture does.
+  final bool readsOut;
+
   @override
   Widget build(BuildContext context) {
     final scope = NativePictureScope.maybeOf(context);
     return Semantics(
-      image: true,
+      image: !readsOut,
       button: scope != null,
-      label: picture.name,
-      excludeSemantics: true,
+      label: readsOut ? null : picture.name,
+      excludeSemantics: !readsOut,
       onTap: scope == null ? null : () => scope.onOpen(context, picture),
       child: scope == null
           ? child
@@ -78,6 +92,25 @@ class NativePictureButton extends StatelessWidget {
     );
   }
 }
+
+/// The diagram in a Mermaid [source], to be shown large.
+NativePicture nativeDiagramPicture(String source) => NativePicture(
+  name: tr('Diagram'),
+  source: source,
+  language: 'mermaid',
+  builder: (_) => _LargeDiagram(source: source),
+);
+
+/// The picture in an SVG, to be shown large.
+NativePicture nativeSvgPicture(NativeSvg svg, String source) => NativePicture(
+  name: svg.title ?? tr('Picture'),
+  source: source,
+  language: 'svg',
+  builder: (_) => AspectRatio(
+    aspectRatio: svg.size.aspectRatio,
+    child: NativeSvgDrawing(svg: svg),
+  ),
+);
 
 /// A diagram as a small picture: laid out as on a page and scaled down whole.
 class NativeSmallDiagram extends StatelessWidget {
@@ -99,10 +132,7 @@ class NativeSmallDiagram extends StatelessWidget {
       context,
     ).copyWith(size: Size(_pageWidth, MediaQuery.heightOf(context)));
     return NativePictureButton(
-      picture: NativePicture(
-        name: tr('Diagram'),
-        builder: (_) => _LargeDiagram(source: source),
-      ),
+      picture: nativeDiagramPicture(source),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: scope.maxHeight),
         child: Center(
@@ -138,8 +168,55 @@ class _LargeDiagram extends StatelessWidget {
   );
 }
 
-/// An SVG in a message as a still picture on white paper, with its source one
-/// tap away. One that cannot be drawn is its source.
+/// Draws [svg] as large as its place. One that could not be read on the page
+/// of the present theme lies on paper.
+class NativeSvgDrawing extends StatelessWidget {
+  const NativeSvgDrawing({
+    super.key,
+    required this.svg,
+    this.fit = BoxFit.contain,
+    this.onFailed,
+  });
+
+  final NativeSvg svg;
+  final BoxFit fit;
+  final VoidCallback? onFailed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final paper = svg.paper(theme.brightness);
+    final drawing = SvgPicture.string(
+      svg.source,
+      fit: fit,
+      width: double.infinity,
+      height: double.infinity,
+      excludeFromSemantics: true,
+      theme: SvgTheme(
+        currentColor: paper == null
+            ? theme.extension<RenderColors>()!['text.primary']
+            : paper.computeLuminance() > .5
+            ? Colors.black
+            : Colors.white,
+      ),
+      errorBuilder: (_, _, _) {
+        final failed = onFailed;
+        if (failed != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => failed());
+        }
+        return const SizedBox.shrink();
+      },
+    );
+    if (paper == null) return drawing;
+    return ColoredBox(
+      color: paper,
+      child: Padding(padding: const EdgeInsets.all(12), child: drawing),
+    );
+  }
+}
+
+/// An SVG in a message as a still picture, with nothing around it. One that
+/// cannot be drawn is its source.
 class NativeSvgPicture extends StatefulWidget {
   const NativeSvgPicture({
     super.key,
@@ -157,109 +234,56 @@ class NativeSvgPicture extends StatefulWidget {
 }
 
 class _NativeSvgPictureState extends State<NativeSvgPicture> {
-  bool _showsSource = false;
   bool _failed = false;
 
   @override
   void didUpdateWidget(NativeSvgPicture oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) _showsSource = _failed = false;
+    if (oldWidget.source != widget.source) _failed = false;
   }
-
-  void _toggle() => setState(() => _showsSource = !_showsSource);
-
-  Widget _draw({double? width, double? height}) => SvgPicture.string(
-    widget.svg.source,
-    width: width,
-    height: height,
-    excludeFromSemantics: true,
-    errorBuilder: (_, _, _) {
-      if (!_failed) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _failed = true);
-        });
-      }
-      return const SizedBox.shrink();
-    },
-  );
 
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
-    if (_showsSource || _failed) {
+    if (_failed) {
       return NativeCodeBlock(
         source: widget.source,
         language: 'svg',
         headerLineHeight: widget.headerLineHeight,
-        action: _failed
-            ? null
-            : (label: tr('Show picture'), onPressed: _toggle),
       );
     }
-    final colors = Theme.of(context).extension<RenderColors>()!;
     final svg = widget.svg;
     final maxHeight = NativePictureScope.maybeOf(context)?.maxHeight ?? 480;
-    final shape = BorderRadius.circular(12);
-    return Container(
+    return LayoutBuilder(
       key: const ValueKey('native-svg-picture'),
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: colors['code.bg'], borderRadius: shape),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: shape,
-        border: Border.all(color: colors['line.hairline']),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          NativeCodeHeader(
-            language: 'svg',
-            lineHeight: widget.headerLineHeight,
-            actions: [(label: tr('Show source'), onPressed: _toggle)],
-          ),
-          NativePictureButton(
-            picture: NativePicture(
-              name: svg.title ?? tr('Picture'),
-              builder: (_) => AspectRatio(
-                aspectRatio: svg.size.aspectRatio,
-                child: ColoredBox(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SvgPicture.string(
-                      svg.source,
-                      excludeFromSemantics: true,
-                    ),
-                  ),
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final wanted = svg.fixedSize ? svg.size.width : room;
+        final width = math.min(
+          math.min(wanted, room),
+          maxHeight * svg.size.aspectRatio,
+        );
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          heightFactor: 1,
+          child: SizedBox(
+            width: width,
+            height: width / svg.size.aspectRatio,
+            child: NativePictureButton(
+              picture: nativeSvgPicture(svg, widget.source),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: NativeSvgDrawing(
+                  svg: svg,
+                  onFailed: () {
+                    if (mounted && !_failed) setState(() => _failed = true);
+                  },
                 ),
               ),
             ),
-            // Drawn for a page: most have dark lines and no ground of their
-            // own.
-            child: Ink(
-              color: Colors.white,
-              padding: const EdgeInsets.all(12),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final room = constraints.maxWidth;
-                  final wanted = svg.fixedSize ? svg.size.width : room;
-                  final width = math.min(
-                    math.min(wanted, room),
-                    maxHeight * svg.size.aspectRatio,
-                  );
-                  return Center(
-                    heightFactor: 1,
-                    child: _draw(
-                      width: width,
-                      height: width / svg.size.aspectRatio,
-                    ),
-                  );
-                },
-              ),
-            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

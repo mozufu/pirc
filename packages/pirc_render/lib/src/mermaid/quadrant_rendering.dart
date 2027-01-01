@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -515,12 +516,12 @@ class _QuadrantPalette {
               Color(0xff05070b),
               Color(0xff000206),
             ],
-      border = dark ? const Color(0xffcccccc) : const Color(0xff4176e6),
-      axisText = dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115),
-      title = dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115),
-      pointFill = dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+      border = DiagramColors.border(dark),
+      axisText = DiagramColors.ink(dark),
+      title = DiagramColors.ink(dark),
+      pointFill = DiagramColors.ink(dark),
       pointStroke = Colors.transparent,
-      pointText = dark ? const Color(0xffe0dfdf) : const Color(0xff0f1115);
+      pointText = DiagramColors.ink(dark);
 
   final List<Color> quadrants;
   final List<Color> quadrantText;

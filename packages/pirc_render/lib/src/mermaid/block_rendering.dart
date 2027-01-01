@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -91,12 +92,11 @@ class _BlockPainter extends CustomPainter {
   final String? fontFamily;
   final double fontSize;
 
-  Color get _line => dark ? const Color(0xffd3d3d3) : const Color(0xff81858c);
-  Color get _fill => dark ? const Color(0xff1f2020) : const Color(0xffedf3fe);
-  Color get _border => dark ? const Color(0xffcccccc) : const Color(0xff4176e6);
-  Color get _ink => dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
-  Color get _labelBackground =>
-      dark ? const Color(0xff535353) : const Color(0xfff1f3f5);
+  Color get _line => DiagramColors.line(dark);
+  Color get _fill => DiagramColors.fill(dark);
+  Color get _border => DiagramColors.border(dark);
+  Color get _ink => DiagramColors.ink(dark);
+  Color get _labelBackground => DiagramColors.label(dark);
   Color get _clusterFill =>
       dark ? const Color(0x40606060) : const Color(0x80ffffde);
   Color get _clusterBorder =>

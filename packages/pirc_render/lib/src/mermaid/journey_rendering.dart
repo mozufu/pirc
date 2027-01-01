@@ -1,3 +1,4 @@
+import 'diagram_colors.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -135,7 +136,7 @@ NativeMermaidJourneyLayout layoutNativeMermaidJourney(
   const taskFontSize = 14.0;
   const titleFontSize = 32.0;
 
-  final textColor = dark ? const Color(0xffcccccc) : const Color(0xff0f1115);
+  final textColor = DiagramColors.ink(dark);
   final textStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: taskFontSize,
@@ -374,30 +375,7 @@ Color _journeySectionFill(int index, bool dark) {
   if (index < 0 || index > 7) {
     return _legacySectionFills[index % _legacySectionFills.length];
   }
-  if (dark) {
-    const darkColors = <Color>[
-      Color(0xff1f2020),
-      Color(0xff474949),
-      Color(0xff1f1f20),
-      Color(0xff474749),
-      Color(0xff1f201f),
-      Color(0xff474947),
-      Color(0xff201f20),
-      Color(0xff494749),
-    ];
-    return darkColors[index];
-  }
-  const lightColors = <Color>[
-    Color(0xffedf3fe),
-    Color(0xfff1f3f5),
-    Color(0xfff9edfe),
-    Color(0xfff3f1f5),
-    Color(0xffedfef7),
-    Color(0xfff1f5f3),
-    Color(0xfffeedf1),
-    Color(0xfff5f1f2),
-  ];
-  return lightColors[index];
+  return DiagramColors.soft(index, dark);
 }
 
 class NativeMermaidJourney extends StatelessWidget {
@@ -473,7 +451,7 @@ class NativeMermaidJourneyPainter extends CustomPainter {
     canvas.translate(-layout.viewBox.left, -layout.viewBox.top);
     final legendStyle = layout.textStyle.copyWith(
       fontSize: 16,
-      color: layout.dark ? const Color(0xffcccccc) : const Color(0xff0f1115),
+      color: DiagramColors.ink(layout.dark),
     );
 
     for (final entry in layout.legend) {
@@ -488,7 +466,7 @@ class NativeMermaidJourneyPainter extends CustomPainter {
         entry.center,
         7,
         Paint()
-          ..color = Colors.black
+          ..color = DiagramColors.line(layout.dark)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1,
       );
@@ -513,11 +491,7 @@ class NativeMermaidJourneyPainter extends CustomPainter {
         canvas,
         section.name,
         section.bounds,
-        layout.textStyle.copyWith(
-          color: layout.dark
-              ? const Color(0xffcccccc)
-              : const Color(0xff0f1115),
-        ),
+        layout.textStyle.copyWith(color: DiagramColors.ink(layout.dark)),
       );
     }
 
@@ -540,7 +514,7 @@ class NativeMermaidJourneyPainter extends CustomPainter {
           badge.$2,
           7,
           Paint()
-            ..color = Colors.black
+            ..color = DiagramColors.line(layout.dark)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1,
         );
@@ -567,6 +541,7 @@ class NativeMermaidJourneyPainter extends CustomPainter {
       canvas,
       Offset(layout.axisStartX, layout.axisY),
       Offset(layout.axisEndX, layout.axisY),
+      DiagramColors.line(layout.dark),
     );
     canvas.restore();
   }
@@ -687,10 +662,10 @@ void _paintFace(Canvas canvas, Offset center, double score) {
   canvas.drawPath(path, mouth);
 }
 
-void _paintAxis(Canvas canvas, Offset start, Offset end) {
+void _paintAxis(Canvas canvas, Offset start, Offset end, Color color) {
   final paint = Paint()
-    ..color = Colors.black
-    ..strokeWidth = 4
+    ..color = color
+    ..strokeWidth = 2
     ..strokeCap = StrokeCap.butt;
   canvas.drawLine(start, end, paint);
   final arrow = Path()
@@ -698,5 +673,5 @@ void _paintAxis(Canvas canvas, Offset start, Offset end) {
     ..lineTo(end.dx - 12, end.dy + 8)
     ..lineTo(end.dx + 2, end.dy)
     ..close();
-  canvas.drawPath(arrow, Paint()..color = Colors.black);
+  canvas.drawPath(arrow, Paint()..color = color);
 }

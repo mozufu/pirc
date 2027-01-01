@@ -752,7 +752,6 @@
   "This CSS value is not a supported length.": "This CSS value is not a supported length.",
   "This Gantt directive is not supported natively": "This Gantt directive is not supported natively",
   "This HTTP(S) host syntax is unsupported.": "This HTTP(S) host syntax is unsupported.",
-  "This Mermaid node shape is not yet supported natively.": "This Mermaid node shape is not yet supported natively.",
   "This Mermaid statement is not supported by the native flowchart renderer.": "This Mermaid statement is not supported by the native flowchart renderer.",
   "This address cannot be opened here": "This address cannot be opened here",
   "This background image format is unsupported.": "This background image format is unsupported.",
@@ -795,7 +794,6 @@
   "Unclosed accDescr block": "Unclosed accDescr block",
   "Unclosed argument list": "Unclosed argument list",
   "Unclosed block shape at line {0}.": "Unclosed block shape at line {0}.",
-  "Unclosed circle node.": "Unclosed circle node.",
   "Unclosed class body": "Unclosed class body",
   "Unclosed edge label.": "Unclosed edge label.",
   "Unclosed entity alias": "Unclosed entity alias",
@@ -877,9 +875,6 @@
   "Unsupported Mermaid directive": "Unsupported Mermaid directive",
   "Unsupported Mermaid edge syntax.": "Unsupported Mermaid edge syntax.",
   "Unsupported Mermaid label markup.": "Unsupported Mermaid label markup.",
-  "Unsupported Mermaid node style: {0}": "Unsupported Mermaid node style: {0}",
-  "Unsupported Mermaid stroke width": "Unsupported Mermaid stroke width",
-  "Unsupported Mermaid style color: {0}": "Unsupported Mermaid style color: {0}",
   "Unsupported Mermaid style target or class name": "Unsupported Mermaid style target or class name",
   "Unsupported XY chart label syntax": "Unsupported XY chart label syntax",
   "Unsupported architecture statement \"{0}\"": "Unsupported architecture statement \"{0}\"",
@@ -1093,7 +1088,5 @@
   "選取檔案的腳本內容超過 2 MiB 限制。": "The script content of selected files exceeds the 2 MiB limit.",
   "重設": "Reset",
   "Diagram": "Diagram",
-  "Picture": "Picture",
-  "Show picture": "Show picture",
-  "Show source": "Show source"
+  "Picture": "Picture"
 }

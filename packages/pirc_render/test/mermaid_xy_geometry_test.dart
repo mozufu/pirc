@@ -210,7 +210,7 @@ void main() {
       }
     }
 
-    test('uses the observed base and dark palette', () async {
+    test('takes the colours the diagrams share', () async {
       await _loadReferenceFont();
       final source = _unfence(fixtureCases.first['source'] as String);
       final diagram = parseNativeMermaidXYChart(source);
@@ -220,10 +220,8 @@ void main() {
         dark: false,
       );
       final dark = layoutNativeMermaidXYChart(diagram, width: 700, dark: true);
-      expect(light.background.toARGB32(), 0xffffffff);
-      expect(light.series.first.color.toARGB32(), 0xfffff4dd);
-      expect(dark.background.toARGB32(), 0xff333333);
-      expect(dark.series.first.color.toARGB32(), 0xff3498db);
+      expect(light.series.first.color.toARGB32(), 0xff257de0);
+      expect(dark.series.first.color.toARGB32(), 0xff338ced);
     });
 
     for (final id in [
