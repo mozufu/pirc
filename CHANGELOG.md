@@ -8,6 +8,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - **Chat shows Markdown.** Messages of pots in direct chats, groups and **See as** are drawn with headings, bold, lists, tables, formulas and code with **Copy**. HTML in them shows as text and an image as its address, and nothing is loaded. Your own messages stay as you typed them, with addresses marked as links.
 - **Pictures drawn by an agent.** An SVG in a message shows as a picture, and scripts and outside addresses in it are never used. In Work it is part of the page. In a chat pictures and diagrams stand between the texts as if the pot had sent them, and several together are an album. A tap opens them on the whole screen, with zoom and **Show source**.
+- **A way back to the newest message.** A round button with an arrow shows in Chat and Work once you are more than a screen away, with the number of new messages.
+- Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed
 
@@ -16,10 +18,13 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
 - Flowcharts are drawn with every node shape, subgraphs and several nodes joined by `&`. A theme or front matter in a diagram no longer keeps it from being drawn, and every kind of diagram can be read in both themes.
 - Tables, diagrams and task lists have a quieter look without frames, and the columns of a table keep the side their author chose.
+- The menu of selected text shows copy, select all and share. What other apps on the phone add is behind **More**, and every text field has the same menu.
+- Every copy is confirmed in the same way, and the app says when it did not work.
 - Opening the app or coming back to it says nothing about the connection for five seconds, as it is usually there by then.
 
 ### Fixed
 
+- Closing the menu of a message no longer brings up a keyboard you had put away.
 - The agent's browser no longer refuses a page because an embedded frame is still loading.
 
 ## [0.11.0-alpha.2] - 2026-12-30
