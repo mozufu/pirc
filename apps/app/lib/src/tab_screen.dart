@@ -33,6 +33,7 @@ import 'connection/connection.dart';
 import 'preferences.dart';
 import 'router.dart';
 import 'shell/app_drawer.dart';
+import 'tab_swipe.dart';
 import 'tab_transition.dart';
 import 'work/new_conversation/new_conversation_screen.dart';
 import 'work/project_screen.dart';
@@ -196,7 +197,15 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     final desktop = layout == PircLayout.desktop;
     final compactOrPortrait =
         layout == PircLayout.compact || layout == PircLayout.portrait;
-    final open = widget.openItem;
+    final keepTabs = ref.watch(keepTabsProvider);
+    // The root page comes in beside the finger when a tab opens there.
+    final open =
+        !keepTabs &&
+            layout == PircLayout.compact &&
+            shell?.currentIndex != tab.index &&
+            TabSwipeScope.neighbourOf(context) == tab.index
+        ? null
+        : widget.openItem;
     final here = location ?? Uri(path: tab.path);
     final content = open == null ? null : _content(context, open, desktop);
     if (tab == AppTab.chat && open != null && open.startsWith('handover:')) {
@@ -273,6 +282,22 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           layout == PircLayout.desktop;
     }
 
+    void selectTab(int index) => shell?.goBranch(
+      index,
+      initialLocation:
+          index == shell.currentIndex ||
+          (!keepTabs && layout == PircLayout.compact),
+    );
+
+    final swipeTabs =
+        ref.watch(swipeTabsProvider) &&
+        layout == PircLayout.compact &&
+        open == null;
+    bool canSwipeTabs() =>
+        swipeTabs &&
+        mounted &&
+        !ref.read(drawerOpenProvider) &&
+        canDragDrawer();
     // The system goes back from Android's edges; the app leaves them alone.
     final systemEdges = defaultTargetPlatform == TargetPlatform.android;
 
@@ -339,7 +364,12 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           closeLabel: l10n.closeDrawer,
           canOpen: canOpenDrawer,
           canDrag: canDragDrawer,
-          openFrom: systemEdges
+          // Left of the first tab is the drawer.
+          openFrom: swipeTabs
+              ? (tab.index == 0
+                    ? PushDrawerOpenFrom.page
+                    : PushDrawerOpenFrom.none)
+              : systemEdges
               ? PushDrawerOpenFrom.none
               : PushDrawerOpenFrom.edge,
           drawer: const AppDrawer(),
@@ -371,11 +401,14 @@ class _TabScreenState extends ConsumerState<TabScreen> {
               ),
             ],
             selectedIndex: tab.index,
-            onDestinationSelected: (index) => shell?.goBranch(
-              index,
-              initialLocation: index == shell.currentIndex,
+            onDestinationSelected: selectTab,
+            list: TabSwipeDetector(
+              key: ValueKey('tab-swipe:${tab.name}'),
+              index: tab.index,
+              canStart: canSwipeTabs,
+              onSelect: selectTab,
+              child: part(listScreen, 'list'),
             ),
-            list: part(listScreen, 'list'),
             content: content == null ? null : part(content, 'content'),
             side: sideScreen == null ? null : part(sideScreen, 'side'),
             // Rule C makes work panels a page below 900; information about a

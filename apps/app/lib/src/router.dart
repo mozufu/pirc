@@ -194,6 +194,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         navigatorContainerBuilder: (context, shell, children) =>
             TabBranchContainer(
               currentIndex: shell.currentIndex,
+              unopened: (index) => TabScreen(
+                tab: AppTab.values[index],
+                location: Uri(path: AppTab.values[index].path),
+              ),
               children: children,
             ),
         pageBuilder: (context, state, shell) => pircRoutePage(

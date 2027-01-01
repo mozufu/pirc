@@ -2395,6 +2395,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get startTab => '打開 App 時';
 
   @override
+  String get tabsSetting => '分頁';
+
+  @override
+  String get keepTabs => '保留各分頁的位置';
+
+  @override
+  String get keepTabsDetail => '關閉後，在手機上點分頁會回到它的列表。草稿會保留。';
+
+  @override
+  String get swipeTabs => '左右滑動切換分頁';
+
+  @override
+  String get swipeTabsDetail => '在手機上，於分頁的列表左右滑動，切換到相鄰的分頁。';
+
+  @override
   String get motionEffects => '動態效果';
 
   @override

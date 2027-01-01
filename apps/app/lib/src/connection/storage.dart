@@ -25,6 +25,11 @@ abstract final class PrefKeys {
   static const textScale = 'textScale';
   static const startTab = 'startTab';
 
+  /// Whether a tab opens where it was left, and whether a sideways swipe
+  /// goes to the next tab.
+  static const keepTabs = 'keepTabs';
+  static const swipeTabs = 'swipeTabs';
+
   /// A fixed UTC offset (`+05:30`) for the calendar; absent means the
   /// device's own time zone.
   static const timeZone = 'timeZone';

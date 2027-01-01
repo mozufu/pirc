@@ -4232,6 +4232,36 @@ abstract class AppLocalizations {
   /// **'When the app opens'**
   String get startTab;
 
+  /// No description provided for @tabsSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs'**
+  String get tabsSetting;
+
+  /// No description provided for @keepTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep each tab where I left it'**
+  String get keepTabs;
+
+  /// No description provided for @keepTabsDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'When off, a tab on a phone opens with its own list. Drafts stay.'**
+  String get keepTabsDetail;
+
+  /// No description provided for @swipeTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe between tabs'**
+  String get swipeTabs;
+
+  /// No description provided for @swipeTabsDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'On a phone, swipe sideways on a tab\'s list to go to the next one.'**
+  String get swipeTabsDetail;
+
   /// No description provided for @motionEffects.
   ///
   /// In en, this message translates to:

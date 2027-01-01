@@ -702,9 +702,14 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     final curve = policy.transitionCurve(fullCurve);
     final distance = (target - _anim.value).abs();
     _progress = _anim.value;
-    if (duration == Duration.zero || distance < 1e-9) {
-      _anim.value = target;
+    // A hidden page has nobody to show the movement to, and no ticks for it.
+    if (duration == Duration.zero ||
+        distance < 1e-9 ||
+        !TickerMode.valuesOf(context).enabled) {
+      // First: setting the value can already end the transition, which then
+      // has its own progress.
       _progress = target;
+      _anim.value = target;
       _publish();
       _scheduleZeroCompletion();
     } else {

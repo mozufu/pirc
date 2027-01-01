@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/back_resolver.dart';
 import 'package:pirc_app/src/chat/pot_profile_screen.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/shell/app_drawer.dart';
 import 'package:pirc_app/src/work/panels/panel_container.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
@@ -19,6 +20,15 @@ import 'support/session_fixture.dart';
 /// The app's own drags from the edge. Android keeps the edges of the screen to
 /// its Back gesture; a phone's browser elsewhere does not.
 final _ownEdges = TargetPlatformVariant.only(TargetPlatform.iOS);
+
+/// Lets a drag on a list page open the drawer: with the swipe between tabs it
+/// goes to the tab beside it.
+final _noTabSwipe = Saved(
+  prefs: {
+    PrefKeys.gatewayUrl: 'https://gateway.test/',
+    PrefKeys.swipeTabs: false,
+  },
+);
 
 FakeGateway _gateway() {
   final gateway = FakeGateway();
@@ -325,6 +335,7 @@ void main() {
           width: width,
           height: 900,
           location: '/work',
+          saved: _noTabSwipe,
         );
         // Over the rail or past the edge band does not open.
         if (listLeft > 0) {
@@ -379,6 +390,7 @@ void main() {
         width: width,
         height: 900,
         location: location,
+        saved: _noTabSwipe,
       );
       for (final x in [8.0, 77.0 + 8]) {
         await _slowHorizontalDrag(tester, Offset(x, 400), 260);
@@ -542,6 +554,7 @@ void main() {
       gateway: _gateway(),
       width: 375,
       location: '/work',
+      saved: _noTabSwipe,
     );
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pump();
@@ -559,6 +572,7 @@ void main() {
       gateway: _gateway(),
       width: 375,
       location: '/work',
+      saved: _noTabSwipe,
       reduceMotion: true,
     );
     await _slowHorizontalDrag(tester, const Offset(8, 300), 180);
@@ -580,6 +594,7 @@ void main() {
         width: 375,
         height: 900,
         location: '/work',
+        saved: _noTabSwipe,
       );
       final gesture = await tester.startGesture(const Offset(8, 400));
       await gesture.moveBy(const Offset(180, 0));
@@ -840,6 +855,7 @@ void main() {
         width: 375,
         height: 900,
         location: '/work',
+        saved: _noTabSwipe,
         reduceMotion: true,
       );
       final gesture = await tester.startGesture(const Offset(8, 400));

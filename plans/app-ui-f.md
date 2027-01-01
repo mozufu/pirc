@@ -303,6 +303,20 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 > P96 and P101 change this section: replying to a message is built, gestures are new.
 
+### Gestures (P101)
+
+- **Edge:** on Android the app has no drag of its own from an edge; the system's Back
+  works everywhere and previews the pane it goes back to. In a browser on other systems
+  the pane keeps its drag from the left edge. Drags that close a side panel or the
+  drawer work everywhere.
+- **Tabs:** on a phone, a swipe on the root page of a tab goes to the tab beside it. The
+  page follows the finger with its neighbour beside it. 40% of the width or a quick
+  flick changes the tab. On the first tab a swipe to the right opens the drawer. A row
+  that scrolls sideways keeps its own drag. Settings → General can turn the swipe off.
+- **Keeping the place:** a tab opens where it was left. With "Keep each tab where I left
+  it" off, a tap or a swipe opens its list on a phone; drafts stay.
+- **Month view:** see [roadmap.md](roadmap.md) M6, step 13.
+
 ### Keyboard and composer
 
 **Visual balance follow-up (2026-12-22).** Keep an empty, unfocused

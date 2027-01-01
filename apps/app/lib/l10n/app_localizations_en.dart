@@ -2518,6 +2518,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startTab => 'When the app opens';
 
   @override
+  String get tabsSetting => 'Tabs';
+
+  @override
+  String get keepTabs => 'Keep each tab where I left it';
+
+  @override
+  String get keepTabsDetail =>
+      'When off, a tab on a phone opens with its own list. Drafts stay.';
+
+  @override
+  String get swipeTabs => 'Swipe between tabs';
+
+  @override
+  String get swipeTabsDetail =>
+      'On a phone, swipe sideways on a tab\'s list to go to the next one.';
+
+  @override
   String get motionEffects => 'Motion effects';
 
   @override

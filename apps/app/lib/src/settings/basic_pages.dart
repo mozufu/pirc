@@ -216,6 +216,27 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               ),
           ],
         ),
+        GroupLabel(l10n.tabsSetting),
+        GroupedList(
+          children: [
+            GroupedSwitchRow(
+              key: const Key('keep-tabs'),
+              title: l10n.keepTabs,
+              subtitle: l10n.keepTabsDetail,
+              wrapSubtitle: true,
+              value: ref.watch(keepTabsProvider),
+              onChanged: ref.read(keepTabsProvider.notifier).select,
+            ),
+            GroupedSwitchRow(
+              key: const Key('swipe-tabs'),
+              title: l10n.swipeTabs,
+              subtitle: l10n.swipeTabsDetail,
+              wrapSubtitle: true,
+              value: ref.watch(swipeTabsProvider),
+              onChanged: ref.read(swipeTabsProvider.notifier).select,
+            ),
+          ],
+        ),
         GroupLabel(l10n.motionEffects),
         GroupedList(
           children: [

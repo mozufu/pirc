@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+
+import 'tab_swipe.dart';
 
 /// The animated state of one tab branch's content.
 ///
@@ -126,36 +130,26 @@ class TabContentMotion extends StatelessWidget {
 /// switch. The outgoing branch stays painted underneath the incoming one only
 /// while its content fades out; the incoming branch's opaque navigation bar or
 /// rail sits above it, so navigation does not move.
-class TabBranchContainer extends StatelessWidget {
+///
+/// During a swipe between tabs ([TabSwipe]) the two pages follow the finger
+/// side by side; when it lifts they move on from there.
+class TabBranchContainer extends StatefulWidget {
   const TabBranchContainer({
     super.key,
     required this.currentIndex,
+    this.unopened,
     required this.children,
   });
 
   final int currentIndex;
+
+  /// What comes in beside the finger for a tab that was never opened: its
+  /// branch is built with the first visit only.
+  final Widget Function(int index)? unopened;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ColoredBox(
-      key: const ValueKey('tab-content-backdrop'),
-      color: theme.scaffoldBackgroundColor,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          for (final index in _paintOrder(currentIndex, children.length))
-            _TabBranchPanel(
-              key: ValueKey('tab-branch-panel:$index'),
-              index: index,
-              currentIndex: currentIndex,
-              child: children[index],
-            ),
-        ],
-      ),
-    );
-  }
+  State<TabBranchContainer> createState() => _TabBranchContainerState();
 
   /// Paints the current branch last so its stationary navigation covers the
   /// outgoing branch's navigation while both are visible.
@@ -167,16 +161,75 @@ class TabBranchContainer extends StatelessWidget {
   }
 }
 
+class _TabBranchContainerState extends State<TabBranchContainer> {
+  final _swipe = TabSwipe();
+  late final _opened = {widget.currentIndex};
+
+  @override
+  void didUpdateWidget(TabBranchContainer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _opened.add(widget.currentIndex);
+    // Another way to a tab was faster than the finger.
+    if (oldWidget.currentIndex != widget.currentIndex && _swipe.from != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _swipe.release();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _swipe.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final children = widget.children;
+    final stack = ColoredBox(
+      key: const ValueKey('tab-content-backdrop'),
+      color: theme.scaffoldBackgroundColor,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final index in TabBranchContainer._paintOrder(
+            widget.currentIndex,
+            children.length,
+          ))
+            _TabBranchPanel(
+              key: ValueKey('tab-branch-panel:$index'),
+              index: index,
+              currentIndex: widget.currentIndex,
+              swipe: _swipe,
+              child: _opened.contains(index)
+                  ? children[index]
+                  : ValueListenableBuilder(
+                      valueListenable: _swipe.neighbour,
+                      builder: (context, neighbour, _) => neighbour == index
+                          ? widget.unopened?.call(index) ?? children[index]
+                          : children[index],
+                    ),
+            ),
+        ],
+      ),
+    );
+    return TabSwipeScope(swipe: _swipe, count: children.length, child: stack);
+  }
+}
+
 class _TabBranchPanel extends StatefulWidget {
   const _TabBranchPanel({
     super.key,
     required this.index,
     required this.currentIndex,
+    required this.swipe,
     required this.child,
   });
 
   final int index;
   final int currentIndex;
+  final TabSwipe swipe;
   final Widget child;
 
   @override
@@ -203,9 +256,13 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
   bool _targetInteractive = false;
   bool _ready = false;
 
+  /// The finger holds this page, or held it until just now.
+  bool _swiped = false;
+
   @override
   void initState() {
     super.initState();
+    widget.swipe.addListener(_onSwipe);
     _anim.addListener(_tick);
     _anim.addStatusListener(_onStatus);
   }
@@ -255,6 +312,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
 
   @override
   void dispose() {
+    widget.swipe.removeListener(_onSwipe);
     _anim.removeListener(_tick);
     _anim.removeStatusListener(_onStatus);
     _anim.dispose();
@@ -277,6 +335,42 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
     );
   }
 
+  /// Follows the finger, and starts from there once it lifts.
+  void _onSwipe() {
+    final policy = _policy;
+    if (!_ready || policy == null || !policy.moves) return;
+    final offset = widget.swipe.offsetOf(widget.index);
+    if (offset != null) {
+      _swiped = true;
+      _anim.stop();
+      _motion._set(
+        opacity: 1,
+        offset: offset,
+        visible: true,
+        interactive: widget.index == widget.currentIndex,
+        surfaceOpaque: true,
+      );
+    } else if (widget.swipe.from != null) {
+      // Dragged to the other side, or still moving from the last swipe.
+      _rest();
+    } else if (_swiped) {
+      // The tab may change in this same moment; go by where it ends up.
+      scheduleMicrotask(() {
+        if (mounted && _swiped && widget.swipe.from == null) {
+          _retarget(policy, force: true);
+        }
+      });
+    }
+  }
+
+  /// Stands where the tab rests, at once.
+  void _rest() {
+    _swiped = false;
+    _setTarget(_targetFor(_policy!));
+    _anim.stop();
+    _settle();
+  }
+
   void _setTarget(
     ({double opacity, double offset, bool visible, bool interactive}) target,
   ) {
@@ -287,7 +381,17 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
   }
 
   void _retarget(PircMotionPolicy policy, {required bool force}) {
-    final target = _targetFor(policy);
+    var target = _targetFor(policy);
+    if (_swiped && !target.visible && policy.moves) {
+      // A page that was under the finger leaves beside the other one, whole.
+      final width = widget.swipe.width;
+      target = (
+        opacity: 1,
+        offset: widget.index < widget.currentIndex ? -width : width,
+        visible: false,
+        interactive: false,
+      );
+    }
     final sameTarget =
         _targetOpacity == target.opacity &&
         _targetOffset == target.offset &&
@@ -326,24 +430,12 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
         (startOpacity - target.opacity).abs() < 1e-9 &&
         (startOffset - target.offset).abs() < 1e-9;
     if (policy.isOff || sameValues) {
-      _motion._set(
-        opacity: target.opacity,
-        offset: target.offset,
-        visible: target.visible,
-        interactive: target.interactive,
-        surfaceOpaque: target.interactive,
-      );
+      _settle();
       return;
     }
     final duration = policy.transition(PircMotion.standard);
     if (duration == Duration.zero) {
-      _motion._set(
-        opacity: target.opacity,
-        offset: target.offset,
-        visible: target.visible,
-        interactive: target.interactive,
-        surfaceOpaque: target.interactive,
-      );
+      _settle();
       return;
     }
     _motion._set(
@@ -357,6 +449,16 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
   }
 
   void _settle() {
+    if (_swiped) {
+      _swiped = false;
+      _setTarget(_targetFor(_policy!));
+    }
+    final neighbour = widget.swipe.neighbour;
+    if (widget.index == widget.currentIndex && neighbour.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.swipe.from == null) neighbour.value = null;
+      });
+    }
     _motion._set(
       opacity: _targetOpacity,
       offset: _targetOffset,

@@ -280,6 +280,34 @@ class IdleMotionNotifier extends _BoolPreferenceNotifier {
   bool get defaultValue => true;
 }
 
+/// A tap on a tab opens what was open there. On by default; off, a phone
+/// opens the tab's own page. Drafts stay either way.
+final keepTabsProvider = NotifierProvider<KeepTabsNotifier, bool>(
+  KeepTabsNotifier.new,
+);
+
+class KeepTabsNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PrefKeys.keepTabs;
+
+  @override
+  bool get defaultValue => true;
+}
+
+/// Swiping sideways on the root page of a tab goes to its neighbour (phones
+/// only). On by default.
+final swipeTabsProvider = NotifierProvider<SwipeTabsNotifier, bool>(
+  SwipeTabsNotifier.new,
+);
+
+class SwipeTabsNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PrefKeys.swipeTabs;
+
+  @override
+  bool get defaultValue => true;
+}
+
 /// Light haptic feedback on actions. On by default; separate from visual
 /// motion. Callers apply it only where the device supports haptics and the
 /// system allows them.

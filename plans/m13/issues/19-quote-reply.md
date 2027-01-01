@@ -17,6 +17,9 @@ message shows it above; a tap jumps to the original and marks it for a moment. A
 original says "This message was deleted". Pots can quote too. The same in Work, where
 the agent gets the quoted text and its place.
 
+Settings → General, group Tabs, gets the switch "Swipe to reply" (滑動回覆), on (P101).
+A conversation takes no swipe between tabs, so the two never meet.
+
 **Done when.** Widget tests for swipe, menu, cancel, jump into an older page and deleted
 originals; goldens.
 
