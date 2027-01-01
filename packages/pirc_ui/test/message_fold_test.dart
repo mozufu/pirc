@@ -53,9 +53,29 @@ void main() {
     expect(fades(), isTrue);
     expect(find.text('Show full message'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.byType(OutlinedButton)).dy,
+      tester.getTopLeft(find.byType(TextButton)).dy,
       greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(body)).dy),
     );
+  });
+
+  testWidgets('the button is words and an arrow without a frame', (
+    tester,
+  ) async {
+    for (final expanded in [false, true]) {
+      await pump(tester, expanded: expanded);
+      final material = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(TextButton),
+          matching: find.byType(Material),
+        ),
+      );
+      expect(material.color?.a ?? 0, 0);
+      expect((material.shape! as OutlinedBorder).side, BorderSide.none);
+      expect(
+        tester.getSize(find.byType(TextButton)).height,
+        greaterThanOrEqualTo(44),
+      );
+    }
   });
 
   testWidgets('an open or a short message does not fade', (tester) async {
@@ -67,7 +87,7 @@ void main() {
     expect(fades(), isFalse);
     await pump(tester, overflows: false);
     expect(fades(), isFalse);
-    expect(find.byType(OutlinedButton), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
   });
 
   testWidgets('the button is in the middle and stretches nothing', (
@@ -101,7 +121,7 @@ void main() {
     ]) {
       await pump(tester, expanded: expanded, onToggle: () => toggles++);
       final data = tester
-          .getSemantics(find.byType(OutlinedButton))
+          .getSemantics(find.byType(TextButton))
           .getSemanticsData();
       expect(data.label, label);
       expect(data.flagsCollection.isButton, isTrue);
@@ -111,7 +131,7 @@ void main() {
       );
       expect(data.hasAction(SemanticsAction.tap), isTrue);
     }
-    await tester.tap(find.byType(OutlinedButton));
+    await tester.tap(find.byType(TextButton));
     expect(toggles, 1);
     semantics.dispose();
   });

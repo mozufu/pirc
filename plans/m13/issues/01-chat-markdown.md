@@ -58,3 +58,5 @@ semantics test, and the reading position stays after both.
 - Not changed: a tap on a link in a message opens nothing (`plans/client.md`); whether it
   should open the browser is for the owner to decide. Numbers of a list stand close to
   their text, in Work as before.
+
+- 2027-01-02, the owner: the button is words and an arrow, without a frame or a ground.

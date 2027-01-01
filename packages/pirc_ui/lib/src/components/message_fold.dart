@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme.dart';
 import '../tokens.g.dart';
-import 'buttons.dart';
 
 /// The end of a message that is longer than its limit, the same in Work and
 /// in Chat: folded, the text fades out above a clear button in the middle;
@@ -60,20 +59,18 @@ class PircMessageFold extends StatelessWidget {
       label: label,
       onTap: onToggle,
       excludeSemantics: true,
-      child: OutlinedButton(
+      // Words and an arrow only: a frame would be one more box in the text.
+      child: TextButton(
         key: buttonKey,
         onPressed: onToggle,
-        style: pircOutlinedButtonStyle(colors, Theme.of(context).textTheme)
-            .copyWith(
-              backgroundColor: WidgetStatePropertyAll(colors['surface.page']),
-              minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
-              padding: const WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              ),
-              shape: const WidgetStatePropertyAll(StadiumBorder()),
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
+        style: TextButton.styleFrom(
+          foregroundColor: colors['text.primary'],
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          shape: const StadiumBorder(),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 6,
