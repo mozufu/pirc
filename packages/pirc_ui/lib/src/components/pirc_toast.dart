@@ -54,10 +54,14 @@ class PircToastScope extends InheritedWidget {
   const PircToastScope({
     super.key,
     required this.controller,
+    this.copied,
     required super.child,
   });
 
   final PircToastController controller;
+
+  /// What a selection toolbar says once its Copy was used.
+  final String? copied;
 
   static PircToastController? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PircToastScope>()?.controller;
@@ -68,9 +72,18 @@ class PircToastScope extends InheritedWidget {
     return controller!;
   }
 
+  /// Says that a selected part was copied, where there is a host.
+  static void tellCopied(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<PircToastScope>();
+    final message = scope?.copied;
+    if (message != null) {
+      scope!.controller.show(PircToastData(message: message));
+    }
+  }
+
   @override
   bool updateShouldNotify(PircToastScope oldWidget) =>
-      controller != oldWidget.controller;
+      controller != oldWidget.controller || copied != oldWidget.copied;
 }
 
 /// Shows a success notice through the nearest [PircToastHost].
@@ -176,10 +189,14 @@ class PircToastHost extends StatefulWidget {
   const PircToastHost({
     super.key,
     required this.controller,
+    this.copied,
     required this.child,
   });
 
   final PircToastController controller;
+
+  /// See [PircToastScope.copied].
+  final String? copied;
   final Widget child;
 
   @override

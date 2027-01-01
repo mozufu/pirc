@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
@@ -14,6 +13,7 @@ import '../connection/storage.dart';
 import '../platform/links.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
+import '../copy.dart';
 
 /// The component advisories name this app by. A platform pirc does not
 /// release an app for gets a name no advisory matches.
@@ -167,7 +167,7 @@ Future<void> openRelease(
         ),
         actions: [
           TextButton(
-            onPressed: () => Clipboard.setData(ClipboardData(text: url)),
+            onPressed: () => copyText(context, url),
             child: Text(l10n.copy),
           ),
           TextButton(

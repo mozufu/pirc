@@ -7,8 +7,8 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../list_ui.dart';
-import '../message_share.dart';
 import 'pot_editor_route.dart';
+import '../copy.dart';
 
 /// Under an answer longer than a message holds: that it was cut, and the way
 /// to the full text.
@@ -116,7 +116,7 @@ class _FullMessageScreenState extends ConsumerState<FullMessageScreen> {
               key: const ValueKey('copy-full-message'),
               tooltip: l10n.copy,
               icon: const Icon(LucideIcons.copy),
-              onPressed: () => copyMessage(context, text),
+              onPressed: () => copyText(context, text),
             ),
         ],
       ),

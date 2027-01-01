@@ -107,6 +107,7 @@
   "Container": "Container",
   "Content could not be rendered": "Content could not be rendered",
   "Copied": "Copied",
+  "Could not copy": "Could not copy",
   "Copy": "Copy",
   "Could not expand this 1-to-4 component value without changing its meaning.": "Could not expand this 1-to-4 component value without changing its meaning.",
   "Could not parse the background value as one CSS declaration.": "Could not parse the background value as one CSS declaration.",

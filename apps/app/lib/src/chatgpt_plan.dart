@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -8,6 +7,7 @@ import 'connection/connection.dart';
 import 'connection/storage.dart';
 import 'platform/links.dart';
 import 'platform/web_page.dart';
+import 'copy.dart';
 
 /// The provider whose requests use the owner's ChatGPT plan.
 const chatGptPlanProvider = 'oauth:openai-codex';
@@ -44,9 +44,7 @@ class ChatGptUsageAddress extends StatelessWidget {
       tone: PircInlineNoticeTone.info,
       text: '${l10n.updatesOpenAddress}\n$chatGptUsageAddress',
       actionLabel: l10n.copy,
-      onAction: () => Clipboard.setData(
-        ClipboardData(text: '$chatGptUsageAddress'),
-      ).ignore(),
+      onAction: () => copyText(context, '$chatGptUsageAddress'),
     );
   }
 }

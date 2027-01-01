@@ -85,6 +85,28 @@ String _shown(WidgetTester tester) => [
 ].join('\n');
 
 void main() {
+  testWidgets('a refused copy is not called copied', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'REFUSED');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(_host('```dart\nfinal a = 1;\n```'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Copied'), findsNothing);
+    expect(find.text('Could not copy'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Copy'), findsOneWidget);
+  });
+
   for (final MapEntry(key: name, value: reply) in _replies.entries) {
     testWidgets('$name: Copy gives the whole block after streaming', (
       tester,

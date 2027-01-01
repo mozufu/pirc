@@ -525,6 +525,7 @@ class NativeCodeBlock extends StatefulWidget {
 
 class _NativeCodeBlockState extends State<NativeCodeBlock> {
   bool copied = false;
+  bool copyFailed = false;
   int sourceGeneration = 0;
   final copyTimers = <Timer>{};
   String? lastSource, lastLanguage;
@@ -540,7 +541,7 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
     if (oldWidget.source != widget.source ||
         oldWidget.language != widget.language) {
       sourceGeneration++;
-      copied = false;
+      copied = copyFailed = false;
       for (final timer in copyTimers) {
         timer.cancel();
       }
@@ -558,14 +559,22 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
 
   Future<void> copySource() async {
     final generation = sourceGeneration;
-    await Clipboard.setData(ClipboardData(text: widget.source));
+    var failed = false;
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.source));
+    } on Exception {
+      failed = true;
+    }
     if (!mounted || generation != sourceGeneration) return;
-    setState(() => copied = true);
+    setState(() {
+      copied = !failed;
+      copyFailed = failed;
+    });
     late final Timer timer;
     timer = Timer(const Duration(milliseconds: 1400), () {
       copyTimers.remove(timer);
       if (mounted && generation == sourceGeneration) {
-        setState(() => copied = false);
+        setState(() => copied = copyFailed = false);
       }
     });
     copyTimers.add(timer);
@@ -637,7 +646,11 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
                 lineHeight: widget.headerLineHeight,
                 actions: [
                   (
-                    label: copied ? tr("Copied") : tr("Copy"),
+                    label: copied
+                        ? tr("Copied")
+                        : copyFailed
+                        ? tr("Could not copy")
+                        : tr("Copy"),
                     onPressed: copySource,
                   ),
                 ],

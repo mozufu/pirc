@@ -3152,6 +3152,12 @@ abstract class AppLocalizations {
   /// **'Copied'**
   String get copied;
 
+  /// No description provided for @copyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not copy'**
+  String get copyFailed;
+
   /// No description provided for @share.
   ///
   /// In en, this message translates to:

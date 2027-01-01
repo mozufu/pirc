@@ -28,6 +28,7 @@ import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_reading.dart';
 import '../window_resize.dart';
+import '../copy.dart';
 
 /// The messages of a pot conversation or a group (`e-thread`), newest at
 /// the bottom: the user's bubbles on the right without an avatar, the
@@ -996,7 +997,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       collapseLabel: l10n.collapseMessage,
       reveal: reveal,
       selectTextLabel: l10n.selectText,
-      onCopyWhole: () => copyMessage(context, _wholeText(context, message)),
+      onCopyWhole: () => copyText(context, _wholeText(context, message)),
       copyWholeLabel: l10n.copyWholeMessage,
       shareLabel: l10n.share,
       onShareWhole: () =>

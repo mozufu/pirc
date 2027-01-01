@@ -1796,6 +1796,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copied => '已複製';
 
   @override
+  String get copyFailed => '無法複製';
+
+  @override
   String get share => '分享';
 
   @override

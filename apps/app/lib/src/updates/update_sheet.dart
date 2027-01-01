@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -16,6 +15,7 @@ import '../settings/settings_widgets.dart';
 import 'security_tag.dart';
 import 'update_plan.dart';
 import 'updates.dart';
+import '../copy.dart';
 
 String _time(BuildContext context, WidgetRef ref, DateTime? at) => at == null
     ? '—'
@@ -1017,9 +1017,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             IconButton(
               tooltip: l10n.copy,
               icon: const Icon(Icons.copy, size: 18),
-              onPressed: () => Clipboard.setData(
-                ClipboardData(text: approval.address.toString()),
-              ),
+              onPressed: () => copyText(context, approval.address.toString()),
             ),
           ],
         ),

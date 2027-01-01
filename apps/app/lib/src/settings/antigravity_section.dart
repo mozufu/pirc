@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -14,6 +13,7 @@ import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
 import '../platform/links.dart';
 import '../platform/web_page.dart';
+import '../copy.dart';
 
 /// Google's additional terms for Antigravity.
 final antigravityTermsAddress = Uri.parse('https://antigravity.google/terms');
@@ -160,9 +160,7 @@ class _AntigravitySectionState extends ConsumerState<AntigravitySection> {
               tone: PircInlineNoticeTone.info,
               text: '${l10n.updatesOpenAddress}\n$antigravityTermsAddress',
               actionLabel: l10n.copy,
-              onAction: () => Clipboard.setData(
-                ClipboardData(text: '$antigravityTermsAddress'),
-              ).ignore(),
+              onAction: () => copyText(context, '$antigravityTermsAddress'),
             ),
           ),
         if (failed)
@@ -346,8 +344,7 @@ class _SignIn extends ConsumerWidget {
         text:
             '${account == null ? l10n.antigravitySignInOn(nodeId) : l10n.antigravitySignInAs(nodeId, account)}\n$command',
         actionLabel: l10n.copy,
-        onAction: () =>
-            Clipboard.setData(ClipboardData(text: command)).ignore(),
+        onAction: () => copyText(context, command),
       ),
     );
   }

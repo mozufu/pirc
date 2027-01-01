@@ -1884,6 +1884,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get copied => 'Copied';
 
   @override
+  String get copyFailed => 'Could not copy';
+
+  @override
   String get share => 'Share';
 
   @override

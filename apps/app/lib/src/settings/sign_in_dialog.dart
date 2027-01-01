@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -13,6 +12,7 @@ import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../connection/storage.dart';
 import 'management_access.dart';
+import '../copy.dart';
 
 /// A provider account sign-in: open the address, answer the prompts, and
 /// wait until it succeeds, fails or expires. Closing it while it waits cancels
@@ -237,12 +237,6 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
     super.dispose();
   }
 
-  Future<void> _copy(String value) async {
-    final l10n = AppLocalizations.of(context);
-    await Clipboard.setData(ClipboardData(text: value));
-    if (mounted) showPircToast(context, l10n.copied);
-  }
-
   /// [value] to read, select or copy. Flutter Web gives a screen reader nothing
   /// of a selectable text until it is pressed, so it is named as [spoken].
   List<Widget> _copyable(
@@ -277,7 +271,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
         alignment: AlignmentDirectional.centerEnd,
         child: OutlinedButton.icon(
           key: ValueKey('sign-in-copy-$kind'),
-          onPressed: () => _copy(value),
+          onPressed: () => copyText(context, value),
           icon: const Icon(LucideIcons.copy, size: PircSize.iconInline),
           label: Text(copyLabel),
         ),

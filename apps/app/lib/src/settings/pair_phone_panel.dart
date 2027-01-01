@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -7,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../copy.dart';
 
 /// Why a phone cannot use the address this page was opened at.
 enum PhoneAddressProblem {
@@ -232,10 +232,7 @@ class _Address extends StatelessWidget {
           alignment: AlignmentDirectional.centerEnd,
           child: OutlinedButton.icon(
             key: const Key('pair-phone-copy'),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: address));
-              if (context.mounted) showPircToast(context, l10n.copied);
-            },
+            onPressed: () => copyText(context, address),
             icon: const Icon(LucideIcons.copy, size: PircSize.iconInline),
             label: Text(l10n.copy),
           ),

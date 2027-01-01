@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -13,6 +12,7 @@ import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
 import '../platform/links.dart';
 import '../platform/web_page.dart';
+import '../copy.dart';
 
 /// Anthropic's terms for running Claude Code in a product.
 final claudeCodeTermsAddress = Uri.parse(
@@ -135,9 +135,7 @@ class _ClaudeCodeSectionState extends ConsumerState<ClaudeCodeSection> {
               tone: PircInlineNoticeTone.info,
               text: '${l10n.updatesOpenAddress}\n$claudeCodeTermsAddress',
               actionLabel: l10n.copy,
-              onAction: () => Clipboard.setData(
-                ClipboardData(text: '$claudeCodeTermsAddress'),
-              ).ignore(),
+              onAction: () => copyText(context, '$claudeCodeTermsAddress'),
             ),
           ),
         if (failed)

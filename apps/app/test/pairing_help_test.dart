@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/first_run/pairing_help.dart';
 import 'package:pirc_app/src/platform/links.dart';
@@ -169,7 +168,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(clipboard, [_docs.first]);
         expect(find.text('Copied'), findsOneWidget);
-        expect(find.byIcon(LucideIcons.check), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
 
         // Back closes the topmost copy sheet first, leaving help open.
         await tester.binding.handlePopRoute();
@@ -221,6 +220,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(clipboard, isEmpty);
     expect(find.text('Copied'), findsNothing);
+    expect(find.text('Could not copy'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
     expect(
       find.descendant(
@@ -235,7 +235,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(clipboard, [_docs.first]);
     expect(find.text('Copied'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.check), findsOneWidget);
   });
 
   testWidgets('help fits a narrow window, large text and keyboard, and '

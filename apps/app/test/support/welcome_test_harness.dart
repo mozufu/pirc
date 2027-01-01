@@ -14,8 +14,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// and motion scope wiring as [PircApp], so preference changes in the sheet
 /// apply immediately in tests.
 class FirstRunTestHost extends ConsumerWidget {
-  const FirstRunTestHost({super.key, required this.home});
+  const FirstRunTestHost({super.key, required this.toast, required this.home});
 
+  final PircToastController toast;
   final Widget home;
 
   @override
@@ -44,7 +45,10 @@ class FirstRunTestHost extends ConsumerWidget {
                 ? media.textScaler
                 : TextScaler.linear(media.textScaler.scale(1) * textScale),
           ),
-          child: PircMotionScope(preference: motion, child: child!),
+          child: PircMotionScope(
+            preference: motion,
+            child: PircToastHost(controller: toast, child: child!),
+          ),
         );
       },
       home: home,
@@ -79,10 +83,12 @@ Future<ProviderContainer> pumpFirstRunApp(
     ],
   );
   addTearDown(container.dispose);
+  final toast = PircToastController();
+  addTearDown(toast.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: FirstRunTestHost(home: home),
+      child: FirstRunTestHost(toast: toast, home: home),
     ),
   );
   if (settle) await tester.pumpAndSettle();

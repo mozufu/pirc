@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -8,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../platform/links.dart';
 import '../platform/web_page.dart';
+import '../copy.dart';
 
 const String _docsBase =
     'https://github.com/mozufu/pirc/blob/main/docs/deploy/';
@@ -122,29 +122,10 @@ Future<void> _showCopyFallback(BuildContext context, Uri address) =>
       builder: (_) => _CopyLinkSheet(address: address),
     );
 
-class _CopyLinkSheet extends StatefulWidget {
+class _CopyLinkSheet extends StatelessWidget {
   const _CopyLinkSheet({required this.address});
 
   final Uri address;
-
-  @override
-  State<_CopyLinkSheet> createState() => _CopyLinkSheetState();
-}
-
-class _CopyLinkSheetState extends State<_CopyLinkSheet> {
-  bool _copied = false;
-
-  Future<void> _copy() async {
-    try {
-      await Clipboard.setData(ClipboardData(text: widget.address.toString()));
-    } on Exception {
-      // Keep the selectable address and Copy available for a retry instead of
-      // claiming success when the platform refuses the clipboard.
-      if (mounted) setState(() => _copied = false);
-      return;
-    }
-    if (mounted) setState(() => _copied = true);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +145,7 @@ class _CopyLinkSheetState extends State<_CopyLinkSheet> {
             borderRadius: BorderRadius.circular(PircRadius.md),
           ),
           child: SelectableText(
-            widget.address.toString(),
+            address.toString(),
             key: const Key('pairing-help-address'),
             style: text.bodyMedium,
           ),
@@ -172,9 +153,9 @@ class _CopyLinkSheetState extends State<_CopyLinkSheet> {
         const SizedBox(height: PircSpacing.stackLg),
         FilledButton.icon(
           key: const Key('pairing-help-copy'),
-          onPressed: _copy,
-          icon: Icon(_copied ? LucideIcons.check : LucideIcons.copy),
-          label: Text(_copied ? l10n.copied : l10n.copy),
+          onPressed: () => copyText(context, address.toString()),
+          icon: const Icon(LucideIcons.copy),
+          label: Text(l10n.copy),
         ),
       ],
     );

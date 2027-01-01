@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,6 +18,7 @@ import 'session_controller.dart';
 import 'timeline.dart';
 import 'work_side.dart';
 import 'labels.dart';
+import '../copy.dart';
 
 /// The `side` query value that opens result [id] beside its conversation.
 String resultSide(String id) => 'result:$id';
@@ -205,12 +205,7 @@ class _CopyShare extends ConsumerWidget {
         IconButton(
           tooltip: l10n.copy,
           icon: const Icon(LucideIcons.copy, size: 18),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: artifact.shareText));
-            if (context.mounted) {
-              showPircToast(context, l10n.copied);
-            }
-          },
+          onPressed: () => copyText(context, artifact.shareText),
         ),
         IconButton(
           tooltip: l10n.share,

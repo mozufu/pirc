@@ -296,7 +296,11 @@ class _PairingSuccessFeedbackState
         _showPairingSuccess(l10n.pairingSuccess);
       }
     });
-    return PircToastHost(controller: _toast, child: widget.child);
+    return PircToastHost(
+      controller: _toast,
+      copied: l10n.copied,
+      child: widget.child,
+    );
   }
 }
 

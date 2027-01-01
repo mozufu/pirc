@@ -532,6 +532,7 @@
   "resultOpen": "開啟",
   "copy": "複製",
   "copied": "已複製",
+  "copyFailed": "無法複製",
   "share": "分享",
   "close": "關閉",
   "resultMissing": "這個成果已不在對話中。",

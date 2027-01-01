@@ -998,6 +998,7 @@
   "resultOpen": "Open",
   "copy": "Copy",
   "copied": "Copied",
+  "copyFailed": "Could not copy",
   "share": "Share",
   "close": "Close",
   "resultMissing": "This result is no longer in the conversation.",

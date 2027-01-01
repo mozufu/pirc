@@ -11,9 +11,9 @@ import '../l10n/app_localizations.dart';
 import 'message_pictures.dart';
 import 'message_reveal.dart';
 import 'message_search.dart';
-import 'message_share.dart';
 import 'reading_account.dart';
 import 'scripts_note.dart';
+import 'copy.dart';
 
 /// Manual expand / collapse choices by stable message key. Choices survive
 /// row recycling, reloads, rotation and column changes; switching the account
@@ -311,7 +311,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
           return [
             PircMessageCodeAction(
               label: l10n.copyCode,
-              onSelected: () => copyMessage(context, source),
+              onSelected: () => copyText(context, source),
             ),
           ];
         }
@@ -322,7 +322,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
       return [
         PircMessageCodeAction(
           label: l10n.copyCode,
-          onSelected: () => copyMessage(context, source),
+          onSelected: () => copyText(context, source),
         ),
       ];
     }
@@ -330,7 +330,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
       for (var i = 0; i < blocks.length; i++)
         PircMessageCodeAction(
           label: '${l10n.copyCode} ${i + 1}',
-          onSelected: () => copyMessage(context, blocks[i].source),
+          onSelected: () => copyText(context, blocks[i].source),
         ),
     ];
   }
@@ -468,7 +468,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
         reading?.onShareWhole ??
         (shareWork == null ? null : () => shareWork(context, widget.source));
     final onCopy =
-        reading?.onCopyWhole ?? () => copyMessage(context, widget.source);
+        reading?.onCopyWhole ?? () => copyText(context, widget.source);
     Widget keyedBody = KeyedSubtree(
       key: _bodyKey,
       child: NativePictureScope(
@@ -605,7 +605,7 @@ class WorkMessageMenu extends StatelessWidget {
     final share = WorkMessageFoldScope.maybeOf(context, messageId)?.onShare;
     return PircMessageMenu(
       borderRadius: borderRadius,
-      onCopyWhole: () => copyMessage(context, source),
+      onCopyWhole: () => copyText(context, source),
       copyWholeLabel: l10n.copyWholeMessage,
       selectTextLabel: l10n.selectText,
       onShareWhole: share == null ? null : () => share(context, source),

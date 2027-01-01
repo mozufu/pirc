@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -36,10 +35,4 @@ Future<void> shareMessage(
       await shareMessage(context, ref, text, subject: subject);
     }
   }
-}
-
-Future<void> copyMessage(BuildContext context, String text) async {
-  await Clipboard.setData(ClipboardData(text: text));
-  if (!context.mounted) return;
-  showPircToast(context, AppLocalizations.of(context).copied);
 }

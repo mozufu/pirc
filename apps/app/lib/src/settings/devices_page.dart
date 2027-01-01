@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -17,6 +16,7 @@ import '../plain_text.dart';
 import 'management_access.dart';
 import 'pair_phone_panel.dart';
 import 'settings_widgets.dart';
+import '../copy.dart';
 
 /// Paired devices and the revocations a node has not applied yet, read with
 /// the `devices:read` grant and again on `devices_changed`.
@@ -154,9 +154,8 @@ class AccessCard extends ConsumerWidget {
                     if (waiting) ...[
                       if (!access.retrying)
                         OutlinedButton.icon(
-                          onPressed: () => Clipboard.setData(
-                            ClipboardData(text: access.address.toString()),
-                          ),
+                          onPressed: () =>
+                              copyText(context, access.address.toString()),
                           icon: const Icon(LucideIcons.copy, size: 16),
                           label: Text(l10n.copy),
                         ),
