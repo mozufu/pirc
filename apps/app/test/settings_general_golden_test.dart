@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/refresh_rate.dart';
 import 'package:pirc_app/src/preferences.dart';
 
 import 'support/fonts.dart';
@@ -58,5 +59,35 @@ void main() {
         }
       });
     }
+  }
+
+  // Every group of the page, with what only Android has.
+  for (final (language, mode) in [
+    ('en', ThemeMode.light),
+    ('en', ThemeMode.dark),
+    ('zh-TW', ThemeMode.light),
+  ]) {
+    appTest('settings_general_whole $language ${mode.name}', (tester) async {
+      await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        width: 375,
+        height: 2760,
+        location: '/settings/general',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        refreshRate: FakeRefreshRatePlatform(),
+        reduceMotion: true,
+      );
+      container.read(themeModeProvider.notifier).select(mode);
+      container.read(languageProvider.notifier).select(language);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/settings_general_whole_${language}_${mode.name}.png',
+        ),
+      );
+    });
   }
 }

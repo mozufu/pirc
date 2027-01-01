@@ -2565,6 +2565,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get motionEffectsOff => 'Off';
 
   @override
+  String get refreshRate => 'Refresh rate';
+
+  @override
+  String get refreshRateSystem => 'System';
+
+  @override
+  String get refreshRateSixty => '60 Hz';
+
+  @override
+  String get refreshRateHighest => 'Highest';
+
+  @override
+  String get refreshRateNote =>
+      'pirc asks Android for this rate. Android may show another, for example to save power. A high rate uses more battery.';
+
+  @override
   String get interaction => 'Interaction';
 
   @override

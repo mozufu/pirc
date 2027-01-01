@@ -4,6 +4,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import 'connection/storage.dart';
 import 'platform/app_icon.dart';
+import 'platform/refresh_rate.dart';
 
 /// The interface language: null follows the system, otherwise `en` or
 /// `zh-TW`. Language belongs to this client, independently of the Gateway.
@@ -113,6 +114,28 @@ class AppIconChoiceNotifier extends Notifier<AppIconVariant> {
     ref
         .read(sharedPreferencesProvider)
         .setString(PrefKeys.appIconChoice, variant.name);
+  }
+}
+
+/// How often the screen is drawn. Only Android offers the choice
+/// (`refreshRatePlatformProvider`).
+final refreshRateProvider = NotifierProvider<RefreshRateNotifier, RefreshRate>(
+  RefreshRateNotifier.new,
+);
+
+class RefreshRateNotifier extends Notifier<RefreshRate> {
+  @override
+  RefreshRate build() =>
+      RefreshRate.named(
+        ref.read(sharedPreferencesProvider).get(PrefKeys.refreshRate),
+      ) ??
+      RefreshRate.system;
+
+  void select(RefreshRate rate) {
+    state = rate;
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(PrefKeys.refreshRate, rate.name);
   }
 }
 

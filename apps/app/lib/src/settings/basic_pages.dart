@@ -11,6 +11,7 @@ import '../calendar/calendar_data.dart';
 import '../connection/connection.dart';
 import '../format.dart';
 import '../platform/app_icon.dart';
+import '../platform/refresh_rate.dart';
 import '../preferences.dart';
 import '../web_cjk_fonts.dart';
 import 'question_language_group.dart';
@@ -255,6 +256,26 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               ),
           ],
         ),
+        if (ref.watch(refreshRatePlatformProvider) != null) ...[
+          GroupLabel(l10n.refreshRate),
+          GroupedList(
+            children: [
+              for (final (value, label) in [
+                (RefreshRate.system, l10n.refreshRateSystem),
+                (RefreshRate.sixty, l10n.refreshRateSixty),
+                (RefreshRate.highest, l10n.refreshRateHighest),
+              ])
+                GroupedRow(
+                  key: ValueKey('refresh-rate-${value.name}'),
+                  title: label,
+                  selected: ref.watch(refreshRateProvider) == value,
+                  onTap: () =>
+                      ref.read(refreshRateProvider.notifier).select(value),
+                ),
+            ],
+          ),
+          GroupNote(l10n.refreshRateNote),
+        ],
         GroupLabel(l10n.interaction),
         GroupedList(
           children: [

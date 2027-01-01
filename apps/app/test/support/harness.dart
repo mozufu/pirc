@@ -10,6 +10,7 @@ import 'package:pirc_app/src/connection/hints.dart' show appHintKinds;
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/connection/told_connection.dart';
 import 'package:pirc_app/src/platform/app_icon.dart';
+import 'package:pirc_app/src/platform/refresh_rate.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/media.dart';
@@ -427,7 +428,8 @@ void appTest(
 /// notifications channels (Android), likewise, and [files] for the files
 /// channel (without it the app uses `file_selector` and `share_plus`), and
 /// [appIcon] for the app icon channel (without it the app cannot switch its
-/// icon and Settings does not offer the choice, as on Web).
+/// icon and Settings does not offer the choice, as on Web), and [refreshRate]
+/// likewise for the refresh rate channel (Android).
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   required FakeGateway gateway,
@@ -449,6 +451,7 @@ Future<ProviderContainer> pumpApp(
   NotificationsPlatform? notifications,
   FilesPlatform? files,
   AppIconPlatform? appIcon,
+  RefreshRatePlatform? refreshRate,
   FakeNetworkHint? network,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -479,6 +482,7 @@ Future<ProviderContainer> pumpApp(
       notificationsPlatformProvider.overrideWithValue(notifications),
       filesPlatformProvider.overrideWithValue(files),
       appIconPlatformProvider.overrideWithValue(appIcon),
+      refreshRatePlatformProvider.overrideWithValue(refreshRate),
       networkHintProvider.overrideWithValue(network ?? FakeNetworkHint()),
       webOriginProvider.overrideWithValue(
         webOrigin ?? Uri.parse('https://gateway.test/'),

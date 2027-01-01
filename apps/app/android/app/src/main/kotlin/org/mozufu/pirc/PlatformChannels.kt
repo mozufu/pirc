@@ -16,6 +16,7 @@ import org.mozufu.pirc.links.LinksChannel
 import org.mozufu.pirc.media.MediaChannel
 import org.mozufu.pirc.notifications.NotificationsChannel
 import org.mozufu.pirc.push.PushChannel
+import org.mozufu.pirc.refreshrate.RefreshRateChannel
 import org.mozufu.pirc.scanner.ScannerChannel
 import org.mozufu.pirc.scripts.ScriptsChannel
 import org.mozufu.pirc.timezone.TimeZoneChannel
@@ -119,6 +120,7 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
             ScriptsChannel.create(activity),
             AppUpdateChannel.create(activity),
             AppIconChannel.create(activity),
+            RefreshRateChannel.create(activity),
             TimeZoneChannel(),
         )
     }

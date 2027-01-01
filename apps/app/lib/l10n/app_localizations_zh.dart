@@ -2440,6 +2440,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get motionEffectsOff => '關閉';
 
   @override
+  String get refreshRate => '更新率';
+
+  @override
+  String get refreshRateSystem => '跟隨系統';
+
+  @override
+  String get refreshRateSixty => '60 Hz';
+
+  @override
+  String get refreshRateHighest => '最高';
+
+  @override
+  String get refreshRateNote =>
+      'pirc 會向 Android 要求這個更新率。Android 可能會用別的更新率，例如在省電時。更新率高會比較耗電。';
+
+  @override
   String get interaction => '互動';
 
   @override

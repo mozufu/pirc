@@ -68,6 +68,9 @@ abstract final class PrefKeys {
   static const appIconFollow = 'appIconFollow';
   static const appIconChoice = 'appIconChoice';
 
+  /// How often Android draws the screen. Local to this device.
+  static const refreshRate = 'refreshRate';
+
   /// Whether this device has seen the native first-run welcome. Local to this
   /// device, kept across unpairing and never synced to the Gateway.
   static const firstRunSeen = 'firstRunSeen';

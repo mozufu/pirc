@@ -27,6 +27,7 @@ import 'notifications/local_notifications.dart';
 import 'notifications/notification_open.dart';
 import 'notifications/web_push_controller.dart';
 import 'platform/app_icon.dart';
+import 'platform/refresh_rate.dart';
 import 'platform/shell_worker.dart';
 import 'platform/web_page.dart';
 import 'preferences.dart';
@@ -142,10 +143,12 @@ class PircApp extends ConsumerWidget {
                     child: _PageColour(
                       child: WebCjkFontsScope(
                         child: AppIconSync(
-                          child: _WorkerLanguage(
-                            language: language,
-                            child: PairingSuccessFeedback(
-                              child: ConnectionFrame(child: child!),
+                          child: RefreshRateSync(
+                            child: _WorkerLanguage(
+                              language: language,
+                              child: PairingSuccessFeedback(
+                                child: ConnectionFrame(child: child!),
+                              ),
                             ),
                           ),
                         ),

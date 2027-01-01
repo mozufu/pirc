@@ -4322,6 +4322,36 @@ abstract class AppLocalizations {
   /// **'Off'**
   String get motionEffectsOff;
 
+  /// No description provided for @refreshRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh rate'**
+  String get refreshRate;
+
+  /// No description provided for @refreshRateSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get refreshRateSystem;
+
+  /// No description provided for @refreshRateSixty.
+  ///
+  /// In en, this message translates to:
+  /// **'60 Hz'**
+  String get refreshRateSixty;
+
+  /// No description provided for @refreshRateHighest.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest'**
+  String get refreshRateHighest;
+
+  /// No description provided for @refreshRateNote.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc asks Android for this rate. Android may show another, for example to save power. A high rate uses more battery.'**
+  String get refreshRateNote;
+
   /// No description provided for @interaction.
   ///
   /// In en, this message translates to:
