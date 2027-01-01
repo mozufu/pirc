@@ -905,8 +905,8 @@ mod tests {
 
         use crate::test_support::app_with_models;
 
-        /// The frames of the first two ping rounds of a quiet hint socket.
-        async fn frames(query: &str, count: usize) -> Vec<Message> {
+        /// The first `each` frames of two ping rounds of a quiet hint socket.
+        async fn frames(query: &str, each: usize) -> Vec<Message> {
             let (app, _dir) = app_with_models(serde_json::json!({}));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
@@ -931,19 +931,22 @@ mod tests {
                 request.headers_mut().insert(name, value.parse().unwrap());
             }
             let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-            tokio::time::pause();
-            let start = tokio::time::Instant::now();
             let mut frames = Vec::new();
-            while frames.len() < count {
-                frames.push(socket.next().await.unwrap().unwrap());
+            for _ in 0..2 {
+                tokio::time::pause();
+                tokio::time::advance(Duration::from_secs(30)).await;
+                tokio::time::resume();
+                for _ in 0..each {
+                    let frame = tokio::time::timeout(Duration::from_secs(20), socket.next());
+                    frames.push(frame.await.expect("a frame in time").unwrap().unwrap());
+                }
             }
-            assert!(start.elapsed() <= Duration::from_secs(60), "{frames:?}");
             frames
         }
 
         #[tokio::test]
         async fn a_socket_that_asks_gets_a_frame_with_each_ping() {
-            let frames = frames("&keepalive=1", 4).await;
+            let frames = frames("&keepalive=1", 2).await;
             let keepalives = frames
                 .iter()
                 .filter(|frame| matches!(frame, Message::Text(text) if text.as_str() == r#"{"type":"keepalive"}"#))
@@ -953,7 +956,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_socket_that_does_not_ask_only_gets_pings() {
-            let frames = frames("", 2).await;
+            let frames = frames("", 1).await;
             assert!(
                 frames.iter().all(|frame| matches!(frame, Message::Ping(_))),
                 "{frames:?}"

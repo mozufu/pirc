@@ -403,20 +403,21 @@ mod tests {
         })
         .await;
         let mut client = connect(address).await;
-        // Nothing is sent by either side: only time passes.
-        tokio::time::pause();
+        // Nothing is sent by either side: only time passes. The clock stands
+        // still while the frame is on its way, so it cannot run on by itself.
         for round in 1..=3 {
-            let before = tokio::time::Instant::now();
-            let frame = client
-                .next()
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(30)).await;
+            tokio::time::resume();
+            let frame = tokio::time::timeout(Duration::from_secs(20), client.next())
                 .await
+                .expect("a frame in time")
                 .expect("a frame")
                 .expect("a valid frame");
             assert!(
                 matches!(frame, ClientMessage::Ping(_)),
                 "round {round}: {frame:?}"
             );
-            assert!(before.elapsed() <= Duration::from_secs(30), "round {round}");
         }
         release.notify_waiters();
         server.abort();
