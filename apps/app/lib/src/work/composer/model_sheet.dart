@@ -50,7 +50,7 @@ String goneModelNote(
     ModelGone.signInRemoved => l10n.modelSignInRemoved(names),
     ModelGone.dropped => l10n.modelDropped(names),
     ModelGone.providerOff => l10n.modelProviderOff(
-      providerLabel(provider),
+      providerLabel(l10n, provider),
       names,
     ),
   };
@@ -64,7 +64,9 @@ List<String> goneModelNotes(
   final reasons = <(ModelGone, String), List<String>>{};
   for (final (:why, :provider, :model) in gone) {
     // Only a missing provider is named, so only it tells two notes apart.
-    final named = why == ModelGone.providerOff ? providerLabel(provider) : '';
+    final named = why == ModelGone.providerOff
+        ? providerLabel(l10n, provider)
+        : '';
     reasons.putIfAbsent((why, named), () => []).add(model);
   }
   return [
@@ -252,7 +254,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
               ListTile(
                 contentPadding: const EdgeInsets.only(left: 32, right: 16),
                 title: Text(model.name),
-                subtitle: Text(providerLabel(model.provider)),
+                subtitle: Text(providerLabel(l10n, model.provider)),
                 trailing: check(modelId != null && identical(model, current)),
                 onTap: () {
                   Navigator.pop(context);

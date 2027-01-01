@@ -5,7 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../chat/pot_form.dart' show providerLabel;
+import '../chat/pot_form.dart' show providerApiLabel, providerLabel;
 import '../chatgpt_plan.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -350,13 +350,15 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final id = '${p['id']}';
     // The Gateway names accounts; for the rest the name it sends is the ID.
     final sent = '${p['name'] ?? id}';
-    final name = sent == id ? providerLabel(id) : sent;
+    final name = sent == id || id == chatGptPlanProvider
+        ? providerLabel(l10n, id)
+        : sent;
     return GroupedRow(
       key: ValueKey('provider-$id'),
       leading: const SettingsLeadingIcon(LucideIcons.server),
       title: name,
       subtitle: l10n.providersRow(
-        '${p['api']}',
+        providerApiLabel('${p['api']}'),
         ((p['models'] as List?) ?? const []).length,
       ),
       wrapSubtitle: true,
@@ -418,7 +420,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final id = '${o['id']}';
     final connected = o['connected'] == true;
     final chatGpt = o['officialSignIn'] == true;
-    final name = '${o['name']}';
+    final name = o['providerId'] == chatGptPlanProvider
+        ? l10n.providerChatGptPlan
+        : '${o['name']}';
     final subtitle = switch ((chatGpt, connected)) {
       (true, true) when o['legacySignIn'] != true =>
         l10n.providersChatGptConnected,
@@ -540,7 +544,7 @@ class _DefaultModel extends StatelessWidget {
           PircSelectOption<String?>(
             value: '$provider/$id',
             label: name,
-            subtitle: providerLabel(provider),
+            subtitle: providerLabel(l10n, provider),
           ),
       ],
       onChanged: (value) {

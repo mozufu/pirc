@@ -2712,6 +2712,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersList => 'Providers';
 
   @override
+  String get providerChatGptPlan => 'OpenAI (ChatGPT subscription)';
+
+  @override
   String providersRow(String api, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

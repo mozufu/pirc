@@ -222,7 +222,8 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
         SheetFact(
           l10n.approvalRowModel,
           [
-            if (approval.provider != null) providerLabel(approval.provider!),
+            if (approval.provider != null)
+              providerLabel(l10n, approval.provider!),
             modelName,
             if (approval.thinking != null)
               thinkingLabel(l10n, approval.thinking),

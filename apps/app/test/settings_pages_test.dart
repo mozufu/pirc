@@ -171,7 +171,7 @@ void main() {
         g.json['PUT /api/providers/default-model'] = (_) => _snapshot;
       }, granted: ['providers']);
       expect(find.text('OpenRouter'), findsOneWidget);
-      expect(find.text('ChatGPT'), findsOneWidget);
+      expect(find.text('OpenAI (ChatGPT subscription)'), findsOneWidget);
       expect(find.text('Signed in'), findsOneWidget);
       await tester.tap(find.byKey(const Key('default-model')));
       await tester.pumpAndSettle();

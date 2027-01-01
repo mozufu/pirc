@@ -17,12 +17,16 @@ import 'support/work_fixtures.dart';
 
 void main() {
   test('known providers and accounts have names, others keep theirs', () {
-    expect(providerLabel('openai'), 'OpenAI');
-    expect(providerLabel('oauth:openai-codex'), 'ChatGPT');
-    expect(providerLabel('opencode-go'), 'OpenCode Go');
-    expect(providerLabel('my-llm'), 'my-llm');
-    expect(providerLabel('vLLM box'), 'vLLM box');
-    expect(providerLabel(''), '');
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(providerLabel(en, 'openai'), 'OpenAI');
+    expect(
+      providerLabel(en, 'oauth:openai-codex'),
+      'OpenAI (ChatGPT subscription)',
+    );
+    expect(providerLabel(en, 'opencode-go'), 'OpenCode Go');
+    expect(providerLabel(en, 'my-llm'), 'my-llm');
+    expect(providerLabel(en, 'vLLM box'), 'vLLM box');
+    expect(providerLabel(en, ''), '');
   });
 
   appTest('the model sheet of Work names each provider', (tester) async {
@@ -50,7 +54,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('OpenAI'), findsOneWidget);
-    expect(find.text('ChatGPT'), findsOneWidget);
+    expect(find.text('OpenAI (ChatGPT subscription)'), findsOneWidget);
     expect(find.text('my-llm'), findsOneWidget);
     expect(find.text('openai'), findsNothing);
   });

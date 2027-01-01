@@ -2581,6 +2581,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersList => '供應商';
 
   @override
+  String get providerChatGptPlan => 'OpenAI（ChatGPT 訂閱額度）';
+
+  @override
   String providersRow(String api, int count) {
     return '$api · $count 個模型';
   }

@@ -1481,6 +1481,7 @@
   "accessProvidersReason": "Changing model providers needs a short approval from a browser.",
   "providersDefaultModel": "Default model",
   "providersList": "Providers",
+  "providerChatGptPlan": "OpenAI (ChatGPT subscription)",
   "providersRow": "{api} · {count, plural, =1{1 model} other{{count} models}}",
   "@providersRow": {
     "placeholders": {

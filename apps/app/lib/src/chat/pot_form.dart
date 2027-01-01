@@ -86,7 +86,6 @@ const _providerNames = {
   'moonshotai-cn': 'Moonshot AI (China)',
   'ollama': 'Ollama',
   'openai': 'OpenAI',
-  'openai-codex': 'ChatGPT',
   'opencode': 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
   'openrouter': 'OpenRouter',
@@ -101,15 +100,29 @@ const _providerNames = {
 
 /// "Anthropic": a provider ID as a name. A subscription account goes by the
 /// name of its provider, and a provider the user named keeps that name.
-String providerLabel(String id) {
+String providerLabel(AppLocalizations l10n, String id) {
   final name = id.startsWith('oauth:') ? id.substring('oauth:'.length) : id;
+  if (name == 'openai-codex') return l10n.providerChatGptPlan;
   return _providerNames[name] ?? name;
 }
 
+/// "OpenAI Responses": how a provider is spoken to, as a name.
+String providerApiLabel(String api) => switch (api) {
+  'anthropic-messages' => 'Anthropic Messages',
+  'openai-chat' || 'openai-completions' => 'OpenAI Chat Completions',
+  'openai-responses' || 'openai-codex-responses' => 'OpenAI Responses',
+  _ => api,
+};
+
 /// "Anthropic · Claude Sonnet".
-String modelLabel(List<ModelInfo> models, String provider, String model) {
+String modelLabel(
+  AppLocalizations l10n,
+  List<ModelInfo> models,
+  String provider,
+  String model,
+) {
   final info = currentModel(models, provider, model);
-  return '${providerLabel(provider)} · ${info?.name ?? model}';
+  return '${providerLabel(l10n, provider)} · ${info?.name ?? model}';
 }
 
 TextStyle? formFieldStyle(BuildContext context, {double? size}) => Theme.of(
@@ -314,13 +327,14 @@ Future<T?> showModelChoiceSheet<T>(
     bottom: PircSpacing.stackLg,
   ),
   builder: (context) {
+    final l10n = AppLocalizations.of(context);
     final rows = [
       ...?leading?.call(context),
       for (final model in models)
         RadioRow(
           key: ValueKey('$keyPrefix-${model.provider}-${model.id}'),
           title: model.name,
-          subtitle: providerLabel(model.provider),
+          subtitle: providerLabel(l10n, model.provider),
           selected:
               current?.provider == model.provider && current?.model == model.id,
           onTap: () => onPicked(context, model),
@@ -2203,7 +2217,7 @@ class PotModelsForm extends ConsumerWidget {
     String labelOf(PotModelChoice choice) {
       final gone = goneOf(choice.provider, choice.model);
       return gone == null
-          ? modelLabel(models, choice.provider, choice.model)
+          ? modelLabel(l10n, models, choice.provider, choice.model)
           : goneModelLabel(l10n, gone, choice.model);
     }
 
@@ -2406,7 +2420,8 @@ class PotModelsForm extends ConsumerWidget {
               for (final model in models)
                 _WorkModelRow(
                   key: ValueKey('work-model-${model.provider}-${model.id}'),
-                  title: '${providerLabel(model.provider)} · ${model.name}',
+                  title:
+                      '${providerLabel(l10n, model.provider)} · ${model.name}',
                   chosen: _workModel(model),
                   onChanged: (mode) => onChanged(
                     draft.copyWith(

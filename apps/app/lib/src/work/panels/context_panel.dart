@@ -48,7 +48,7 @@ class ContextPanel extends ConsumerWidget {
           children: [
             ListTile(
               title: Text(
-                '${providerLabel('${model['provider'] ?? ''}')} · '
+                '${providerLabel(l10n, '${model['provider'] ?? ''}')} · '
                 '${model['id'] ?? ''}',
               ),
               subtitle: Text(

@@ -17,6 +17,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
+- Models you use through a ChatGPT plan are listed under **OpenAI (ChatGPT subscription)** everywhere, and the list of providers no longer shows technical names.
 - The three dots show from the moment a pot has your message until its answer is there, also while it uses tools. A pot that works on something else has a small gear instead of dots.
 - The month in the calendar moves by weeks: drag it up or down, as far as you like. A sideways swipe changes the tab and no longer the month.
 - On Android the edges of the screen belong to the system. Its Back gesture works on every page and previews the page it goes back to.

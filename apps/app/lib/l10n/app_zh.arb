@@ -772,6 +772,7 @@
   "accessProvidersReason": "變更模型供應商需要先在瀏覽器短暫核准。",
   "providersDefaultModel": "預設模型",
   "providersList": "供應商",
+  "providerChatGptPlan": "OpenAI（ChatGPT 訂閱額度）",
   "providersRow": "{api} · {count} 個模型",
   "providersReplaceKey": "更換 API key",
   "providersRemove": "移除",

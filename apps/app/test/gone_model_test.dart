@@ -27,7 +27,7 @@ const _codex = 'oauth:openai-codex';
 String _dropped(String models) =>
     'The Gateway no longer serves $models. Choose another model.';
 String _off(String models) =>
-    'ChatGPT is signed out or no longer set up, so you cannot use '
+    'OpenAI (ChatGPT subscription) is signed out or no longer set up, so you cannot use '
     '$models. Sign in or set it up again in Settings, or choose another model.';
 
 const _models = [
@@ -392,7 +392,11 @@ void main() {
     // A model chosen twice is named once, and each provider has its note.
     expect(find.text(_off('gpt-5.5, gpt-5.4')), findsOneWidget);
     expect(
-      find.text(_off('gpt-5.5').replaceFirst('ChatGPT', 'OpenRouter')),
+      find.text(
+        _off(
+          'gpt-5.5',
+        ).replaceFirst('OpenAI (ChatGPT subscription)', 'OpenRouter'),
+      ),
       findsOneWidget,
     );
   });

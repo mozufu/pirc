@@ -1554,9 +1554,35 @@ void main() {
       await _page(tester, (g) {
         g.json['GET /api/providers'] = (_) => _codexSnapshot(level: null);
       });
-      expect(find.text('ChatGPT'), findsOneWidget);
+      expect(find.text('OpenAI (ChatGPT subscription)'), findsOneWidget);
       expect(find.byKey(_detailRow), findsNothing);
       expect(find.text('Reply detail'), findsNothing);
+    });
+
+    appTest('the plan has one name, and nobody has to know "codex"', (
+      tester,
+    ) async {
+      await _page(tester, (g) {
+        g.json['GET /api/providers'] = (_) => {
+          ..._codexSnapshot(),
+          'providers': [
+            {
+              ..._provider('oauth:openai-codex', 'ChatGPT', source: 'oauth'),
+              'api': 'openai-codex-responses',
+            },
+            _provider('openrouter', 'OpenRouter'),
+          ],
+          'defaultModel': {'provider': 'oauth:openai-codex', 'id': 'm1'},
+        };
+      });
+      // The account and the provider.
+      expect(find.text('OpenAI (ChatGPT subscription)'), findsWidgets);
+      expect(find.textContaining('OpenAI Responses'), findsOneWidget);
+      expect(find.textContaining('OpenAI Chat Completions'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('codex', caseSensitive: false)),
+        findsNothing,
+      );
     });
 
     appTest('saves the chosen level and shows it', (tester) async {

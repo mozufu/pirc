@@ -4592,6 +4592,12 @@ abstract class AppLocalizations {
   /// **'Providers'**
   String get providersList;
 
+  /// No description provided for @providerChatGptPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenAI (ChatGPT subscription)'**
+  String get providerChatGptPlan;
+
   /// No description provided for @providersRow.
   ///
   /// In en, this message translates to:
