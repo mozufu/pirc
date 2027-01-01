@@ -9,7 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_detail.dart';
 import 'package:pirc_app/src/calendar/calendar_edit.dart';
-import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
+import 'package:pirc_app/src/calendar/calendar_month_page.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -1781,7 +1781,7 @@ void main() {
         reduceMotion: true,
       );
       expect(find.text('Dentist'), findsOneWidget);
-      final swipeState = tester.state(find.byType(CalendarMonthSwipe));
+      final pageState = tester.state(find.byType(CalendarMonthPage));
       await tester.tap(find.text('Week'));
       await tester.pump();
       await tester.pump();
@@ -1801,7 +1801,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('calendar-spinner')), findsNothing);
       expect(find.text('Dentist'), findsOneWidget);
-      expect(tester.state(find.byType(CalendarMonthSwipe)), same(swipeState));
+      expect(tester.state(find.byType(CalendarMonthPage)), same(pageState));
     });
 
     appTest('a short later load completes without flashing the spinner', (
@@ -1829,7 +1829,7 @@ void main() {
       expect(find.byType(PircProgress), findsNothing);
     });
 
-    appTest('a refresh keeps the original list and reuses the same swipe '
+    appTest('a refresh keeps the original list and the same page '
         'state', (tester) async {
       var calls = 0;
       final hold = Completer<ApiResponse?>();
@@ -1842,7 +1842,7 @@ void main() {
         reduceMotion: true,
       );
       expect(find.text('Dentist'), findsOneWidget);
-      final swipeState = tester.state(find.byType(CalendarMonthSwipe));
+      final pageState = tester.state(find.byType(CalendarMonthPage));
       final requests = g.sent('GET', '/api/calendar').length;
       g.socket('/api/hints')!.push({'type': 'schedules_changed'});
       for (
@@ -1868,7 +1868,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Cleaned'), findsOneWidget);
       expect(find.text('Dentist'), findsNothing);
-      expect(tester.state(find.byType(CalendarMonthSwipe)), same(swipeState));
+      expect(tester.state(find.byType(CalendarMonthPage)), same(pageState));
     });
 
     appTest('view and empty changes fade over fast, and off skips the fade', (

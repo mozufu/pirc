@@ -19,7 +19,8 @@ import '../format.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
 import 'calendar_month_chooser.dart';
-import 'calendar_month_swipe.dart';
+import 'calendar_month_page.dart';
+import 'calendar_weeks.dart';
 
 /// Opens [item] in the content pane.
 void openCalendarItem(BuildContext context, CalendarItem item) => context.go(
@@ -39,12 +40,24 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   CalendarActionFailure? _failure;
   bool _checking = false;
 
+  /// The month under the finger while the weeks move; null at rest.
+  final _moving = ValueNotifier<DateTime?>(null);
+
+  @override
+  void dispose() {
+    _moving.dispose();
+    super.dispose();
+  }
+
   bool get _actionBlocked => _checking || (_failure?.unknown ?? false);
 
   Future<void> _chooseMonth(BuildContext context) async {
     final chosen = await showCalendarMonthChooser(
       context,
-      initial: ref.read(calendarPositionProvider).anchor,
+      initial: switch (ref.read(calendarPositionProvider)) {
+        CalendarPosition(top: _?, :final month) => month,
+        CalendarPosition(:final anchor) => anchor,
+      },
     );
     if (chosen == null || !context.mounted) return;
     ref
@@ -183,6 +196,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
     final position = ref.watch(calendarPositionProvider);
+    ref.listen(calendarPositionProvider, (_, _) => _moving.value = null);
     final moves = ref.read(calendarPositionProvider.notifier);
     final items = ref.watch(calendarItemsProvider);
     final zone = ref.watch(calendarZoneProvider);
@@ -192,8 +206,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final rangeKey =
         '${zone.epoch(rangeFrom)}:${zone.epoch(rangeTo)}:${zone.name}';
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final title = switch (position.view) {
+    String titleOf(DateTime? moving) => switch (position.view) {
       CalendarView.day => DateFormat.yMMMEd(locale).format(position.anchor),
+      CalendarView.month => DateFormat.yMMMM(
+        locale,
+      ).format(moving ?? position.month),
       _ => DateFormat.yMMMM(locale).format(position.anchor),
     };
     return Scaffold(
@@ -235,51 +252,61 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Tooltip(
-                      message: l10n.calendarChooseMonth,
-                      child: Semantics(
-                        button: true,
-                        label: title,
-                        hint: l10n.calendarChooseMonth,
-                        onTap: () => _chooseMonth(context),
-                        excludeSemantics: true,
-                        child: InkWell(
-                          key: const ValueKey('calendar-heading'),
-                          borderRadius: BorderRadius.circular(PircRadius.sm),
-                          onTap: () => _chooseMonth(context),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: PircSize.touchTargetMin,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: PircSpacing.stackXs,
+                    child: ValueListenableBuilder(
+                      valueListenable: _moving,
+                      builder: (context, moving, _) {
+                        final title = titleOf(moving);
+                        return Tooltip(
+                          message: l10n.calendarChooseMonth,
+                          child: Semantics(
+                            button: true,
+                            label: title,
+                            hint: l10n.calendarChooseMonth,
+                            onTap: () => _chooseMonth(context),
+                            excludeSemantics: true,
+                            child: InkWell(
+                              key: const ValueKey('calendar-heading'),
+                              borderRadius: BorderRadius.circular(
+                                PircRadius.sm,
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: LayoutBuilder(
-                                      builder: (context, space) => Text(
-                                        title,
-                                        style: space.maxWidth < 120
-                                            ? text.titleSmall
-                                            : text.titleLarge,
+                              onTap: () => _chooseMonth(context),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: PircSize.touchTargetMin,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: PircSpacing.stackXs,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: LayoutBuilder(
+                                          builder: (context, space) => Text(
+                                            title,
+                                            style: space.maxWidth < 120
+                                                ? text.titleSmall
+                                                : text.titleLarge,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(
+                                        width: PircSpacing.stackXs,
+                                      ),
+                                      Icon(
+                                        LucideIcons.chevronDown,
+                                        size: PircSize.iconInline,
+                                        color: colors['text.muted'],
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: PircSpacing.stackXs),
-                                  Icon(
-                                    LucideIcons.chevronDown,
-                                    size: PircSize.iconInline,
-                                    color: colors['text.muted'],
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -342,7 +369,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               position: position,
               items: items,
               rangeKey: rangeKey,
-              onSwipe: moves.shiftMonth,
+              onMoving: (month) => _moving.value = month,
+              onRest: (top) {
+                _moving.value = null;
+                moves.showWeeks(top);
+              },
               onRetry: () => ref.invalidate(calendarItemsProvider),
               onNewEvent: _newEvent,
             ),
@@ -475,14 +506,22 @@ class _Month extends ConsumerWidget {
   const _Month({
     required this.position,
     required this.items,
+    required this.onMoving,
+    required this.onRest,
     required this.onNewEvent,
   });
   final CalendarPosition position;
   final List<CalendarItem> items;
+  final ValueChanged<DateTime> onMoving;
+  final ValueChanged<DateTime> onRest;
   final _NewEvent onNewEvent;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
+    builder: (context, space) => _build(context, ref, space.maxHeight),
+  );
+
+  Widget _build(BuildContext context, WidgetRef ref, double height) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
@@ -508,6 +547,13 @@ class _Month extends ConsumerWidget {
         MediaQuery.textScalerOf(context).scale(PircType.row.size) * 1.5,
       ),
     );
+    final rowHeight = 56 + dayDisc - 30;
+    // The page below the grid, and its weekdays, stay within reach.
+    final movable =
+        height >=
+        monthWeeks * rowHeight +
+            MediaQuery.textScalerOf(context).scale(20) +
+            PircSize.touchTargetMin;
     return ListView(
       children: [
         Row(
@@ -526,18 +572,21 @@ class _Month extends ConsumerWidget {
               ),
           ],
         ),
-        for (var week = 0; week < 6; week++)
-          Row(
+        CalendarWeeks(
+          top: from,
+          rowHeight: rowHeight,
+          movable: movable,
+          onMoving: onMoving,
+          onRest: onRest,
+          week: (first, month) => Row(
             children: [
               for (var d = 0; d < 7; d++)
                 Expanded(
                   child: Builder(
                     builder: (context) {
-                      final day = DateUtils.dateOnly(
-                        addDays(from, week * 7 + d),
-                      );
+                      final day = addDays(first, d);
                       final dayItems = items.where((i) => i.on(day)).toList();
-                      final inMonth = day.month == position.anchor.month;
+                      final inMonth = day.month == month.month;
                       final isSelected = day == selected;
                       void select() => ref
                           .read(calendarPositionProvider.notifier)
@@ -546,7 +595,7 @@ class _Month extends ConsumerWidget {
                         onTap: select,
                         onLongPress: () => onNewEvent(day),
                         child: SizedBox(
-                          height: 56 + dayDisc - 30,
+                          height: rowHeight,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -620,6 +669,7 @@ class _Month extends ConsumerWidget {
                 ),
             ],
           ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Wrap(
@@ -851,7 +901,8 @@ class _CalendarBody extends StatefulWidget {
     required this.position,
     required this.items,
     required this.rangeKey,
-    required this.onSwipe,
+    required this.onMoving,
+    required this.onRest,
     required this.onRetry,
     required this.onNewEvent,
   });
@@ -859,7 +910,8 @@ class _CalendarBody extends StatefulWidget {
   final CalendarPosition position;
   final AsyncValue<List<CalendarItem>> items;
   final String rangeKey;
-  final ValueChanged<int> onSwipe;
+  final ValueChanged<DateTime> onMoving;
+  final ValueChanged<DateTime> onRest;
   final VoidCallback onRetry;
   final _NewEvent onNewEvent;
 
@@ -873,6 +925,13 @@ class _CalendarBodyState extends State<_CalendarBody> {
   bool _loadedOnce = false;
   List<CalendarItem>? _cached;
   String? _cachedKey;
+
+  /// What the month view has read: the weeks that come into view by a drag
+  /// are read when it ends, and keep what is known of them until then.
+  List<CalendarItem> _known = const [];
+
+  /// The month the page slides with; moving by weeks is no new page.
+  late DateTime _pageMonth = widget.position.anchor;
 
   @override
   void initState() {
@@ -897,10 +956,30 @@ class _CalendarBodyState extends State<_CalendarBody> {
     _spinnerTimer = null;
   }
 
+  void _learn(List<CalendarItem> items) {
+    final (from, to) = viewRange(widget.position);
+    final last = addDays(to, -1);
+    final zone = items.firstOrNull?.zone ?? _known.firstOrNull?.zone;
+    final read = {for (final item in items) item.id};
+    _known = [
+      for (final item in _known)
+        if (item.zone?.name == zone?.name &&
+            !read.contains(item.id) &&
+            (item.days.$2.isBefore(from) || item.days.$1.isAfter(last)))
+          item,
+      ...items,
+    ];
+  }
+
   void _sync() {
+    final position = widget.position;
+    if (position.view != CalendarView.month || position.top == null) {
+      _pageMonth = position.anchor;
+    }
     final items = widget.items;
     final settled = items.hasValue && !items.isLoading && !items.hasError;
     if (settled) {
+      if (!identical(_cached, items.value)) _learn(items.value!);
       _cached = items.value;
       _cachedKey = widget.rangeKey;
       _loadedOnce = true;
@@ -953,17 +1032,22 @@ class _CalendarBodyState extends State<_CalendarBody> {
     final failed =
         items.hasError && !items.isLoading && items.error is! NotConnected;
     final previous = _cached;
+    final month = position.view == CalendarView.month;
+    // Weeks that the finger brought in fill up where they are.
+    final byWeeks = month && position.top != null;
     final showPrevious =
-        previous != null && !sameRange && !_showSpinner && !failed;
+        previous != null && !sameRange && (!_showSpinner || byWeeks) && !failed;
+    String contentKey(List<CalendarItem> items) => month
+        ? 'content-month'
+        : 'content-${position.view.name}-${items.isEmpty ? 'empty' : 'items'}';
 
     final policy = PircMotionPolicy.of(context);
     String stateKey;
     Widget child;
 
     if (sameRange) {
-      stateKey =
-          'content-${position.view.name}-${_cached!.isEmpty ? 'empty' : 'items'}';
-      child = _views(context, position, _cached!);
+      stateKey = contentKey(_cached!);
+      child = _views(context, position, month ? _known : _cached!);
     } else if (failed) {
       stateKey = 'error';
       child = Center(
@@ -981,9 +1065,8 @@ class _CalendarBodyState extends State<_CalendarBody> {
       );
     } else if (showPrevious) {
       // During the 300 ms grace period the previous range stays visible.
-      stateKey =
-          'content-${position.view.name}-${previous.isEmpty ? 'empty' : 'items'}';
-      child = _views(context, position, previous);
+      stateKey = contentKey(previous);
+      child = _views(context, position, month ? _known : previous);
     } else if (_showSpinner) {
       stateKey = 'spinner';
       child = const Center(
@@ -999,12 +1082,7 @@ class _CalendarBodyState extends State<_CalendarBody> {
         ? child
         : _FastFade(key: ValueKey('calendar-state-$stateKey'), child: child);
 
-    return CalendarMonthSwipe(
-      key: const ValueKey('calendar-swipe'),
-      enabled: position.view != CalendarView.list,
-      onSwipe: widget.onSwipe,
-      child: CalendarMonthPage(month: position.anchor, child: body),
-    );
+    return CalendarMonthPage(month: _pageMonth, child: body);
   }
 
   Widget _views(
@@ -1017,6 +1095,8 @@ class _CalendarBodyState extends State<_CalendarBody> {
       CalendarView.month => _Month(
         position: position,
         items: items,
+        onMoving: widget.onMoving,
+        onRest: widget.onRest,
         onNewEvent: widget.onNewEvent,
       ),
       CalendarView.week => _Days(

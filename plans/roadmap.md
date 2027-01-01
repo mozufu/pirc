@@ -817,8 +817,9 @@ handover, which is M7.
       the title; marks by shape (dot, bar, square, yellow square for missed).
       Tap the date heading to choose a year and month with two wheels. The month
       wheel wraps in both directions without moving the year. Confirm to jump.
-      In month, week and day views,
-      a horizontal swipe changes the month; arrows step by the current view.
+      Arrows step by the current view. Dragging the month grid up or down moves it
+      by weeks, without end, and the title names the month most days belong to
+      (P101; a horizontal swipe belongs to the tabs).
       An empty week shows one message instead of seven empty date headings.
     - Personal events: `POST|PATCH|DELETE /api/calendar/events`, with the repeat
       scope sheet (this one, this and later, the series). A drag opens a draft; only

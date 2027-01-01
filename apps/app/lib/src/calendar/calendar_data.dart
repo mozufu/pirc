@@ -17,11 +17,41 @@ enum CalendarView { month, week, day, list }
 
 @immutable
 class CalendarPosition {
-  const CalendarPosition(this.view, this.anchor);
+  const CalendarPosition(this.view, this.anchor, [this.top]);
   final CalendarView view;
 
   /// A day in the shown range (local date, no time).
   final DateTime anchor;
+
+  /// The first day of the month view after it was moved by weeks; null while
+  /// it shows [anchor]'s month.
+  final DateTime? top;
+
+  /// The month that the title names.
+  DateTime get month =>
+      top == null ? DateTime(anchor.year, anchor.month) : monthOfWeeks(top!);
+}
+
+/// How many weeks the month view shows.
+const monthWeeks = 6;
+
+/// The first day of [day]'s week, which starts on [first] (a
+/// [DateTime.weekday]).
+DateTime weekOf(DateTime day, {int first = DateTime.sunday}) =>
+    addDays(DateUtils.dateOnly(day), -((day.weekday - first) % 7));
+
+/// The month that most days of the month view belong to when it starts on
+/// [top].
+DateTime monthOfWeeks(DateTime top) {
+  final days = <(int, int), int>{};
+  for (var i = 0; i < monthWeeks * 7; i++) {
+    final day = addDays(top, i);
+    days.update((day.year, day.month), (n) => n + 1, ifAbsent: () => 1);
+  }
+  final (year, month) = days.entries
+      .reduce((a, b) => b.value > a.value ? b : a)
+      .key;
+  return DateTime(year, month);
 }
 
 final calendarPositionProvider =
@@ -36,11 +66,23 @@ class CalendarPositionNotifier extends Notifier<CalendarPosition> {
     DateUtils.dateOnly(ref.read(calendarZoneProvider).now()),
   );
 
-  void show(CalendarView view) => state = CalendarPosition(view, state.anchor);
+  void show(CalendarView view) {
+    final (from, to) = viewRange(state);
+    final day = state.anchor;
+    // Another view opens where the month view was moved to.
+    final seen = !day.isBefore(from) && day.isBefore(to);
+    state = CalendarPosition(view, seen ? day : state.month);
+  }
 
-  /// Selects [day] in the current view.
+  /// Selects [day] in the current view. Weeks the user moved to stay.
   void select(DateTime day) =>
-      state = CalendarPosition(state.view, DateUtils.dateOnly(day));
+      state = CalendarPosition(state.view, DateUtils.dateOnly(day), state.top);
+
+  /// The month view stands still with the week of [top] first.
+  void showWeeks(DateTime top) {
+    if (state.view != CalendarView.month || viewRange(state).$1 == top) return;
+    state = CalendarPosition(state.view, state.anchor, top);
+  }
 
   void openDay(DateTime day) =>
       state = CalendarPosition(CalendarView.day, DateUtils.dateOnly(day));
@@ -64,19 +106,15 @@ class CalendarPositionNotifier extends Notifier<CalendarPosition> {
     );
   }
 
-  /// Moves [months] months from the shown month in the current view, keeping
-  /// the day where possible and clamping it at the end of the target month.
-  void shiftMonth(int months) {
-    final a = state.anchor;
-    showMonth(a.year, a.month + months);
-  }
-
   /// The next (or, with [back], the previous) range.
   void step({bool back = false}) {
     final a = state.anchor;
     final sign = back ? -1 : 1;
     final next = switch (state.view) {
-      CalendarView.month => DateTime(a.year, a.month + sign, 1),
+      CalendarView.month => DateTime(
+        state.month.year,
+        state.month.month + sign,
+      ),
       CalendarView.week => addDays(a, 7 * sign),
       CalendarView.day => addDays(a, sign),
       CalendarView.list => addDays(a, 30 * sign),
@@ -90,13 +128,10 @@ int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 /// The first and last+1 day a view shows. Weeks start on Sunday.
 (DateTime, DateTime) viewRange(CalendarPosition position) {
   final a = position.anchor;
-  DateTime weekStart(DateTime d) => addDays(d, -(d.weekday % 7));
+  final top = position.top ?? weekOf(DateTime(a.year, a.month));
   return switch (position.view) {
-    CalendarView.month => (
-      weekStart(DateTime(a.year, a.month, 1)),
-      addDays(weekStart(DateTime(a.year, a.month, 1)), 42),
-    ),
-    CalendarView.week => (weekStart(a), addDays(weekStart(a), 7)),
+    CalendarView.month => (top, addDays(top, monthWeeks * 7)),
+    CalendarView.week => (weekOf(a), addDays(weekOf(a), 7)),
     CalendarView.day => (a, addDays(a, 1)),
     CalendarView.list => (a, addDays(a, 30)),
   };
