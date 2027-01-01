@@ -1,6 +1,6 @@
 # 04 The pot's state is visible from the first moment
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 03
 
@@ -31,3 +31,15 @@ ends when the last run ends, also after a lost end.
 ## Out of scope
 
 - Status texts written by the pot: 0.11.1.
+
+## Comments
+
+- 2027-01-02: problem 1 is done. A reply has the new field `asking`, true while the
+  pot's session has an open question of its own; then the card is all that shows. A
+  message that the round sent on the way does not end the dots. A message that waits
+  behind the pot's present reply adds none of its own.
+- 2027-01-02: problem 2 is done. The badge was read from the session's run, but the app
+  was not told when that run ended with nothing else changing, so the sign could stay.
+  The Gateway now tells it at each change of a pot session's run, at the node's next
+  report and at the loss of the node. Work that the pot has given to a work session is
+  not its own run and has no badge, as before.
