@@ -371,12 +371,7 @@ class _ReplyIndicatorState extends ConsumerState<ReplyIndicator>
       ),
       decoration: BoxDecoration(
         color: colors['surface.subtle'],
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(PircRadius.bubble),
-          topRight: Radius.circular(PircRadius.bubble),
-          bottomRight: Radius.circular(PircRadius.bubble),
-          bottomLeft: Radius.circular(PircRadius.bubbleTail),
-        ),
+        borderRadius: BorderRadius.circular(PircRadius.bubble),
       ),
       child: _TypingDots(animation: _dots, animated: animated),
     );

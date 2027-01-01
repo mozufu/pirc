@@ -806,15 +806,7 @@ void main() {
     final highlight =
         tester.widget<DecoratedBox>(highlightFinder).decoration
             as BoxDecoration;
-    expect(
-      highlight.borderRadius,
-      const BorderRadius.only(
-        topLeft: Radius.circular(18),
-        topRight: Radius.circular(18),
-        bottomLeft: Radius.circular(6),
-        bottomRight: Radius.circular(18),
-      ),
-    );
+    expect(highlight.borderRadius, const BorderRadius.all(Radius.circular(18)));
     expect(tester.getRect(bubble), bubbleRect);
   });
 

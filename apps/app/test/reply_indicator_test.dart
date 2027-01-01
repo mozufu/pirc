@@ -258,12 +258,7 @@ void main() {
     expect(decoration.color, colors['surface.subtle']);
     expect(
       decoration.borderRadius,
-      const BorderRadius.only(
-        topLeft: Radius.circular(18),
-        topRight: Radius.circular(18),
-        bottomRight: Radius.circular(18),
-        bottomLeft: Radius.circular(6),
-      ),
+      const BorderRadius.all(Radius.circular(18)),
     );
     for (var i = 0; i < 3; i++) {
       expect(

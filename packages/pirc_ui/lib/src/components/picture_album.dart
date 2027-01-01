@@ -13,6 +13,9 @@ class PircPictureAlbum extends StatelessWidget {
     required this.tileBuilder,
     required this.labelOf,
     required this.onOpen,
+    this.borderRadius = const BorderRadius.all(
+      Radius.circular(PircRadius.bubble),
+    ),
   }) : assert(count > 1);
 
   final int count;
@@ -21,6 +24,7 @@ class PircPictureAlbum extends StatelessWidget {
   final IndexedWidgetBuilder tileBuilder;
   final String Function(int index) labelOf;
   final ValueChanged<int> onOpen;
+  final BorderRadius borderRadius;
 
   static const _gap = 2.0;
   static const _shown = 4;
@@ -81,15 +85,14 @@ class PircPictureAlbum extends StatelessWidget {
             ],
           ),
         );
-        final shape = BorderRadius.circular(18);
         return Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: colors['line.default'],
-            borderRadius: shape,
+            borderRadius: borderRadius,
           ),
           foregroundDecoration: BoxDecoration(
-            borderRadius: shape,
+            borderRadius: borderRadius,
             border: Border.all(color: colors['line.default']),
           ),
           child: SizedBox(

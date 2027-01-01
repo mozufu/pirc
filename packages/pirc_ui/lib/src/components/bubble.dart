@@ -302,6 +302,26 @@ class _BubbleState extends State<Bubble> {
       height: 22 / PircType.row.size,
       color: colors['text.primary'],
     );
+    final run = BubbleRun.maybeOf(context);
+    final above = run?.above ?? false;
+    final below = run?.below ?? false;
+    BorderRadius corners({
+      required bool above,
+      required bool below,
+      required bool right,
+    }) {
+      const big = Radius.circular(PircRadius.bubble);
+      const small = Radius.circular(PircRadius.bubbleTail);
+      final top = above ? small : big;
+      final bottom = below ? small : big;
+      return BorderRadius.only(
+        topLeft: right ? big : top,
+        topRight: right ? top : big,
+        bottomLeft: right ? big : bottom,
+        bottomRight: right ? bottom : big,
+      );
+    }
+
     final reading = BubbleReading.maybeOf(context);
     Widget? metaLine() => meta == null
         ? null
@@ -340,12 +360,7 @@ class _BubbleState extends State<Bubble> {
     }
 
     if (mine) {
-      const mineRadius = BorderRadius.only(
-        topLeft: Radius.circular(18),
-        topRight: Radius.circular(18),
-        bottomLeft: Radius.circular(18),
-        bottomRight: Radius.circular(6),
-      );
+      final mineRadius = corners(above: above, below: below, right: true);
       Widget bubble = Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
@@ -388,17 +403,15 @@ class _BubbleState extends State<Bubble> {
             colors[avatarColorToken(tint)],
             0.18,
           )!;
-    const big = Radius.circular(18);
-    const small = Radius.circular(6);
-    final bubbleRadius = BorderRadius.only(
-      topLeft: big,
-      topRight: big,
-      bottomLeft: rightSide ? big : small,
-      bottomRight: rightSide ? small : big,
+    final parts = widget.parts;
+    final count = parts?.length ?? 1;
+    BorderRadius cornersOf(int index) => corners(
+      above: above || index > 0,
+      below: below || index < count - 1,
+      right: rightSide,
     );
-    const bare = BorderRadius.all(big);
-    Widget framed(Widget child, {required bool last}) {
-      final radius = last ? bubbleRadius : bare;
+    Widget framed(Widget child, [int index = 0]) {
+      final radius = cornersOf(index);
       final frame = Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
         decoration: BoxDecoration(color: background, borderRadius: radius),
@@ -409,15 +422,13 @@ class _BubbleState extends State<Bubble> {
           : _PircMessageHighlight(borderRadius: radius, child: frame);
     }
 
-    final parts = widget.parts;
     final lastText = parts?.lastIndexWhere((part) => part.framed) ?? -1;
     final bodies = parts == null
-        ? [framed(content(), last: true)]
+        ? [framed(content())]
         : [
             for (final (index, part) in parts.indexed)
               if (part.framed)
                 framed(
-                  last: index == parts.length - 1,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -426,11 +437,18 @@ class _BubbleState extends State<Bubble> {
                       if (index == lastText) ?metaLine(),
                     ],
                   ),
+                  index,
                 )
-              else if (reading == null)
-                part.child
               else
-                _PircMessageHighlight(borderRadius: bare, child: part.child),
+                BubbleCorners._(
+                  radius: cornersOf(index),
+                  child: reading == null
+                      ? part.child
+                      : _PircMessageHighlight(
+                          borderRadius: cornersOf(index),
+                          child: part.child,
+                        ),
+                ),
             if (lastText < 0) ?metaLine(),
           ];
     final column = ConstrainedBox(
@@ -441,7 +459,7 @@ class _BubbleState extends State<Bubble> {
             : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (name != null)
+          if (name != null && !above)
             Padding(
               padding: EdgeInsets.only(
                 left: rightSide ? 0 : 4,
@@ -469,7 +487,7 @@ class _BubbleState extends State<Bubble> {
               ),
             ),
           for (final (index, body) in bodies.indexed) ...[
-            if (index > 0) const SizedBox(height: 3),
+            if (index > 0) const SizedBox(height: BubbleRun.gap),
             body,
           ],
           if (footer != null)
@@ -488,7 +506,13 @@ class _BubbleState extends State<Bubble> {
       spacing: 8,
       children: [
         if (avatar != null)
-          Padding(padding: const EdgeInsets.only(bottom: 2), child: avatar),
+          below
+              // Its place stays, so that the bubbles of a row line up.
+              ? SizedBox(width: AvatarSize.sm.diameter)
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: avatar,
+                ),
         Flexible(
           child: Directionality(
             textDirection: Directionality.of(context),

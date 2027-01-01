@@ -28,6 +28,47 @@ class BubblePart {
   final bool framed;
 }
 
+/// Where a [Bubble] stands among the messages its sender wrote in a row. Two
+/// that touch have small corners between them, the name is above the first and
+/// the avatar beside the last.
+class BubbleRun extends InheritedWidget {
+  const BubbleRun({
+    super.key,
+    required this.above,
+    required this.below,
+    required super.child,
+  });
+
+  /// Whether a message of the same row is right above, and right below.
+  final bool above;
+  final bool below;
+
+  /// The gap between two messages of a row, and between the parts of one.
+  static const gap = 3.0;
+
+  static BubbleRun? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BubbleRun>();
+
+  @override
+  bool updateShouldNotify(BubbleRun oldWidget) =>
+      above != oldWidget.above || below != oldWidget.below;
+}
+
+/// The corners for a [BubblePart.bare], which draws its own shape.
+class BubbleCorners extends InheritedWidget {
+  const BubbleCorners._({required this.radius, required super.child});
+
+  final BorderRadius radius;
+
+  static BorderRadius of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BubbleCorners>()?.radius ??
+      const BorderRadius.all(Radius.circular(PircRadius.bubble));
+
+  @override
+  bool updateShouldNotify(BubbleCorners oldWidget) =>
+      radius != oldWidget.radius;
+}
+
 /// How a [BubbleDocument] reaches the bubble it is in. There is one only
 /// where the bubble has a menu; elsewhere the body brings its own.
 class BubbleDocumentHost extends InheritedWidget {

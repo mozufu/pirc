@@ -11,6 +11,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
+- Messages that one sender writes in a row stand close together, with one name above the first and one avatar beside the last. A pause of five minutes starts a new row.
 - A folded message fades out above a button **Show full message** in its middle, in Chat and Work alike.
 - The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
 - Flowcharts are drawn with every node shape, subgraphs and several nodes joined by `&`. A theme or front matter in a diagram no longer keeps it from being drawn, and every kind of diagram can be read in both themes.

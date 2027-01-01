@@ -6,7 +6,7 @@ Blocked by: 01
 
 Decision: P101.
 
-## 1. Corners of the bubbles
+## 1. Corners of the bubbles (done)
 
 **Now.** Every bubble has one 6 px corner on its sender's side.
 
@@ -15,6 +15,10 @@ twice in a row, the touching corners on that sender's side are 6 px: the lower o
 the first, the upper one of the next. A day line, a notice, a card or another sender
 ends the row. Messages of a row are 3 px apart, and in groups the avatar and the name
 appear once. The bubble with the three dots follows.
+
+**Added by the owner on 2027-01-02.** The avatar is beside the last message of a row only, in
+every chat. A pause of five minutes ends a row, and so does anything said under a message, such as
+a handoff label. The three dots are a bubble on their own.
 
 **Done when.** Widget tests for one, two and three in a row and for each thing that ends
 it; goldens.

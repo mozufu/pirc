@@ -148,9 +148,16 @@ class _ThreadRow extends StatefulWidget {
     required this.reveal,
     required this.revealAllowed,
     required this.anchorKey,
+    this.joinsAbove = false,
+    this.joinsBelow = false,
     this.waiting,
     this.onTakeBack,
   });
+
+  /// Whether the message above, and the one below, is of the same row
+  /// ([BubbleRun]).
+  final bool joinsAbove;
+  final bool joinsBelow;
 
   /// What a message still waiting for a pot says under it.
   final String? waiting;
@@ -224,7 +231,11 @@ class _ThreadRowState extends State<_ThreadRow> {
         expanded: searchExpanded || widget.manualExpanded,
       );
     }
-    final anchored = KeyedSubtree(key: widget.anchorKey, child: _child!);
+    final anchored = BubbleRun(
+      above: widget.joinsAbove,
+      below: widget.joinsBelow,
+      child: KeyedSubtree(key: widget.anchorKey, child: _child!),
+    );
     final Widget body;
     final waiting = widget.waiting;
     if (widget.notices.isEmpty && waiting == null) {
@@ -642,12 +653,29 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return threadReadingKey(threadId, message.id);
   }
 
+  /// Whether the entry at [index] goes on with the row of the one above it,
+  /// which is the next in [ordered]. What is said under a message ends a row.
+  bool _joinsAbove(List<_ThreadEntry> ordered, int index) {
+    if (index + 1 >= ordered.length) return false;
+    final entry = ordered[index];
+    final above = ordered[index + 1];
+    if (entry.isDay || above.isDay) return false;
+    final previous = above.message;
+    return sameRow(previous, entry.message) &&
+        !previous.cut &&
+        previous.handovers.isEmpty &&
+        widget.replies.waiting[previous.id] == null &&
+        (widget.replies.notices[previous.id]?.isEmpty ?? true);
+  }
+
   Widget _entryWidget(
     BuildContext context,
-    _ThreadEntry entry,
+    List<_ThreadEntry> ordered,
+    int index,
     DateTime now,
     Map<String, bool> reading,
   ) {
+    final entry = ordered[index];
     final message = entry.message;
     if (entry.isDay) {
       return _DayLine(
@@ -662,6 +690,8 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return _ThreadRow(
       key: ValueKey('message-${message.seq}'),
       message: message,
+      joinsAbove: _joinsAbove(ordered, index),
+      joinsBelow: index > 0 && _joinsAbove(ordered, index - 1),
       notices: widget.replies.notices[message.id] ?? const [],
       waiting: widget.replies.waiting[message.id]?.text,
       onTakeBack:
@@ -893,9 +923,13 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
                     sliver: SliverList.separated(
                       findItemIndexCallback: _findItemIndex,
                       itemCount: ordered.length + (older ? 1 : 0),
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      separatorBuilder: (_, index) => SizedBox(
+                        height: _joinsAbove(ordered, index)
+                            ? BubbleRun.gap
+                            : 10,
+                      ),
                       itemBuilder: (context, index) => index < ordered.length
-                          ? _entryWidget(context, ordered[index], now, reading)
+                          ? _entryWidget(context, ordered, index, now, reading)
                           : Center(
                               child: SizedBox.square(
                                 dimension: 20,
@@ -1091,6 +1125,20 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return !DateUtils.isSameDay(a, b) || b.difference(a).inMinutes >= 60;
   }
 }
+
+/// The longest pause within a row of messages, in milliseconds.
+const _rowPause = 5 * 60 * 1000;
+
+/// Whether [next] goes on with what the same sender wrote in [previous], soon
+/// enough to be one row with it.
+bool sameRow(ThreadMessage previous, ThreadMessage next) =>
+    !previous.isSystem &&
+    previous.authorKind == next.authorKind &&
+    previous.authorId == next.authorId &&
+    withinRow(previous.createdAt, next.createdAt);
+
+/// Whether two messages of one sender are close enough in time for a row.
+bool withinRow(int previous, int next) => next - previous < _rowPause;
 
 /// A system message in a read-only view: its text, else what its card is
 /// about (the Activity tag of that kind).

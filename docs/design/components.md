@@ -395,7 +395,7 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 
 ### TypingBubble / GroupTypingStack (reference F-手機 04/10, plan §6.2–6.3)
 
-- Three-dot bubble: height 40, min width 62, bottom-left radius 6, others 18; dot
+- Three-dot bubble: height 40, min width 62, radius 18 all round (P101); dot
   diameter 6, gap 4; 1.2 s cycle, 150 ms stagger, max rise 4; reduced static;
   reader "name is replying". Appears only after real reply state for this thread
   and 250 ms threshold; never delays content; timer bound to reply ID.

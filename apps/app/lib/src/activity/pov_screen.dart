@@ -592,15 +592,20 @@ class PovWorkScreen extends ConsumerWidget {
       );
     } else {
       final list = work.instructions;
+      // Newest first: the one above is the next.
+      bool joinsAbove(int index) =>
+          index + 1 < list.length &&
+          withinRow(list[index + 1].createdAt, list[index].createdAt);
       body = ListView.separated(
         key: const ValueKey('pov-instructions'),
         reverse: true,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
         itemCount: list.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        separatorBuilder: (_, index) =>
+            SizedBox(height: joinsAbove(index) ? BubbleRun.gap : 10),
         itemBuilder: (context, index) {
           final item = list[index];
-          return Bubble.document(
+          final bubble = Bubble.document(
             key: ValueKey('instruction-${item.id}'),
             parts: potMessageParts(messageId: item.id, body: item.body),
             avatar: pot == null
@@ -618,6 +623,11 @@ class PovWorkScreen extends ConsumerWidget {
                 _ => null,
               },
             ].join(' · '),
+          );
+          return BubbleRun(
+            above: joinsAbove(index),
+            below: index > 0 && joinsAbove(index - 1),
+            child: bubble,
           );
         },
       );

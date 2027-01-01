@@ -72,7 +72,6 @@ class MessagePictures extends StatelessWidget {
 
   static const _maxHeight = 320.0;
   static const _inset = EdgeInsets.all(12);
-  static const _radius = BorderRadius.all(Radius.circular(18));
 
   /// A tiny picture still is one that can be seen and tapped.
   static const _minWidth = 120.0;
@@ -98,6 +97,7 @@ class MessagePictures extends StatelessWidget {
           ? _single(context, pictures.single)
           : PircPictureAlbum(
               key: const ValueKey('message-album'),
+              borderRadius: BubbleCorners.of(context),
               count: parts.length,
               labelOf: (index) => pictures[index].name,
               onOpen: (index) => openPictures(context, pictures, index),
@@ -155,7 +155,10 @@ class MessagePictures extends StatelessWidget {
             key: const ValueKey('message-picture'),
             picture: picture,
             child: grounded
-                ? ClipRRect(borderRadius: _radius, child: drawing)
+                ? ClipRRect(
+                    borderRadius: BubbleCorners.of(context),
+                    child: drawing,
+                  )
                 : _PictureCard(child: drawing),
           ),
         );
@@ -177,7 +180,7 @@ class _PictureCard extends StatelessWidget {
       padding: MessagePictures._inset,
       decoration: BoxDecoration(
         color: colors['surface.layer'],
-        borderRadius: MessagePictures._radius,
+        borderRadius: BubbleCorners.of(context),
         border: Border.all(color: colors['line.default']),
       ),
       child: child,
