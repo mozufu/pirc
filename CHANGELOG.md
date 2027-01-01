@@ -9,6 +9,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Chat shows Markdown.** Messages of pots in direct chats, groups and **See as** are drawn with headings, bold, lists, tables, formulas and code with **Copy**. HTML in them shows as text and an image as its address, and nothing is loaded. Your own messages stay as you typed them, with addresses marked as links.
 - **Pictures drawn by an agent.** An SVG in a message shows as a picture, and scripts and outside addresses in it are never used. In Work it is part of the page. In a chat pictures and diagrams stand between the texts as if the pot had sent them, and several together are an album. A tap opens them on the whole screen, with zoom and **Show source**.
 - **A way back to the newest message.** A round button with an arrow shows in Chat and Work once you are more than a screen away, with the number of new messages.
+- **Write to a pot while it answers you.** A message in the same chat goes into the running reply and says **Added to the running reply**. While the pot works on something else the message waits, says so and can be taken back.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed
@@ -24,6 +25,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- An empty message box goes back to one row when the keyboard closes or you click elsewhere. Spaces alone count as empty.
 - Closing the menu of a message no longer brings up a keyboard you had put away.
 - The agent's browser no longer refuses a page because an embedded frame is still loading.
 

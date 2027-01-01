@@ -2289,6 +2289,8 @@
   "searchMatchCount": "第 {current} 筆，共 {total} 筆",
   "replyStopping": "正在停止回覆…",
   "threadWaitingHost": "等待聊天節點",
+  "threadJoined": "已加入目前的回覆",
+  "threadWaitingBusy": "等待中：{names}正在處理其他事",
   "threadWaitingPaused": "等待中：{names}已暫停",
   "threadTakeBack": "收回",
   "threadWaitingBudget": "等待額度",

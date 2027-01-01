@@ -1319,6 +1319,8 @@ async fn stop_reply(
     let result = match reply.phase.as_str() {
         "stopping" => super::replies::StopResult::Stopping,
         "stopped" => super::replies::StopResult::Stopped,
+        // It joined the round in flight and is stopped once the session has it.
+        "received" => result,
         _ => super::replies::StopResult::TooLate,
     };
     Ok(axum::Json(

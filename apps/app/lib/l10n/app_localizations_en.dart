@@ -8471,6 +8471,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadWaitingHost => 'Waiting for the chat host';
 
   @override
+  String get threadJoined => 'Added to the running reply';
+
+  @override
+  String threadWaitingBusy(String names) {
+    return 'Waiting: $names is working on something else';
+  }
+
+  @override
   String threadWaitingPaused(String names) {
     return 'Waiting: $names is paused';
   }

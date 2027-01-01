@@ -119,6 +119,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: the user's message in the direct thread a pot is
+            // answering in goes into that reply, and its own reply says so
+            // (`joined`) or that the pot works elsewhere (`busyElsewhere`).
+            "messageJoinsReply": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: a message of `GET /api/threads/{id}/messages` (and
             // of a pot's `sent` view) carries `handovers`, the confirmed
             // handovers made from it, when there are any

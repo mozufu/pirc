@@ -594,3 +594,52 @@ async fn a_claim_waiting_for_the_gateway_ends_with_the_run() {
         .await;
     assert!(run.stream.requests.borrow().is_empty());
 }
+
+fn joining() -> Delivery {
+    Delivery {
+        custom_type: "pot-wake".into(),
+        content: "And a second thing".into(),
+        display: true,
+        details: Some(json!({ "wakeId": "wak_2", "joins": "wak_1" })),
+    }
+}
+
+/// A message the Gateway adds to the run under way is read at the next step,
+/// before the answer.
+#[tokio::test]
+async fn a_message_that_joins_a_run_is_taken_after_the_tool_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let (run, tool) = running_turn(vec![joining()], 1);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config(dir.path()));
+            *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+            run_prompt(&agent, "Work").await;
+            settle(&agent).await;
+            assert_eq!(agent.pending_count(), 0);
+        })
+        .await;
+    assert_eq!(run.stream.requests.borrow().len(), 2, "one answer for both");
+    assert_eq!(requests_with(&run, "And a second thing"), 1);
+}
+
+/// A run that ends without a next step leaves it out: the Gateway sends it
+/// again, so it neither starts a run nor is written down.
+#[tokio::test]
+async fn a_message_that_joined_a_run_that_was_stopped_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (run, tool) = running_turn(Vec::new(), 1);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config(dir.path()));
+            *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+            agent.prompt("Work".to_owned(), Vec::new()).unwrap();
+            agent.abort();
+            agent.deliver(joining(), true, true).unwrap();
+            settle(&agent).await;
+            assert_eq!(agent.pending_count(), 0);
+            assert!(!in_history(&agent, "And a second thing"));
+        })
+        .await;
+    assert_eq!(requests_with(&run, "And a second thing"), 0);
+}

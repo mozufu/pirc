@@ -235,6 +235,57 @@ void main() {
     expect(find.textContaining(l10n.threadWaitingHost), findsNothing);
   });
 
+  appTest('a message that joined the running reply says so', (tester) async {
+    final fixture = _DmReplyFixture()
+      ..messages = [
+        messageJson(1, 'Ship it', authorKind: 'user'),
+        messageJson(2, 'And the notes', authorKind: 'user'),
+      ];
+    Map<String, Object?> second(String phase, int version) => {
+      ..._replyJson(phase: phase, version: version, triggerMessageId: 'm2'),
+      'id': 'second',
+      'joined': phase != 'done',
+    };
+    fixture.replies
+      ..add(_replyJson(phase: 'replying', triggerMessageId: 'm1'))
+      ..add(second('received', 1));
+    final gateway = await _pumpDm(tester, fixture);
+    await _reveal(tester);
+    final l10n = _l10n(tester);
+    expect(find.textContaining(l10n.threadJoined), findsOneWidget);
+    expect(find.text(l10n.threadTakeBack), findsNothing);
+    // The running reply goes on.
+    expect(_indicator(tester).replies, hasLength(1));
+
+    fixture.replies
+      ..clear()
+      ..add(second('done', 4));
+    gateway.socket('/api/hints')!.push({
+      'type': 'thread_replies_changed',
+      'threadId': 't-butler',
+    });
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+    expect(find.textContaining(l10n.threadJoined), findsNothing);
+  });
+
+  appTest('a message waiting for other work of the pot says so', (
+    tester,
+  ) async {
+    final fixture = _DmReplyFixture()
+      ..messages = [messageJson(1, 'Ship it', authorKind: 'user')];
+    fixture.replies.add({
+      ..._replyJson(phase: 'received', version: 1, triggerMessageId: 'm1'),
+      'busyElsewhere': true,
+    });
+    await _pumpDm(tester, fixture);
+    await _reveal(tester);
+    final l10n = _l10n(tester);
+    expect(find.textContaining('is working on something else'), findsOneWidget);
+    expect(find.text(l10n.threadTakeBack), findsOneWidget);
+    expect(_indicator(tester).replies, isEmpty);
+  });
+
   appTest('dots appearing and ending below history keep the reading position', (
     tester,
   ) async {

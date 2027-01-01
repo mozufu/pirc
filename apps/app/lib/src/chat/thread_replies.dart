@@ -215,6 +215,8 @@ class ThreadRepliesController extends Notifier<List<ThreadReply>> {
       // Each read says whether it still waits.
       waiting: incoming.waiting,
       checking: incoming.checking,
+      joined: incoming.joined,
+      busyElsewhere: incoming.busyElsewhere,
     );
   }
 

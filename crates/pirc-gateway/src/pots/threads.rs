@@ -1188,6 +1188,7 @@ pub fn take_back(
     crate::db::atomic(conn, |conn| {
         let taken = conn.execute(
             "DELETE FROM pot_wakes WHERE thread_id=?1 AND owner_user=?2 AND state='queued'
+               AND json_extract(details_json,'$.joined') IS NULL
                AND json_extract(details_json,'$.messageId')=?3",
             [thread_id, owner, message_id],
         )?;

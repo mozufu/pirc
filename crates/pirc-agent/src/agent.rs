@@ -129,11 +129,20 @@ impl QueueItem {
 /// Whether a message a stop overtook is still worth recording: a goal's own
 /// next round and nudges to go on are not.
 fn keeps_after_stop(message: &Message) -> bool {
-    !matches!(message, Message::Custom { custom_type, .. }
+    !joins_run(message)
+        && !matches!(message, Message::Custom { custom_type, .. }
         if custom_type == crate::features::goal::CONTINUATION
             || custom_type == "local-todo-reminder"
             || custom_type == "completion-timeout"
             || custom_type == crate::effect_gate::POT_INSTRUCTION)
+}
+
+/// A message the Gateway added to the run under way. It belongs to that run
+/// only: once the run is over without it, the Gateway sends it again as a
+/// round of its own, so it never starts one from the queue.
+fn joins_run(message: &Message) -> bool {
+    matches!(message, Message::Custom { custom_type, details: Some(details), .. }
+        if custom_type == "pot-wake" && details.get("joins").is_some_and(Value::is_string))
 }
 
 fn is_pot_instruction(message: &Message) -> bool {
@@ -2160,7 +2169,7 @@ impl Agent {
         };
         let item = QueueItem::Custom(Box::new(message.clone()));
         if self.running.get() {
-            if follow_up {
+            if follow_up && !joins_run(&message) {
                 self.follow_ups.borrow_mut().push(item);
             } else {
                 self.steering.borrow_mut().push(item);
@@ -2377,6 +2386,11 @@ impl Agent {
             }
             *agent.run_model.borrow_mut() = None;
             agent.run_fallback.set(false);
+            // Before the run is told to be over: see [`joins_run`].
+            agent
+                .steering
+                .borrow_mut()
+                .retain(|item| !matches!(item, QueueItem::Custom(message) if joins_run(message)));
             agent.running.set(false);
             *agent.controller.borrow_mut() = None;
             agent.stop_at_boundary.set(false);

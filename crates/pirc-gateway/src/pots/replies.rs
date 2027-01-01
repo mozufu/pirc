@@ -83,6 +83,13 @@ pub struct Reply {
     /// the chat node as soon as it can.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub checking: bool,
+    /// Its message went into the reply that was under way.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
+    /// Still queued while the pot works on something outside this thread. Its
+    /// message can be taken back meanwhile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub busy_elsewhere: bool,
     /// Still queued (not being sent).
     #[serde(skip)]
     queued: bool,
@@ -101,6 +108,8 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
     let checking = state == "delivered"
         && error.is_some()
         && r.get_ref(12)?.data_type() == rusqlite::types::Type::Null;
+    let details = serde_json::from_str::<Value>(&details).unwrap_or_default();
+    let joining = state == "queued" && !details["joined"].is_null();
     let reason = match phase.as_str() {
         "failed" | "refused" => error
             .map(|text| text.trim().chars().take(REASON_MAX).collect::<String>())
@@ -114,9 +123,7 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
     Ok(Reply {
         thread_id: r.get(1)?,
         pot_id: r.get(2)?,
-        trigger_message_id: serde_json::from_str::<Value>(&details)
-            .ok()
-            .and_then(|d| d["messageId"].as_str().map(str::to_owned)),
+        trigger_message_id: details["messageId"].as_str().map(str::to_owned),
         phase,
         version: r.get(5)?,
         created_at: r.get(6)?,
@@ -127,7 +134,9 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         reason,
         waiting: None,
         checking,
-        queued: state == "queued",
+        joined: joining || (open && !details["joinedTo"].is_null()),
+        busy_elsewhere: false,
+        queued: state == "queued" && !joining,
         id,
     })
 }
@@ -175,6 +184,16 @@ pub fn explain_waiting(
         } else {
             None
         };
+        reply.busy_elsewhere = reply.waiting.is_none()
+            && conn.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM pot_wakes
+                     WHERE pot_id=?1 AND state IN ('delivering','delivered')
+                       AND (thread_id IS NOT ?2 OR source NOT IN {MESSAGE_SOURCES}))"
+                ),
+                [&reply.pot_id, &reply.thread_id],
+                |r| r.get(0),
+            )?;
         if reply.waiting.is_some() {
             reply.expires_at = Some(now + EXPIRY_MS);
         }
@@ -283,6 +302,8 @@ pub fn renew(conn: &Connection, pot_id: &str, now: i64) -> rusqlite::Result<usiz
 pub enum Signal {
     /// The first assistant text of `wake_id`'s run.
     Text { session_id: String, wake_id: String },
+    /// The session took `wake_id` into its run.
+    Took { session_id: String, wake_id: String },
     /// The session is alive and working on its run.
     Alive { session_id: String },
 }
@@ -332,7 +353,10 @@ impl Observed {
                     renewed: event.timestamp,
                 },
             );
-            return None;
+            return Some(Signal::Took {
+                session_id: session_id.clone(),
+                wake_id: wake_id.to_owned(),
+            });
         }
         let entry = taken.get_mut(session_id)?;
         let assistant = &data["assistantMessageEvent"];
@@ -358,6 +382,15 @@ impl Observed {
         }
         None
     }
+}
+
+/// Whether the session has shown text for `wake_id`, the wake it took last.
+pub(super) fn shows_text(app: &AppState, session_id: &str, wake_id: &str) -> bool {
+    app.slots
+        .get_or_init(Observed::default)
+        .taken()
+        .get(session_id)
+        .is_some_and(|taken| taken.wake_id == wake_id && taken.text)
 }
 
 /// Record what a signal shows and tell the owner's apps.
@@ -386,6 +419,22 @@ pub fn apply(app: &AppState, signal: Signal) -> ApiResult<()> {
             if marked == 1 {
                 drop(conn);
                 changed(app, &wake_id);
+            }
+        }
+        // The message that joined the round in flight is the round now.
+        Signal::Took {
+            session_id,
+            wake_id,
+        } => {
+            let joined: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pot_wakes WHERE id=?1 AND state='queued'
+                   AND json_extract(details_json,'$.joined') IS NOT NULL)",
+                [&wake_id],
+                |r| r.get(0),
+            )?;
+            if joined && let Some((owner, pot_id)) = super::runtime::pot_of(&conn, &session_id) {
+                drop(conn);
+                super::runtime::kick(app, &owner, &pot_id);
             }
         }
         Signal::Alive { session_id } => {
@@ -435,7 +484,8 @@ pub enum StopResult {
 ///   session never gets it. A round the session has is marked `stopping`; the
 ///   pot's next wake is held (the round stays in flight) until the stop's
 ///   outcome is known, and the session's `stop` goes to it only while this
-///   round is the one in flight (`runtime::check`).
+///   round is the one in flight (`runtime::check`). One that joined the round
+///   in flight is stopped once the session has taken it.
 ///
 /// Returns the reply and the result, and whether the session needs a stop.
 pub fn stop(
@@ -472,7 +522,7 @@ pub fn stop(
         let queued = conn.execute(
             "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped',
                stop_requested_at=?2
-             WHERE id=?1 AND state='queued'",
+             WHERE id=?1 AND state='queued' AND json_extract(details_json,'$.joined') IS NULL",
             params![reply_id, now],
         )?;
         if queued == 1 {
@@ -487,15 +537,17 @@ pub fn stop(
             false,
         ));
     }
-    conn.execute(
+    // `queued` here: it joined the round in flight.
+    let marked = conn.execute(
         "UPDATE pot_wakes SET stop_state='stopping',stop_requested_at=?2
-         WHERE id=?1 AND state IN ('delivering','delivered') AND stop_state IS NULL",
+         WHERE id=?1 AND state IN ('queued','delivering','delivered') AND stop_state IS NULL",
         params![reply_id, now],
-    )?;
+    )? == 1;
     let after = get(conn, owner, thread_id, reply_id)?;
     let result = match after.phase.as_str() {
         "stopping" => StopResult::Stopping,
         "stopped" => StopResult::Stopped,
+        _ if marked => StopResult::Stopping,
         _ => StopResult::TooLate,
     };
     Ok((after, result, result == StopResult::Stopping))

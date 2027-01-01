@@ -4957,6 +4957,13 @@
   },
   "replyStopping": "Stopping reply…",
   "threadWaitingHost": "Waiting for the chat host",
+  "threadJoined": "Added to the running reply",
+  "threadWaitingBusy": "Waiting: {names} is working on something else",
+  "@threadWaitingBusy": {
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
   "threadWaitingPaused": "Waiting: {names} is paused",
   "@threadWaitingPaused": {
     "placeholders": {

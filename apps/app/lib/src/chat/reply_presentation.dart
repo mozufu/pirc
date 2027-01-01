@@ -78,6 +78,8 @@ ReplyPresentation presentReplies(
   final notices = <String, List<String>>{};
   ThreadReply? current;
   final paused = <String, List<String>>{};
+  final busy = <String, List<String>>{};
+  final joined = <String>{};
   final hostAway = <String>{};
   final checking = <String>{};
   final short = <String>{};
@@ -99,6 +101,15 @@ ReplyPresentation presentReplies(
           (paused[trigger] ??= []).add(nameOf(reply.potId));
         }
         continue;
+      }
+      if (reply.busyElsewhere) {
+        if (reply.triggerMessageId case final trigger?) {
+          (busy[trigger] ??= []).add(nameOf(reply.potId));
+        }
+        continue;
+      }
+      if (reply.joined) {
+        if (reply.triggerMessageId case final trigger?) joined.add(trigger);
       }
       if (reply.checking) {
         if (reply.triggerMessageId case final trigger?) checking.add(trigger);
@@ -144,11 +155,18 @@ ReplyPresentation presentReplies(
     typing: typing,
     notices: notices,
     waiting: {
+      for (final trigger in joined)
+        trigger: (text: l10n.threadJoined, canTakeBack: false),
       for (final trigger in checking)
         trigger: (text: l10n.threadChecking, canTakeBack: false),
       for (final MapEntry(:key, :value) in paused.entries)
         key: (
           text: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
+          canTakeBack: true,
+        ),
+      for (final MapEntry(:key, :value) in busy.entries)
+        key: (
+          text: l10n.threadWaitingBusy(value.join(l10n.potListSeparator)),
           canTakeBack: true,
         ),
       for (final trigger in short)

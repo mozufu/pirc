@@ -508,6 +508,8 @@ class ThreadReply {
     this.reason,
     this.waiting,
     this.checking = false,
+    this.joined = false,
+    this.busyElsewhere = false,
   });
 
   factory ThreadReply.fromJson(Object? json) => ThreadReply(
@@ -527,6 +529,8 @@ class ThreadReply {
     reason: str(field(json, 'reason')),
     waiting: str(field(json, 'waiting')),
     checking: field(json, 'checking') == true,
+    joined: field(json, 'joined') == true,
+    busyElsewhere: field(json, 'busyElsewhere') == true,
   );
 
   final String id;
@@ -562,6 +566,13 @@ class ThreadReply {
 
   /// The Gateway does not know yet whether the pot got the message.
   final bool checking;
+
+  /// Its message went into the reply that was under way.
+  final bool joined;
+
+  /// Still queued while the pot works on something outside this thread. Its
+  /// message can be taken back meanwhile.
+  final bool busyElsewhere;
 
   /// Whether the reply is still live at [now] (the Gateway's clock).
   bool liveAt(int now) =>

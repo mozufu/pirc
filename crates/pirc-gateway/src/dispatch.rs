@@ -299,6 +299,42 @@ pub enum Progress {
     },
 }
 
+/// How far a message's run had come when the session took the next one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part {
+    /// Still at work: one answer is owed to both.
+    Open,
+    /// It had given this answer.
+    Answered(String),
+    /// It had ended in an error, after this text.
+    Failed { answer: String, reason: String },
+    /// It had been stopped, after this text.
+    Cut(String),
+}
+
+impl Part {
+    /// Read from the messages between the two.
+    fn of(messages: &[Value]) -> Self {
+        let Some(last) = messages
+            .iter()
+            .rfind(|message| message["role"] != "custom")
+            .filter(|message| message["role"] == "assistant")
+        else {
+            return Self::Open;
+        };
+        let answer = text_of(last);
+        match last["stopReason"].as_str() {
+            Some("toolUse") => Self::Open,
+            Some("aborted") => Self::Cut(answer),
+            Some("error") => Self::Failed {
+                answer,
+                reason: js_string(&last["errorMessage"]),
+            },
+            _ => Self::Answered(answer),
+        }
+    }
+}
+
 /// Read the session back (`readProgress`); the message was delivered at `delivered_at`.
 pub async fn read_progress(
     app: &App,
@@ -307,36 +343,61 @@ pub async fn read_progress(
     delivered_at: i64,
     is_ours: impl Fn(&Value) -> bool,
 ) -> Result<Progress, NodeFailure> {
+    read_round(app, session, user, delivered_at, is_ours, |_| false)
+        .await
+        .map(|(progress, _)| progress)
+}
+
+/// [`read_progress`], and how far the message's run had come when the session
+/// took the one `is_next` picks out, if it has.
+pub async fn read_round(
+    app: &App,
+    session: &Session,
+    user: &str,
+    delivered_at: i64,
+    is_ours: impl Fn(&Value) -> bool,
+    is_next: impl Fn(&Value) -> bool,
+) -> Result<(Progress, Option<Part>), NodeFailure> {
     let (Some(node_id), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
-        return Ok(Progress::Unknown);
+        return Ok((Progress::Unknown, None));
     };
     if app.nodes.get(node_id).is_none() {
-        return Ok(Progress::Unknown);
+        return Ok((Progress::Unknown, None));
     }
     let snapshot = match read_snapshot(app, node_id, user, remote).await {
         Ok(snapshot) => snapshot,
         Err(_) if crate::pots::delivery::unknown_session(app, node_id, user, remote).await => {
-            return Ok(Progress::Gone);
+            return Ok((Progress::Gone, None));
         }
         Err(failure) => return Err(failure),
     };
     let empty = Vec::new();
     let history = snapshot["history"].as_array().unwrap_or(&empty);
+    let custom = |message: &Value| message["role"] == "custom";
+    let taken = history
+        .iter()
+        .rposition(|message| custom(message) && is_ours(message));
+    let next = history
+        .iter()
+        .rposition(|message| custom(message) && is_next(message))
+        .filter(|next| taken.is_none_or(|taken| taken < *next));
+    if let Some(next) = next {
+        let part = Part::of(&history[taken.map_or(next, |taken| taken + 1)..next]);
+        return Ok((Progress::Working, Some(part)));
+    }
     let run = snapshot.get("run").filter(|run| run.is_object());
     let run_status = run.map(|run| js_string(&run["status"]));
     let over = run_status
         .as_deref()
         .is_some_and(|status| TERMINAL_RUNS.contains(&status));
-    let taken = history.iter().rposition(|message| {
-        message.get("role").and_then(Value::as_str) == Some("custom") && is_ours(message)
-    });
     let Some(taken) = taken else {
         let created = run.and_then(|run| run["createdAt"].as_f64()).unwrap_or(0.0);
-        return Ok(if over && created >= delivered_at as f64 {
+        let progress = if over && created >= delivered_at as f64 {
             Progress::Dropped
         } else {
             Progress::Queued
-        });
+        };
+        return Ok((progress, None));
     };
     // The snapshot also lists questions that ended lately: only a pending one
     // (or one from a Node that says no status) still waits.
@@ -352,23 +413,24 @@ pub async fn read_progress(
         .cloned()
         .collect();
     if !dialogs.is_empty() {
-        return Ok(Progress::Waiting(dialogs));
+        return Ok((Progress::Waiting(dialogs), None));
     }
     if !over {
-        return Ok(Progress::Working);
+        return Ok((Progress::Working, None));
     }
     let answer = history[taken + 1..]
         .iter()
         .rfind(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
         .map(text_of)
         .unwrap_or_default();
-    Ok(Progress::Over {
+    let progress = Progress::Over {
         status: run_status.unwrap_or_default(),
         failure_reason: run
             .and_then(|run| run["failureReason"].as_str())
             .map(str::to_owned),
         answer,
-    })
+    };
+    Ok((progress, None))
 }
 
 use pirc_config::text::value_text as js_string;

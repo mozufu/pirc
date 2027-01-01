@@ -104,7 +104,8 @@ the target. Both are checked when the request is made and again when the work st
   session with a typed source: user message, group message addressed to it, pot DM,
   observed event, model-approval result, handover, its own scheduled reminder, or an
   autonomy review. Wakes are queued per pot and delivered one at a time; a wake carries
-  its causal root and the thread to answer in (the reply target).
+  its causal root and the thread to answer in (the reply target). The user's message in
+  the direct thread the pot is answering in joins that round (P101).
 - **Replies**: the pot's final assistant text of a wake goes to the reply target.
   Messages to other threads use the `message_send` tool, subject to DM rules.
 - **Memory**: isolated per pot (P8). The existing assistant memory store is keyed by

@@ -7946,6 +7946,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get threadWaitingHost => '等待聊天節點';
 
   @override
+  String get threadJoined => '已加入目前的回覆';
+
+  @override
+  String threadWaitingBusy(String names) {
+    return '等待中：$names正在處理其他事';
+  }
+
+  @override
   String threadWaitingPaused(String names) {
     return '等待中：$names已暫停';
   }

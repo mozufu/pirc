@@ -3109,14 +3109,15 @@ mod runtime {
             }
         });
         let mut got = Vec::new();
+        // Each answer is there when the pot is next looked at, and the next
+        // one goes out with it.
+        *fake.stage.lock().unwrap() = Stage::Answered;
         for _ in 0..4 {
-            *fake.stage.lock().unwrap() = Stage::Running;
             runtime::check(&app, "alice", &pot).await.unwrap();
             let sent = fake.delivered.lock().unwrap().clone().unwrap();
             got.push(sent["content"].as_str().unwrap().to_owned());
-            *fake.stage.lock().unwrap() = Stage::Answered;
-            runtime::check(&app, "alice", &pot).await.unwrap();
         }
+        runtime::check(&app, "alice", &pot).await.unwrap();
         for (content, said) in got.iter().zip(["one", "three", "four", "deployment"]) {
             assert!(content.contains(said), "{got:?}");
         }

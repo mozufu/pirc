@@ -31,6 +31,8 @@ enum End {
 }
 
 struct Taken {
+    /// It joined a run and waits for the agent's next step.
+    waits: bool,
     content: String,
     details: Value,
     end: Option<End>,
@@ -39,6 +41,14 @@ struct Taken {
 #[derive(Default)]
 struct Session {
     taken: Vec<Taken>,
+}
+
+impl Session {
+    fn running(&mut self) -> Option<&mut Taken> {
+        self.taken
+            .iter_mut()
+            .rfind(|taken| !taken.waits && taken.end.is_none())
+    }
 }
 
 struct Fake {
@@ -55,9 +65,23 @@ impl Fake {
         let mut sessions = self.sessions.lock().unwrap();
         let taken = sessions
             .get_mut(remote)
-            .and_then(|session| session.taken.iter_mut().rfind(|taken| taken.end.is_none()))
+            .and_then(|session| session.running())
             .expect("a round in flight");
         taken.end = Some(end);
+    }
+
+    /// The session's agent comes to its next step and takes what joined.
+    fn step(&self, remote: &str) {
+        for taken in &mut self.sessions.lock().unwrap().get_mut(remote).unwrap().taken {
+            taken.waits = false;
+        }
+    }
+
+    /// The run ended without a next step: what joined it is gone.
+    fn no_step(&self, remote: &str) {
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions.get_mut(remote).unwrap();
+        session.taken.retain(|taken| !taken.waits);
     }
 
     fn stops(&self) -> usize {
@@ -127,21 +151,24 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
         (HttpMethod::Patch, "") => ok(200, json!({})),
         // The session took what it was sent.
         (HttpMethod::Get, action) if action.starts_with("deliveries/") => {
-            ok(200, json!({ "held": true }))
+            let wake = action.trim_start_matches("deliveries/");
+            let held = fake.sessions.lock().unwrap()[remote]
+                .taken
+                .iter()
+                .any(|taken| taken.details["wakeId"] == wake);
+            ok(200, json!({ "held": held }))
         }
         (HttpMethod::Post, "deliver") => {
             let message = request.payload.clone().unwrap();
-            fake.sessions
-                .lock()
-                .unwrap()
-                .get_mut(remote)
-                .unwrap()
-                .taken
-                .push(Taken {
-                    content: message["content"].as_str().unwrap().to_owned(),
-                    details: message["details"].clone(),
-                    end: None,
-                });
+            let mut sessions = fake.sessions.lock().unwrap();
+            let session = sessions.get_mut(remote).unwrap();
+            let waits = message["details"]["joins"].is_string() && session.running().is_some();
+            session.taken.push(Taken {
+                waits,
+                content: message["content"].as_str().unwrap().to_owned(),
+                details: message["details"].clone(),
+                end: None,
+            });
             ok(202, json!({ "delivered": true }))
         }
         (HttpMethod::Post, "commands") => {
@@ -157,15 +184,12 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
                 );
             }
             // The run in flight is aborted, with whatever it had written.
-            if let Some(taken) = fake
-                .sessions
-                .lock()
-                .unwrap()
-                .get_mut(remote)
-                .and_then(|session| session.taken.iter_mut().rfind(|taken| taken.end.is_none()))
-            {
+            let mut sessions = fake.sessions.lock().unwrap();
+            let session = sessions.get_mut(remote).unwrap();
+            if let Some(taken) = session.running() {
                 taken.end = Some(End::Aborted("Half an ans".into()));
             }
+            session.taken.retain(|taken| !taken.waits);
             ok(202, json!({ "command": { "status": "accepted" } }))
         }
         (HttpMethod::Get, "snapshot") => {
@@ -173,7 +197,7 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
             let session = &sessions[remote];
             let mut history = Vec::new();
             let mut run = Value::Null;
-            for taken in &session.taken {
+            for taken in session.taken.iter().filter(|taken| !taken.waits) {
                 history.push(json!({ "role": "custom", "customType": "pot-wake",
                     "content": taken.content, "details": taken.details }));
                 run = match &taken.end {
@@ -185,10 +209,13 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
                         }
                         json!({ "status": "succeeded", "createdAt": 1 })
                     }
-                    Some(End::Failed(reason)) => json!({ "status": "failed", "createdAt": 1,
-                        "failureReason": reason }),
+                    Some(End::Failed(reason)) => {
+                        history.push(json!({ "role": "assistant", "content": [],
+                            "stopReason": "error", "errorMessage": reason }));
+                        json!({ "status": "failed", "createdAt": 1, "failureReason": reason })
+                    }
                     Some(End::Aborted(partial)) => {
-                        history.push(json!({ "role": "assistant",
+                        history.push(json!({ "role": "assistant", "stopReason": "aborted",
                             "content": [{ "type": "text", "text": partial }] }));
                         json!({ "status": "cancelled", "createdAt": 1 })
                     }
@@ -1228,5 +1255,248 @@ async fn a_lost_session_is_told_as_a_typed_notice() {
     assert_eq!(
         serde_json::to_value(message.card).unwrap(),
         json!({ "kind": "notice", "code": "session_restarted", "potId": pot, "values": {} })
+    );
+}
+
+// ---- a message during a reply (P101) ---------------------------------------------
+
+/// The pot works on "one"; the user writes "two" there, and it is sent along.
+async fn joined(app: &AppState, fake: &Fake) -> (String, String, String) {
+    let pot = new_pot(app, "Tester");
+    let thread = direct(app, &pot);
+    say(app, &thread, "one");
+    check(app, &pot).await;
+    say(app, &thread, "two");
+    check(app, &pot).await;
+    let replies = list(app, &thread);
+    assert_eq!(
+        fake.deliveries(),
+        [replies[0].id.clone(), replies[1].id.clone()]
+    );
+    let sent = fake.sessions.lock().unwrap()[&remote(app, &pot)].taken[1]
+        .details
+        .clone();
+    assert_eq!(sent["joins"], replies[0].id.as_str());
+    assert_eq!(phases(&replies), ["thinking", "received"]);
+    assert_eq!([replies[0].joined, replies[1].joined], [false, true]);
+    (pot, thread, replies[1].id.clone())
+}
+
+fn phases(replies: &[Reply]) -> Vec<&str> {
+    replies.iter().map(|reply| reply.phase.as_str()).collect()
+}
+
+fn said(app: &AppState, thread: &str) -> Vec<String> {
+    bodies(app, thread)
+        .into_iter()
+        .map(|(_, body, _)| body)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_message_during_a_tool_call_gets_one_answer_with_the_one_before() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, second) = joined(&app, &fake).await;
+    // Another one waits until the session has taken this one.
+    say(&app, &thread, "three");
+    check(&app, &pot).await;
+    assert_eq!(fake.deliveries().len(), 2);
+
+    fake.step(&remote(&app, &pot));
+    took(&app, &pot, &second, 10);
+    delta(&app, &pot, "text_delta", "Both", 11);
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["done", "replying", "received"]);
+    assert!(replies[0].message_ids.is_empty());
+    assert!(replies[1].joined && replies[2].joined);
+    assert_eq!(fake.deliveries().len(), 3);
+
+    fake.step(&remote(&app, &pot));
+    check(&app, &pot).await;
+    fake.finish(&remote(&app, &pot), End::Answer("All three".into()));
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["done", "done", "done"]);
+    assert!(replies.iter().all(|reply| !reply.joined));
+    assert_eq!(said(&app, &thread), ["one", "two", "three", "All three"]);
+    assert_eq!(replies[2].message_ids.len(), 1);
+}
+
+#[tokio::test]
+async fn a_message_during_the_answer_gets_its_own() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, _) = joined(&app, &fake).await;
+    let remote = remote(&app, &pot);
+    fake.finish(&remote, End::Answer("To one".into()));
+    fake.step(&remote);
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["done", "thinking"]);
+    assert_eq!(replies[0].message_ids.len(), 1);
+    fake.finish(&remote, End::Answer("To two".into()));
+    check(&app, &pot).await;
+    assert_eq!(said(&app, &thread), ["one", "two", "To one", "To two"]);
+    assert_eq!(fake.deliveries().len(), 2);
+}
+
+#[tokio::test]
+async fn a_message_at_the_very_end_is_a_new_round() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, second) = joined(&app, &fake).await;
+    let remote = remote(&app, &pot);
+    fake.finish(&remote, End::Answer("To one".into()));
+    fake.no_step(&remote);
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["done", "thinking"]);
+    assert!(!replies[1].joined);
+    assert_eq!(fake.deliveries()[1..], [second.clone(), second]);
+    let again = fake.sessions.lock().unwrap()[&remote].taken[1]
+        .details
+        .clone();
+    assert!(again["joins"].is_null(), "{again}");
+    fake.finish(&remote, End::Answer("To two".into()));
+    check(&app, &pot).await;
+    assert_eq!(said(&app, &thread), ["one", "two", "To one", "To two"]);
+}
+
+#[tokio::test]
+async fn a_failed_round_says_so_and_the_message_that_came_after_it_is_answered() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, _) = joined(&app, &fake).await;
+    let remote = remote(&app, &pot);
+    fake.finish(&remote, End::Failed("No credit".into()));
+    fake.step(&remote);
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["failed", "thinking"]);
+    assert!(!replies[1].joined, "a run of its own");
+    assert_eq!(bodies(&app, &thread).len(), 3, "the notice");
+}
+
+#[tokio::test]
+async fn a_message_waits_while_the_pot_works_elsewhere_and_says_so() {
+    let (app, _dir, fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let other = new_pot(&app, "Other");
+    let thread = direct(&app, &pot);
+    let group = threads::create_group(
+        &app.db.lock(),
+        "alice",
+        GroupInput {
+            name: "Team".into(),
+            avatar_color: None,
+            avatar_image: None,
+            host_pot_id: pot.clone(),
+            member_pot_ids: vec![other],
+            project_id: None,
+        },
+    )
+    .unwrap()
+    .id;
+    threads::post_user(
+        &app.db.lock(),
+        "alice",
+        &group,
+        "for the group",
+        vec![pot.clone()],
+        false,
+        "UTC",
+    )
+    .unwrap();
+    check(&app, &pot).await;
+    say(&app, &thread, "one");
+    threads::post_user(
+        &app.db.lock(),
+        "alice",
+        &group,
+        "and this",
+        vec![pot.clone()],
+        false,
+        "UTC",
+    )
+    .unwrap();
+    check(&app, &pot).await;
+    // Neither goes into the group's round.
+    assert_eq!(fake.deliveries().len(), 1);
+    let explained = |thread: &str| {
+        let mut replies = list(&app, thread);
+        replies::explain_waiting(&app.db.lock(), &mut replies, false, now_ms(), |_| Ok(false))
+            .unwrap();
+        replies
+    };
+    let waiting = explained(&thread);
+    assert!(waiting[0].busy_elsewhere && !waiting[0].joined);
+    let in_group = explained(&group);
+    assert!(
+        in_group
+            .iter()
+            .all(|reply| !reply.busy_elsewhere && !reply.joined)
+    );
+}
+
+#[tokio::test]
+async fn a_message_that_joined_cannot_be_taken_back_and_a_stop_of_it_follows_it() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, second) = joined(&app, &fake).await;
+    let reply = list(&app, &thread)[1].clone();
+    let message = reply.trigger_message_id.clone().unwrap();
+    let refused = threads::take_back(&app.db.lock(), "alice", &thread, &message).unwrap_err();
+    assert_eq!(refused.code, "already_delivered");
+    let (status, body) = stop(
+        &app,
+        "alice",
+        &thread,
+        &second,
+        json!({ "version": reply.version }),
+    )
+    .await;
+    assert_eq!((status, body["result"].as_str()), (200, Some("stopping")));
+    assert_eq!(fake.stops(), 0, "the round in flight goes on");
+    fake.step(&remote(&app, &pot));
+    check(&app, &pot).await;
+    assert_eq!(fake.stops(), 1);
+    assert_eq!(phases(&list(&app, &thread)), ["done", "stopped"]);
+}
+
+#[tokio::test]
+async fn a_stop_of_the_round_lets_the_message_that_joined_it_run_after() {
+    let (app, _dir, fake) = setup();
+    let (_, thread, second) = joined(&app, &fake).await;
+    let first = list(&app, &thread)[0].clone();
+    let (_, body) = stop(
+        &app,
+        "alice",
+        &thread,
+        &first.id,
+        json!({ "version": first.version }),
+    )
+    .await;
+    assert_eq!(body["result"], "stopped");
+    assert_eq!(phases(&list(&app, &thread)), ["stopped", "thinking"]);
+    assert_eq!(fake.deliveries()[1..], [second.clone(), second]);
+}
+
+#[tokio::test]
+async fn a_stop_that_finds_both_in_one_run_stops_both_with_one_notice() {
+    let (app, _dir, fake) = setup();
+    let (pot, thread, _) = joined(&app, &fake).await;
+    let first = list(&app, &thread)[0].clone();
+    // Taken, and the Gateway has not seen it yet.
+    fake.step(&remote(&app, &pot));
+    stop(
+        &app,
+        "alice",
+        &thread,
+        &first.id,
+        json!({ "version": first.version }),
+    )
+    .await;
+    check(&app, &pot).await;
+    assert_eq!(phases(&list(&app, &thread)), ["stopped", "stopped"]);
+    assert_eq!(
+        said(&app, &thread),
+        ["one", "two", "You stopped Tester's reply."]
     );
 }

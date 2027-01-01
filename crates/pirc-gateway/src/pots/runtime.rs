@@ -7,6 +7,13 @@
 //! request leaves. One whose delivery outcome is unknown (the request was lost,
 //! or the Gateway stopped meanwhile) is checked with the Node: it is sent again
 //! only if the Node never got it, and is failed if the session never shows it.
+//!
+//! While the pot answers the user in a direct thread, the user's next message
+//! there joins that round ([`join`]): the session gets it at the agent's next
+//! step. Its wake stays `queued`, marked `joined`, until the session shows it;
+//! then the round before it ends and it is the one in flight ([`hand_over`]).
+//! One message joins at a time. If the session never takes it, it is a round of
+//! its own.
 
 use pirc_protocol::{Models, REMOVED_SIGN_IN_MESSAGE};
 use std::time::Duration;
@@ -20,7 +27,7 @@ use super::effects::{self, Decision, Effect};
 use super::store::{self, PotState};
 use crate::app::AppState;
 use crate::db::{Session, Store};
-use crate::dispatch::{Progress, read_progress, start_session};
+use crate::dispatch::{Part, Progress, read_progress, read_round, start_session};
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
 
@@ -481,7 +488,8 @@ fn claim(
     let claimed = conn.execute(
         "UPDATE pot_wakes SET state='delivering',
            details_json=json_set(
-             json_remove(details_json,'$.needs','$.refusal','$.admitted'),'$.deliveryId',?3)
+             json_remove(details_json,'$.needs','$.refusal','$.admitted','$.joinedTo'),
+             '$.deliveryId',?3)
          WHERE id=?1 AND state='queued'
          AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
         params![id, pot_id, delivery],
@@ -497,24 +505,43 @@ fn claim(
         }
         Err(error) => return Err(error.into()),
     };
-    let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
-    if let Some(details) = details.as_object_mut() {
-        for own in ["sessionKey", "needs", "refusal", "admitted"] {
-            details.remove(own);
-        }
-    }
-    details["wakeId"] = json!(id);
-    details["deliveryId"] = json!(delivery);
-    details["source"] = json!(source);
-    // The envelope shows the run's trust: its input and the context it
-    // enters (presentation only; the Gateway decides from its own records).
-    details["trust"] = json!(run_trust);
+    let details = envelope(&details, &id, &delivery, &source, run_trust);
     Ok(Claim {
         wake: Some((id, content, details)),
         notice: None,
         refused,
         refused_wakes,
     })
+}
+
+/// The details the session gets with a wake.
+fn envelope(
+    details: &str,
+    wake_id: &str,
+    delivery_id: &str,
+    source: &str,
+    run_trust: super::trust::Trust,
+) -> Value {
+    let mut details: Value = serde_json::from_str(details).unwrap_or_else(|_| json!({}));
+    if let Some(details) = details.as_object_mut() {
+        for own in [
+            "sessionKey",
+            "needs",
+            "refusal",
+            "admitted",
+            "joined",
+            "joinedTo",
+        ] {
+            details.remove(own);
+        }
+    }
+    details["wakeId"] = json!(wake_id);
+    details["deliveryId"] = json!(delivery_id);
+    details["source"] = json!(source);
+    // The envelope shows the run's trust: its input and the context it
+    // enters (presentation only; the Gateway decides from its own records).
+    details["trust"] = json!(run_trust);
+    details
 }
 
 /// The model the pot is set to, as a refused wake records it.
@@ -654,6 +681,7 @@ fn next_queued(conn: &Connection, pot_id: &str) -> ApiResult<Option<QueuedWake>>
             "SELECT w.id,w.source,w.content,w.details_json,w.causal_root,w.from_pot
              FROM pot_wakes w
              WHERE w.pot_id=?1 AND w.state='queued'
+               AND json_extract(w.details_json,'$.joined') IS NULL
                AND (w.causal_root IS NULL
                  OR EXISTS(SELECT 1 FROM causal_roots r
                            WHERE r.id=w.causal_root AND r.state='active'))
@@ -768,6 +796,9 @@ pub fn claim_next(
 pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     // The claim records any cap notice under the lock; its hints and push are
     // sent only after the lock is released.
+    if promote_joined(&app.db.lock(), pot_id)? {
+        return Box::pin(check_locked(app, owner, pot_id)).await;
+    }
     if host_away(app) {
         return Ok(());
     }
@@ -977,6 +1008,276 @@ struct InFlight {
     stop_sent_at: i64,
     /// The name of its latest send; a wake sent by an older Gateway has none.
     delivery_id: Option<String>,
+    /// The direct thread in which it answers the user.
+    direct: Option<String>,
+}
+
+/// The message that joined the round in flight.
+struct Joined {
+    id: String,
+    delivery_id: String,
+    at: i64,
+}
+
+fn joined(conn: &Connection, pot_id: &str) -> rusqlite::Result<Option<Joined>> {
+    conn.query_row(
+        "SELECT id,json_extract(details_json,'$.deliveryId'),json_extract(details_json,'$.joined.at')
+         FROM pot_wakes
+         WHERE pot_id=?1 AND state='queued' AND json_extract(details_json,'$.joined') IS NOT NULL
+         ORDER BY created_at,rowid LIMIT 1",
+        [pot_id],
+        |r| {
+            Ok(Joined {
+                id: r.get(0)?,
+                delivery_id: r.get(1)?,
+                at: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// The round in flight ended without the session having shown the message
+/// that joined it: it is followed like a wake whose delivery is not confirmed,
+/// so it is sent again only if the session never got it.
+fn promote_joined(conn: &Connection, pot_id: &str) -> ApiResult<bool> {
+    Ok(conn.execute(
+        "UPDATE pot_wakes SET state='delivered',error=?2,expires_at=?3,
+           delivered_at=json_extract(details_json,'$.joined.at'),
+           details_json=json_remove(details_json,'$.joined')
+         WHERE pot_id=?1 AND state='queued' AND json_extract(details_json,'$.joined') IS NOT NULL
+           AND NOT EXISTS(SELECT 1 FROM pot_wakes w
+             WHERE w.pot_id=?1 AND w.state IN ('delivering','delivered'))",
+        params![pot_id, UNCONFIRMED, now_ms() + super::replies::EXPIRY_MS],
+    )? > 0)
+}
+
+/// The user's next message in the thread of the round in flight, claimed to
+/// join it: as [`claim`], without ending anything that would refuse it. What
+/// keeps it from the running reply (an update, a used-up allowance, other
+/// model settings) leaves it in the queue for [`claim`].
+fn claim_join(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    (round, thread): (&str, &str),
+    zone: &str,
+    models: Option<&Models>,
+) -> ApiResult<Option<(String, String, Value)>> {
+    if store::read(conn, owner, pot_id)?.state != PotState::Active
+        || crate::updates::drain::fenced(conn)?
+        || joined(conn, pot_id)?.is_some()
+    {
+        return Ok(None);
+    }
+    let next: Option<(String, String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT w.id,w.content,w.details_json,w.causal_root FROM pot_wakes w
+             WHERE w.pot_id=?1 AND w.thread_id=?2 AND w.source='user' AND w.from_pot IS NULL
+               AND w.state='queued' AND w.attempts=0 AND w.stop_state IS NULL
+               AND (w.causal_root IS NULL
+                 OR EXISTS(SELECT 1 FROM causal_roots r
+                           WHERE r.id=w.causal_root AND r.state='active'))
+             ORDER BY w.created_at, w.rowid LIMIT 1",
+            params![pot_id, thread],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let Some((id, content, details, root)) = next else {
+        return Ok(None);
+    };
+    if super::autonomy::model_removed(conn, owner, pot_id, models)?
+        || super::autonomy::wake_settings(conn, owner, pot_id)?.is_some()
+        || short_of_budget(conn, owner, pot_id, zone, models)?.is_some()
+        || super::guard::delivery_blocked(conn, root.as_deref(), None, pot_id)?
+    {
+        return Ok(None);
+    }
+    let delivery = new_id("dlv");
+    let run_trust = crate::db::atomic(conn, |conn| {
+        conn.execute(
+            "UPDATE pot_wakes SET details_json=json_set(
+               json_remove(details_json,'$.needs','$.refusal','$.admitted','$.joinedTo'),
+               '$.deliveryId',?2,'$.joined',json_object('to',?3,'at',?4))
+             WHERE id=?1 AND state='queued'",
+            params![id, delivery, round, now_ms()],
+        )?;
+        super::trust::admit_wake(conn, owner, pot_id, &id)
+    })?;
+    let mut details = envelope(&details, &id, &delivery, "user", run_trust);
+    // The agent takes it at its next step; one that does not know this takes
+    // it at the end of its run.
+    details["joins"] = json!(round);
+    Ok(Some((id, content, details)))
+}
+
+/// A message that could not join the round in flight waits for it to end.
+fn part_again(conn: &Connection, wake_id: &str, refused: bool) -> ApiResult<()> {
+    crate::db::atomic(conn, |conn| {
+        conn.execute(
+            "UPDATE pot_wakes SET details_json=json_remove(details_json,'$.joined'),
+               attempts=attempts+?2
+             WHERE id=?1 AND state='queued'",
+            params![wake_id, i64::from(refused)],
+        )?;
+        // The user asked to stop it while it was being sent.
+        let stopped = conn.execute(
+            "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped'
+             WHERE id=?1 AND state='queued' AND stop_state='stopping'",
+            params![wake_id, now_ms()],
+        )?;
+        if stopped == 1 {
+            super::threads::post_stop_notice(conn, wake_id)?;
+        }
+        Ok(())
+    })
+}
+
+/// Send the user's next message in the same direct thread into the round in
+/// flight, which the session is working on.
+async fn join(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    session: &Session,
+    round: (&str, &str),
+) -> ApiResult<()> {
+    let models = app.models();
+    let claimed = claim_join(
+        &app.db.lock(),
+        owner,
+        pot_id,
+        round,
+        &app.config.timezone,
+        Some(&models),
+    )?;
+    let Some((id, content, details)) = claimed else {
+        return Ok(());
+    };
+    let message = json!({ "customType": "pot-wake", "content": content, "details": details });
+    match super::delivery::send(app, session, owner, message).await {
+        // Whether an uncertain one arrived shows in the session.
+        Sent::Delivered | Sent::Uncertain(_) => {}
+        Sent::Refused(_) => part_again(&app.db.lock(), &id, true)?,
+        Sent::Offline(_) | Sent::Gone(_) => part_again(&app.db.lock(), &id, false)?,
+    }
+    super::replies::changed(app, &id);
+    Ok(())
+}
+
+/// What the end of a round posted, told once it is saved.
+#[derive(Default)]
+struct Posted {
+    message: bool,
+    answered: bool,
+    push: Option<crate::push::PushMessage>,
+}
+
+impl Posted {
+    /// Post the answer of the settled round, or why it failed without one.
+    fn of(conn: &Connection, pot_id: &str, wake_id: &str) -> ApiResult<Self> {
+        if let Some(message) = super::threads::post_reply(conn, wake_id)? {
+            return Ok(Self {
+                message: true,
+                answered: true,
+                push: reply_push(conn, pot_id, &message)?,
+            });
+        }
+        // A run that failed without an answer says so where the user wrote,
+        // instead of staying silent.
+        Ok(Self {
+            message: super::threads::post_wake_failure(conn, wake_id)?.is_some(),
+            ..Self::default()
+        })
+    }
+
+    fn tell(self, app: &AppState, owner: &str) {
+        if self.message {
+            app.threads_changed(owner);
+        }
+        if self.answered {
+            app.causal_roots_changed(owner);
+        }
+        if let Some(push) = self.push {
+            crate::push::notify(app, owner, push);
+        }
+    }
+}
+
+/// The session took the message that joined the round in flight: the round
+/// ends with the answer it had given, or with none when one answer is owed to
+/// both, and the message's own round is the one in flight.
+fn hand_over(
+    conn: &Connection,
+    pot_id: &str,
+    wake_id: &str,
+    next: &Joined,
+    part: &Part,
+    replying: bool,
+) -> ApiResult<Posted> {
+    crate::db::atomic(conn, |conn| {
+        let (stopping, acked): (bool, bool) = conn.query_row(
+            "SELECT stop_state IS 'stopping',stop_acked_at IS NOT NULL FROM pot_wakes WHERE id=?1",
+            [wake_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let cut = matches!(part, Part::Cut(_));
+        let posted = if stopping && cut {
+            Posted {
+                message: settle_stopped(conn, wake_id)?,
+                ..Posted::default()
+            }
+        } else {
+            let (reply, error) = match part {
+                Part::Open => (None, None),
+                Part::Answered(answer) | Part::Cut(answer) => (Some(answer), None),
+                Part::Failed { answer, reason } => (Some(answer), Some(reason)),
+            };
+            conn.execute(
+                "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=?3,error=?4,
+                   stop_state=CASE WHEN ?5 THEN 'stopped' ELSE stop_state END
+                 WHERE id=?1",
+                params![
+                    wake_id,
+                    now_ms(),
+                    reply,
+                    error,
+                    stopping && *part == Part::Open
+                ],
+            )?;
+            Posted::of(conn, pot_id, wake_id)?
+        };
+        let same_run = matches!(part, Part::Open | Part::Answered(_));
+        conn.execute(
+            "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=NULL,expires_at=?3,
+               replying_at=CASE WHEN ?4 THEN ?5 END,
+               details_json=CASE WHEN ?6
+                 THEN json_set(json_remove(details_json,'$.joined'),'$.joinedTo',?7)
+                 ELSE json_remove(details_json,'$.joined') END
+             WHERE id=?1 AND state='queued'",
+            params![
+                next.id,
+                next.at,
+                now_ms() + super::replies::EXPIRY_MS,
+                replying,
+                now_ms(),
+                same_run,
+                wake_id
+            ],
+        )?;
+        // The stop was for the run that goes on.
+        if stopping && (*part == Part::Open || (acked && !cut)) {
+            conn.execute(
+                "UPDATE pot_wakes SET stop_state='stopping',
+                   (stop_requested_at,stop_sent_at,stop_acked_at)=
+                     (SELECT stop_requested_at,stop_sent_at,stop_acked_at
+                      FROM pot_wakes WHERE id=?2)
+                 WHERE id=?1",
+                params![next.id, wake_id],
+            )?;
+        }
+        Ok(posted)
+    })
 }
 
 /// Why a wake is failed when its delivery stays unknown.
@@ -1066,7 +1367,9 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         conn.query_row(
             "SELECT w.id, COALESCE(w.delivered_at,w.created_at), r.session_id, w.stop_state,
                     w.state, w.stop_acked_at IS NOT NULL, COALESCE(w.stop_sent_at,0),
-                    json_extract(w.details_json,'$.deliveryId')
+                    json_extract(w.details_json,'$.deliveryId'),
+                    (SELECT t.id FROM threads t
+                     WHERE t.id=w.thread_id AND t.kind='direct' AND w.source='user')
              FROM pot_wakes w
              JOIN pot_runtime r ON r.pot_id=w.pot_id
              WHERE w.pot_id=?1 AND w.state IN ('delivering','delivered')",
@@ -1081,6 +1384,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     stop_acked: r.get(5)?,
                     stop_sent_at: r.get(6)?,
                     delivery_id: r.get(7)?,
+                    direct: r.get(8)?,
                 })
             },
         )
@@ -1114,8 +1418,10 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         stop_acked: acked,
         stop_sent_at,
         delivery_id,
+        direct,
         ..
     } = wake;
+    let next = joined(&app.db.lock(), pot_id)?;
     let found = app.db.lock().get_session(&session_id);
     let session = match found {
         Ok(session) => session,
@@ -1124,22 +1430,33 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         }
         Err(error) => return Err(error),
     };
-    let is_ours = |message: &Value| {
+    let is_wake = |message: &Value, id: &str, delivery: Option<&str>| {
         let said = |key| {
             message
                 .get("details")
                 .and_then(|details| details.get(key))
                 .and_then(Value::as_str)
         };
-        said("wakeId") == Some(id.as_str())
-            && delivery_id
-                .as_deref()
-                .is_none_or(|delivery| said("deliveryId") == Some(delivery))
+        said("wakeId") == Some(id)
+            && delivery.is_none_or(|delivery| said("deliveryId") == Some(delivery))
     };
+    let is_ours = |message: &Value| is_wake(message, &id, delivery_id.as_deref());
     let read_at = now_ms();
-    let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)
-        .await
-        .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    let (mut progress, part) = read_round(app, &session, owner, delivered_at, is_ours, |message| {
+        next.as_ref()
+            .is_some_and(|next| is_wake(message, &next.id, Some(&next.delivery_id)))
+    })
+    .await
+    .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    if let (Some(next), Some(part)) = (&next, part) {
+        let replying = super::replies::shows_text(app, &session_id, &next.id);
+        let posted = hand_over(&app.db.lock(), pot_id, &id, next, &part, replying)?;
+        posted.tell(app, owner);
+        super::replies::changed(app, &id);
+        super::replies::changed(app, &next.id);
+        app.pots_changed(owner);
+        return Box::pin(check_locked(app, owner, pot_id)).await;
+    }
     if progress == Progress::Gone {
         super::questions::reconcile(app, &session_id, &[], read_at);
         return lost_session(app, owner, pot_id, &session_id, &id, stopping).await;
@@ -1229,7 +1546,8 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
     // An unconfirmed delivery turned out to have arrived.
     let mut checked = false;
     // What the round's end posted, told after it is saved.
-    let (mut posted, mut answered, mut push) = (false, false, None);
+    let mut posted = Posted::default();
+    let working = progress == Progress::Working;
     // The end of the round and the message it posts are saved together.
     let settled = stopped
         || crate::db::atomic(&app.db.lock(), |conn| {
@@ -1256,15 +1574,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                      WHERE id=?1",
                         params![id, now_ms(), answer, failure_reason],
                     )?;
-                    if let Some(message) = super::threads::post_reply(conn, &id)? {
-                        answered = true;
-                        posted = true;
-                        push = reply_push(conn, pot_id, &message)?;
-                    } else if super::threads::post_wake_failure(conn, &id)?.is_some() {
-                        // A run that failed without an answer says so where the
-                        // user wrote, instead of staying silent.
-                        posted = true;
-                    }
+                    posted = Posted::of(conn, pot_id, &id)?;
                     Ok(true)
                 }
                 Progress::Dropped => {
@@ -1301,15 +1611,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                 Progress::Unknown | Progress::Gone => Ok(false),
             }
         })?;
-    if posted {
-        app.threads_changed(owner);
-    }
-    if answered {
-        app.causal_roots_changed(owner);
-    }
-    if let Some(push) = push {
-        crate::push::notify(app, owner, push);
-    }
+    posted.tell(app, owner);
     if checked {
         super::replies::changed(app, &id);
     }
@@ -1317,6 +1619,8 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         super::replies::changed(app, &id);
         app.pots_changed(owner);
         pump(app, owner, pot_id).await?;
+    } else if let (true, false, Some(thread)) = (working, stopping, &direct) {
+        join(app, owner, pot_id, &session, (&id, thread)).await?;
     }
     Ok(())
 }

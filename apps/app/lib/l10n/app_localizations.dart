@@ -13694,6 +13694,18 @@ abstract class AppLocalizations {
   /// **'Waiting for the chat host'**
   String get threadWaitingHost;
 
+  /// No description provided for @threadJoined.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to the running reply'**
+  String get threadJoined;
+
+  /// No description provided for @threadWaitingBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting: {names} is working on something else'**
+  String threadWaitingBusy(String names);
+
   /// No description provided for @threadWaitingPaused.
   ///
   /// In en, this message translates to:
