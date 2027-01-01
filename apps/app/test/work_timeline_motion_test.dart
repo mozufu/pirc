@@ -11,6 +11,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/work_fixtures.dart';
+import 'support/jump_button.dart';
 
 Message _message(
   int i, {
@@ -99,12 +100,11 @@ double? _entryRise(WidgetTester tester, String id) {
   return tester.widget<Transform>(matches.first).transform.getTranslation().y;
 }
 
-double _jumpOpacity(WidgetTester tester) => tester
-    .widget<Opacity>(find.byKey(const ValueKey('work-jump-opacity')))
-    .opacity;
+double _jumpOpacity(WidgetTester tester) =>
+    tester.widget<Opacity>(find.byKey(const ValueKey('jump-opacity'))).opacity;
 
 double _jumpScale(WidgetTester tester) => tester
-    .widget<Transform>(find.byKey(const ValueKey('work-jump-scale')))
+    .widget<Transform>(find.byKey(const ValueKey('jump-scale')))
     .transform
     .entry(0, 0);
 
@@ -619,8 +619,8 @@ void main() {
           .position;
       position.jumpTo(500);
       await tester.pump();
-      expect(find.byKey(const ValueKey('work-jump-pill')), findsNothing);
-      expect(find.text('New messages'), findsNothing);
+      expect(jumpButton, findsNothing);
+      expect(jumpButton, findsNothing);
 
       messages = [...messages, _message(20)];
       await _pumpTimeline(
@@ -629,9 +629,9 @@ void main() {
         preference: preference,
       );
       await tester.pump();
-      final pill = find.byKey(const ValueKey('work-jump-pill'));
+      final pill = jumpButton;
       expect(pill, findsOneWidget);
-      expect(find.text('New messages'), findsOneWidget);
+      expect(newMessages(1), findsOneWidget);
       expect(_jumpOpacity(tester), closeTo(0, 0.001));
       expect(_jumpScale(tester), closeTo(PircMotion.pressScale, 0.001));
 
@@ -660,20 +660,22 @@ void main() {
           tester.widget<DecoratedBox>(visual).decoration as BoxDecoration;
       expect(decoration.color, colors['surface.layer']);
       expect(decoration.borderRadius, BorderRadius.circular(PircRadius.pill));
-      expect(decoration.boxShadow, elevation.pop);
-      expect(tester.getSize(visual).height, 36);
+      expect(decoration.boxShadow, elevation.overlayFloat);
+      expect(
+        tester.getSize(visual),
+        const Size.square(PircJumpButton.diameter),
+      );
       expect(tester.getSize(pill).height, PircSize.touchTargetMin);
-      final label = tester.widget<Text>(find.text('New messages'));
-      expect(label.style?.color, colors['text.warning']);
-      expect(label.style?.fontWeight, FontWeight.w500);
       final icon = tester.widget<Icon>(
         find.descendant(of: pill, matching: find.byType(Icon)),
       );
       expect(icon.icon, LucideIcons.arrowDown);
-      expect(icon.size, 16);
+      expect(icon.color, colors['text.primary']);
 
       final semantics = tester.ensureSemantics();
-      final node = tester.getSemantics(find.bySemanticsLabel('New messages'));
+      final node = tester.getSemantics(
+        find.bySemanticsLabel('1 new message, go to it'),
+      );
       final data = node.getSemanticsData();
       expect(data.flagsCollection.isButton, isTrue);
       expect(data.hasAction(SemanticsAction.tap), isTrue);
@@ -689,18 +691,15 @@ void main() {
       expect(position.pixels, inExclusiveRange(0, away));
       await tester.pump(const Duration(milliseconds: 125));
       expect(position.pixels, 0);
-      expect(
-        find.byKey(const ValueKey('work-jump-pill')).hitTestable(),
-        findsNothing,
-      );
+      expect(jumpButton.hitTestable(), findsNothing);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.byKey(const ValueKey('work-jump-pill')), findsNothing);
-      expect(find.text('New messages'), findsNothing);
+      expect(jumpButton, findsNothing);
+      expect(jumpButton, findsNothing);
 
       // No replay: scrolling up again without new facts shows no pill.
       position.jumpTo(500);
       await tester.pump();
-      expect(find.text('New messages'), findsNothing);
+      expect(jumpButton, findsNothing);
     });
 
     testWidgets('keeps questionWaiting and unseen rules, and reduced or off '
@@ -741,10 +740,7 @@ void main() {
         preference: preference,
       );
       await tester.pump();
-      expect(
-        find.byKey(const ValueKey('work-jump-pill')).hitTestable(),
-        findsNothing,
-      );
+      expect(jumpButton.hitTestable(), findsNothing);
       await tester.pump(const Duration(milliseconds: 75));
       expect(_jumpOpacity(tester), closeTo(0.5, 0.03));
       await tester.pump(const Duration(milliseconds: 75));
@@ -759,12 +755,12 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('New messages'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('work-jump-pill')));
+      expect(newMessages(1), findsOneWidget);
+      await tester.tap(jumpButton);
       await tester.pump();
       expect(position.pixels, 0);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('New messages'), findsNothing);
+      expect(jumpButton, findsNothing);
 
       // Off shows and removes the pill at its end state immediately.
       final off = ValueNotifier(PircMotionPreference.off);
@@ -782,17 +778,17 @@ void main() {
       await tester.pump();
       await _pumpTimeline(
         tester,
-        timeline: _timeline([...offMessages, _message(20)]),
+        timeline: _timeline([...offMessages, _message(21)]),
         preference: off,
       );
       await tester.pump();
-      expect(find.text('New messages'), findsOneWidget);
+      expect(newMessages(1), findsOneWidget);
       expect(_jumpOpacity(tester), 1);
       expect(_jumpScale(tester), 1);
-      await tester.tap(find.byKey(const ValueKey('work-jump-pill')));
+      await tester.tap(jumpButton);
       await tester.pump();
       expect(offPosition.pixels, 0);
-      expect(find.text('New messages'), findsNothing);
+      expect(jumpButton, findsNothing);
     });
 
     testWidgets('a midway preference change finishes the pill', (tester) async {
@@ -829,7 +825,7 @@ void main() {
         preference: preference,
       );
       await tester.pump();
-      expect(find.text('New messages'), findsOneWidget);
+      expect(newMessages(2), findsOneWidget);
       expect(_jumpOpacity(tester), 1);
       expect(_jumpScale(tester), 1);
 

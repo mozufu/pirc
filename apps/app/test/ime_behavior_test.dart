@@ -13,6 +13,7 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
+import 'support/jump_button.dart';
 
 const _binding = {
   'version': 1,
@@ -474,8 +475,8 @@ void main() {
     await tester.pumpWidget(build());
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
-    expect(find.text('New messages'), findsOneWidget);
-    await tester.tap(find.text('New messages'));
+    expect(newMessages(1), findsOneWidget);
+    await tester.tap(jumpButton);
     await tester.pump();
     expect(position.pixels, 0);
   });

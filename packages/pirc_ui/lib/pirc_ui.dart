@@ -25,6 +25,7 @@ export 'src/components/filter_chips.dart';
 export 'src/components/grouped_list.dart';
 export 'src/components/inline_notice.dart';
 export 'src/components/handover_item.dart';
+export 'src/components/jump_button.dart';
 export 'src/components/log_row.dart';
 export 'src/components/mention_popover.dart';
 export 'src/components/panel_tabs.dart';

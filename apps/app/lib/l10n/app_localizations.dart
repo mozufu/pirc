@@ -13634,11 +13634,11 @@ abstract class AppLocalizations {
   /// **'Copy code'**
   String get copyCode;
 
-  /// No description provided for @jumpToNewMessages.
+  /// No description provided for @jumpToNewest.
   ///
   /// In en, this message translates to:
-  /// **'New messages'**
-  String get jumpToNewMessages;
+  /// **'{count, plural, =0{Go to the newest message} =1{1 new message, go to it} other{{count} new messages, go to the newest}}'**
+  String jumpToNewest(int count);
 
   /// No description provided for @searchMessages.
   ///

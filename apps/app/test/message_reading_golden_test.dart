@@ -16,6 +16,7 @@ import 'support/fonts.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
+import 'support/jump_button.dart';
 
 // F §3.7: exercise the same controls in a plain bubble, a mention, a
 // read-only point of view and a document. No approval or result is folded.
@@ -349,7 +350,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 150));
           if (state == 'new_messages') {
-            expect(find.text('New messages'), findsOneWidget);
+            expect(newMessages(1), findsOneWidget);
           } else if (state == 'sent') {
             expect(
               find.text('Please include the tablet checks.'),

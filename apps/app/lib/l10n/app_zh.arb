@@ -2279,7 +2279,7 @@
   "copyWholeMessage": "複製整則",
   "selectText": "選取文字",
   "copyCode": "複製程式碼",
-  "jumpToNewMessages": "新訊息",
+  "jumpToNewest": "{count, plural, =0{回到最新訊息} other{{count} 則新訊息，前往最新}}",
   "searchMessages": "搜尋訊息",
   "searchHistoryFailed": "無法搜尋全部訊息。",
   "searchNoMatches": "找不到符合的訊息",

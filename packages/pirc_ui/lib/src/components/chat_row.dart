@@ -161,7 +161,7 @@ class ChatRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (badge != null) _Badge(badge!),
+                    if (badge != null) ChatBadgePill(badge!),
                   ],
                 ),
             ],
@@ -195,8 +195,9 @@ class ChatRow extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.badge);
+/// Draws a [ChatBadge].
+class ChatBadgePill extends StatelessWidget {
+  const ChatBadgePill(this.badge, {super.key});
   final ChatBadge badge;
 
   @override

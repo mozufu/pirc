@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
+import 'support/jump_button.dart';
 
 Finder _bubbleOf(String body) => find.ancestor(
   of: find.byWidgetPredicate((w) => w is PotMessageBody && w.body == body),
@@ -38,7 +39,7 @@ void main() {
     fixture.messages.add(messageJson(31, body, authorId: 'p-butler'));
     gateway.socket('/api/hints')!.push({'type': 'threads_changed'});
     await tester.pumpAndSettle();
-    expect(find.text('New messages'), findsOneWidget);
+    expect(newMessages(1), findsOneWidget);
     await tester.tap(find.byTooltip('Search messages'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -240,8 +241,8 @@ void main() {
       gateway.sent('POST', '/api/threads/t-butler/read'),
       hasLength(reads),
     );
-    expect(find.text('New messages').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('New messages'));
+    expect(newMessages(1).hitTestable(), findsOneWidget);
+    await tester.tap(jumpButton);
     await tester.pumpAndSettle();
     expect(find.text('One more update.'), findsOneWidget);
     expect(find.text('Collapse').hitTestable(), findsOneWidget);

@@ -7906,7 +7906,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copyCode => '複製程式碼';
 
   @override
-  String get jumpToNewMessages => '新訊息';
+  String jumpToNewest(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 則新訊息，前往最新',
+      zero: '回到最新訊息',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get searchMessages => '搜尋訊息';

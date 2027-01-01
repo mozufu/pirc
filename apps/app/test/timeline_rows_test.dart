@@ -10,6 +10,7 @@ import 'package:pirc_app/src/work/timeline.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import 'support/work_fixtures.dart';
+import 'support/jump_button.dart';
 
 Widget _app(
   Widget child, {
@@ -253,7 +254,7 @@ void main() {
       messages = [...messages, _message(61)];
       await tester.pumpWidget(build());
       await tester.pumpAndSettle();
-      expect(find.text('New messages'), findsOneWidget);
+      expect(newMessages(1), findsOneWidget);
       expect(position.pixels, greaterThan(before));
       expect(find.text(anchor.$1), findsOneWidget);
       expect(

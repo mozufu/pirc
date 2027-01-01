@@ -9,6 +9,7 @@ import 'fonts.dart';
 import 'harness.dart';
 import 'session_fixture.dart';
 import 'work_fixtures.dart';
+import 'jump_button.dart';
 
 /// Work timeline jump pill scenes:
 /// - [newMessages]: scrolled up while a new assistant message arrives.
@@ -150,13 +151,11 @@ void runWorkMotionGoldens({required bool chinese}) {
               reason: 'Appending a reply must keep the reading row stationary.',
             );
           }
-          expect(find.byKey(const ValueKey('work-jump-pill')), findsOneWidget);
+          expect(jumpButton, findsOneWidget);
           expect(
-            find.text(
-              scene == WorkMotionScene.question
-                  ? (chinese ? '有問題等你回答' : 'A question waits for you')
-                  : (chinese ? '新訊息' : 'New messages'),
-            ),
+            scene == WorkMotionScene.question
+                ? find.text(chinese ? '有問題等你回答' : 'A question waits for you')
+                : newMessages(1),
             findsOneWidget,
           );
           expect(tester.takeException(), isNull);

@@ -8430,7 +8430,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get copyCode => 'Copy code';
 
   @override
-  String get jumpToNewMessages => 'New messages';
+  String jumpToNewest(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new messages, go to the newest',
+      one: '1 new message, go to it',
+      zero: 'Go to the newest message',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get searchMessages => 'Search messages';

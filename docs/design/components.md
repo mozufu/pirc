@@ -510,6 +510,17 @@ light menus keep `surface.layer`.
   the option disappeared/became disabled while open. The selected value
   dispatches immediately on commit, not after the exit animation.
 
+### PircJumpButton (c-jump)
+
+- Round, 40 on `surface.layer` with `overlayFloat`, arrow down in
+  `text.primary`, centred over the end of a conversation in Chat and Work.
+- Shown once the reader went up by more than a screen, or as soon as something
+  arrives below; it stays until the end is reached.
+- The number of new messages is the unread badge at its upper right, "99+" at
+  most. Steps of a work are not counted.
+- A question that waits in Work turns it into a pill with those words in
+  `text.warning`.
+
 ### PircTextSelectionToolbar
 
 - The menu of every text field and every selected part: a row of Cut, Copy,

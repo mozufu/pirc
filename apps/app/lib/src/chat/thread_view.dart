@@ -404,6 +404,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   bool _revealAllowed = false;
   bool _pendingReleaseScheduled = false;
 
+  /// Whether the reader went up by more than a screen. True until the end is
+  /// reached again.
+  final _far = ValueNotifier(false);
+
   // Stable conversation height: grows with the list, never shrinks for the
   // keyboard, banner or growing composer; a real window resize resets it.
   Size? _lastWindowSize;
@@ -466,6 +470,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   void dispose() {
     _anchorTimer?.cancel();
     _scroll.dispose();
+    _far.dispose();
     super.dispose();
   }
 
@@ -573,6 +578,11 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   void _check() {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
+    if (position.pixels > position.viewportDimension) {
+      _far.value = true;
+    } else if (position.pixels <= _nearEnd) {
+      _far.value = false;
+    }
     if (position.pixels <= _nearEnd) {
       if (_pendingIds.isNotEmpty) {
         _schedulePendingRelease();
@@ -615,6 +625,9 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       _scroll.jumpTo(0);
       return;
     }
+    // Everything on the way is laid out, so a long way is shortened.
+    final near = 2 * _scroll.position.viewportDimension;
+    if (_scroll.position.pixels > near) _scroll.jumpTo(near);
     _scroll.animateTo(0, duration: PircMotion.standard, curve: PircMotion.ease);
   }
 
@@ -948,20 +961,22 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
                 ],
               ),
             ),
-            if (_pendingIds.isNotEmpty)
-              Positioned(
-                bottom: PircSpacing.stackMd,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: FilledButton.tonalIcon(
-                    key: const ValueKey('thread-jump-new'),
+            Positioned(
+              bottom: PircSpacing.stackMd,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ValueListenableBuilder(
+                  valueListenable: _far,
+                  builder: (context, far, _) => PircJumpButton(
+                    visible: far || _pendingIds.isNotEmpty,
+                    count: _pendingIds.length,
+                    label: l10n.jumpToNewest(_pendingIds.length),
                     onPressed: _jumpToNew,
-                    icon: const Icon(LucideIcons.arrowDown, size: 16),
-                    label: Text(l10n.jumpToNewMessages),
                   ),
                 ),
               ),
+            ),
           ],
         );
       },

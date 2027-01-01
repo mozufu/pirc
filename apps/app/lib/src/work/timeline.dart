@@ -122,24 +122,37 @@ class _TimelineRowState extends State<_TimelineRow> {
   }
 }
 
-class _WorkTimelineState extends ConsumerState<WorkTimeline>
-    with SingleTickerProviderStateMixin {
+class _WorkTimelineState extends ConsumerState<WorkTimeline> {
   static const _bottomSlack = 48.0;
 
   late final ImeAnchorTracker _imeAnchor;
   late final ImeAnchorScrollController _controller;
   late final ImeAnchorScrollPhysics _imePhysics;
-  late final AnimationController _jump;
   bool _atBottom = true;
   bool _unseen = false;
+
+  /// Whether the reader went up by more than a screen. True until the end is
+  /// reached again.
+  bool _far = false;
+
+  /// What arrived while the reader was not at the end.
+  final _newBelow = <String>{};
+
+  /// How many replies with words are among them; steps are not counted.
+  int get _newReplies => _newBelow.isEmpty
+      ? 0
+      : widget.messages
+            .where(
+              (message) =>
+                  message.role == 'assistant' &&
+                  message.content.trim().isNotEmpty &&
+                  _newBelow.contains(message.id),
+            )
+            .length;
   _ScrollAnchor? _pendingScrollAnchor;
   bool _anchorCheckScheduled = false;
   bool _imeCheckScheduled = false;
   bool _motionMoves = true;
-  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
-  Curve _jumpCurve = PircMotion.ease;
-  bool _jumpTarget = false;
-  bool _jumpMoves = true;
   bool _tickerEnabled = true;
   String _entranceScope = '';
   final _knownIds = <String>{};
@@ -168,11 +181,6 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
     _controller = ImeAnchorScrollController(tracker: _imeAnchor);
     _imePhysics = ImeAnchorScrollPhysics(tracker: _imeAnchor);
     _controller.addListener(_onScroll);
-    _jump = AnimationController(
-      vsync: this,
-      duration: PircMotion.fast,
-      animationBehavior: AnimationBehavior.preserve,
-    );
     _entranceScope = widget.sessionId ?? '';
     _resetEntrances(widget.messages);
   }
@@ -180,15 +188,9 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final previous = _policy;
-    final next = PircMotionPolicy.of(context);
-    _policy = next;
-    _motionMoves = next.moves;
-    final ticker = TickerMode.valuesOf(context).enabled;
-    final tickerChanged = ticker != _tickerEnabled;
-    _tickerEnabled = ticker;
+    _motionMoves = PircMotionPolicy.of(context).moves;
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _imeAnchor.initialize(View.of(context));
-    if (next != previous || tickerChanged) _syncJumpPolicy();
   }
 
   @override
@@ -196,7 +198,6 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
     _rowWidgets.clear();
     _footerWidgets.clear();
     _controller.dispose();
-    _jump.dispose();
     super.dispose();
   }
 
@@ -212,63 +213,26 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
 
   void _onScroll() {
     final atBottom = _controller.offset <= _bottomSlack;
-    if (atBottom != _atBottom) {
+    final far =
+        !atBottom &&
+        (_far || _controller.offset > _controller.position.viewportDimension);
+    if (atBottom != _atBottom || far != _far) {
       setState(() {
         _atBottom = atBottom;
-        if (atBottom) _unseen = false;
+        _far = far;
+        if (atBottom) {
+          _unseen = false;
+          _newBelow.clear();
+        }
       });
-      _syncJumpTarget();
     }
   }
 
-  /// The jump pill's presence follows only real facts: scrolled away and
-  /// either unseen content grew below or a question waits. Turning the pill
-  /// on or off never marks anything read or moves the reading anchor.
-  bool get _showJump => !_atBottom && (_unseen || widget.questionWaiting);
-
-  void _syncJumpTarget() => _syncJumpTo(_showJump);
-
-  void _syncJumpTo(bool visible) {
-    if (_jumpTarget == visible) return;
-    _jumpTarget = visible;
-    final target = visible ? 1.0 : 0.0;
-    if (_policy.isOff || !_tickerEnabled) {
-      _jump.stop();
-      _jump.value = target;
-      return;
-    }
-    _jumpMoves = _policy.moves;
-    _jumpCurve = _policy.transitionCurve(PircMotion.ease);
-    final duration = _policy.transition(PircMotion.fast);
-    if (duration == Duration.zero) {
-      _jump.stop();
-      _jump.value = target;
-      return;
-    }
-    _jump.animateTo(target, duration: duration, curve: Curves.linear);
-  }
-
-  /// Preference or visibility changes while the pill is moving finish the
-  /// latest target; reduced motion keeps only a linear fade and off jumps.
-  void _syncJumpPolicy() {
-    final target = _jumpTarget ? 1.0 : 0.0;
-    if (_policy.isOff || !_tickerEnabled) {
-      _jump.stop();
-      _jump.value = target;
-      return;
-    }
-    if (!_jump.isAnimating) return;
-    final current = _jumpCurve.transform(_jump.value.clamp(0.0, 1.0));
-    _jumpMoves = false;
-    _jumpCurve = Curves.linear;
-    _jump.stop();
-    _jump.value = current.clamp(0.0, 1.0);
-    _jump.animateTo(
-      target,
-      duration: _policy.fadeDuration,
-      curve: Curves.linear,
-    );
-  }
+  /// The jump button follows only real facts: scrolled away and something new
+  /// below, a question that waits, or more than a screen to go. It never marks
+  /// anything read or moves the reading anchor.
+  bool get _showJump =>
+      !_atBottom && (_unseen || _far || widget.questionWaiting);
 
   /// Records the first entrance of each message by session + message.id.
   /// Initial history and backfilled older pages are remembered silently;
@@ -418,7 +382,13 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
     } else if (old.footer.length != widget.footer.length) {
       _footerWidgets.removeWhere((index, _) => index >= widget.footer.length);
     }
+    final entered = {..._entranceIds};
     _syncEntrances(old);
+    if (old.sessionId != widget.sessionId) {
+      _newBelow.clear();
+    } else if (!_atBottom) {
+      _newBelow.addAll(_entranceIds.difference(entered));
+    }
     final grew =
         !identical(old.messages, widget.messages) ||
         old.footer.length != widget.footer.length;
@@ -439,7 +409,6 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
         });
       }
     }
-    _syncJumpTarget();
   }
 
   _ScrollAnchor? _captureScrollAnchor() {
@@ -490,6 +459,9 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
       _controller.jumpTo(0);
       return;
     }
+    // Everything on the way is laid out, so a long way is shortened.
+    final near = 2 * _controller.position.viewportDimension;
+    if (_controller.offset > near) _controller.jumpTo(near);
     _controller.animateTo(
       0,
       duration: PircMotion.sheet,
@@ -768,6 +740,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
     final footer = widget.footer;
     final total = messages.length + footer.length;
     final foldScope = _foldScopeKey;
+    final newReplies = _newReplies;
     ref.listen(messageFoldProvider, (_, _) => _scheduleFoldCheck());
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -819,42 +792,12 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
                 left: 0,
                 right: 0,
                 child: Center(
-                  child: AnimatedBuilder(
-                    animation: _jump,
-                    builder: (context, _) {
-                      final raw = _jump.value.clamp(0.0, 1.0);
-                      if (!_jumpTarget && raw <= 0) {
-                        return const SizedBox.shrink();
-                      }
-                      final progress = _jumpCurve
-                          .transform(raw)
-                          .clamp(0.0, 1.0);
-                      final opacity = _policy.isOff ? 1.0 : progress;
-                      final scale = _policy.moves && _jumpMoves
-                          ? PircMotion.pressScale +
-                                (1 - PircMotion.pressScale) * progress
-                          : 1.0;
-                      return IgnorePointer(
-                        ignoring: !_jumpTarget,
-                        child: ExcludeSemantics(
-                          excluding: !_jumpTarget,
-                          child: Opacity(
-                            key: const ValueKey('work-jump-opacity'),
-                            opacity: opacity,
-                            child: Transform.scale(
-                              key: const ValueKey('work-jump-scale'),
-                              scale: scale,
-                              child: _JumpPill(
-                                label: widget.questionWaiting
-                                    ? l10n.questionWaits
-                                    : l10n.jumpToNewMessages,
-                                onPressed: _toBottom,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                  child: PircJumpButton(
+                    visible: _showJump,
+                    count: newReplies,
+                    notice: widget.questionWaiting ? l10n.questionWaits : null,
+                    label: l10n.jumpToNewest(newReplies),
+                    onPressed: _toBottom,
                   ),
                 ),
               ),
@@ -953,71 +896,6 @@ class _EntryMotionState extends State<_EntryMotion>
           child: Transform.translate(offset: Offset(0, offset), child: child),
         );
       },
-    );
-  }
-}
-
-/// `c-jump`: the floating "New messages" / "A question waits for you" pill.
-/// It floats above the timeline (surface.layer + elevation.pop) in warning
-/// ink over a 44 px hit target; its visual pill is 36 high.
-class _JumpPill extends StatelessWidget {
-  const _JumpPill({required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
-    final ink = colors['text.warning'];
-    final style = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500, color: ink);
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: const ValueKey('work-jump-pill'),
-          onTap: onPressed,
-          customBorder: const StadiumBorder(),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: PircSize.touchTargetMin,
-              minWidth: PircSize.touchTargetMin,
-            ),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors['surface.layer'],
-                  borderRadius: BorderRadius.circular(PircRadius.pill),
-                  boxShadow: elevation?.pop,
-                ),
-                child: SizedBox(
-                  height: 36,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(LucideIcons.arrowDown, size: 16, color: ink),
-                        const SizedBox(width: 6),
-                        Text(label, style: style),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
