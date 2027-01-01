@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
 
 import 'web_page.dart';
@@ -18,4 +20,11 @@ class _BrowserPage implements WebPage {
     root?.style.backgroundColor = color;
     web.document.body?.style.backgroundColor = color;
   }
+
+  static final _ask = ((web.Event event) => event.preventDefault()).toJS;
+
+  @override
+  void askBeforeClosing(bool ask) => ask
+      ? web.window.addEventListener('beforeunload', _ask)
+      : web.window.removeEventListener('beforeunload', _ask);
 }

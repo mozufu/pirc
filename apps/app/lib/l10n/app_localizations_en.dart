@@ -747,6 +747,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get save => 'Save';
 
   @override
+  String get leaveTitle => 'Save your changes?';
+
+  @override
+  String get leaveDiscardTitle => 'Discard your changes?';
+
+  @override
+  String get leaveBody => 'What you changed here is not saved.';
+
+  @override
+  String get leaveDiscard => 'Discard';
+
+  @override
+  String get leaveKeep => 'Keep editing';
+
+  @override
   String actionFailed(String message) {
     return 'That did not work: $message';
   }

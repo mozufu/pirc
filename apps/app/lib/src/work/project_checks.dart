@@ -12,7 +12,10 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
+import '../leave_guard.dart';
+import '../router.dart' show AppTab;
 import '../settings/settings_widgets.dart';
+import 'project_screen.dart' show projectOpen;
 
 /// The editor dialog's inputs and available ordering actions.
 @immutable
@@ -767,6 +770,23 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return LeaveGuard.pane(
+      tab: AppTab.work,
+      open: projectOpen(widget.workspaceId),
+      unsaved: _dirty,
+      onSave: () async {
+        await _save();
+        return mounted && !_dirty;
+      },
+      onDiscard: () => setState(() {
+        _applyServer(_settings!);
+        if (!_unknown) _notice = null;
+      }),
+      child: _page(context),
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     ref.listen<ConnectionStatus>(connectionProvider, (prev, next) {

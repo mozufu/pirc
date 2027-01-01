@@ -12,6 +12,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Write to a pot while it answers you.** A message in the same chat goes into the running reply and says **Added to the running reply**. While the pot works on something else the message waits, says so and can be taken back.
 - **Swipe between Chat, Work, Activity and Calendar** on a phone. The page follows your finger. On Chat a swipe to the right opens the menu. **Settings → General** can turn it off.
 - **Settings → General** chooses whether each tab opens where you left it, as before, or with its list. Drafts stay either way.
+- **Nothing you changed is lost by accident.** Leaving the settings of a pot, the limits, project checks, the name of this device, your profile or a group with changes asks whether to save or discard them, also when you close the browser tab.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed

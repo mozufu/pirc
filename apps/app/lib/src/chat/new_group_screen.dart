@@ -9,6 +9,8 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import '../leave_guard.dart';
+import '../router.dart' show AppTab;
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -42,6 +44,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   /// Create was pressed: the problems are shown.
   bool _checked = false;
   bool _busy = false;
+  bool _created = false;
   ShownError? _error;
 
   /// The same for every press of this form's Create, so that pressing again
@@ -89,6 +92,8 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
       );
       if (!mounted) return;
       ref.invalidate(threadsProvider);
+      _created = true;
+      ref.read(leaveGuardsProvider.notifier).release(AppTab.chat, newGroupKey);
       context.go(chatLocation(thread.id));
     } on PircException catch (error) {
       if (!mounted) return;
@@ -107,7 +112,30 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LeaveGuard.pane(
+    tab: AppTab.chat,
+    open: newGroupKey,
+    unsaved:
+        !_created &&
+        (_name.text.trim().isNotEmpty ||
+            _members.isNotEmpty ||
+            _color != null ||
+            _image != null),
+    onSave: null,
+    onDiscard: () => setState(() {
+      _name.clear();
+      _members.clear();
+      _host = null;
+      _color = null;
+      _image = null;
+      _bytes = null;
+      _checked = false;
+      _error = null;
+    }),
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final pots = [

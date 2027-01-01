@@ -17,6 +17,7 @@ import '../connection/connection_screens.dart' show PairingEndWarning;
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../format.dart';
+import '../leave_guard.dart';
 import '../settings/pots_page.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
@@ -529,6 +530,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   /// opened, or after a 409 the one read again.
   late int _revision = start.revision;
   bool _busy = false;
+
+  /// Saved; the sheet is on its way out.
+  bool _done = false;
   bool _conflict = false;
   ShownError? _error;
 
@@ -571,6 +575,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         removeAvatarImage: _image == null && start.avatarImage != null,
       );
       ref.invalidate(meProvider);
+      _done = true;
       if (mounted) Navigator.pop(context);
     } on PircException catch (error) {
       if (error is ApiError && error.status == 409) {
@@ -602,111 +607,118 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_conflict)
-          Container(
-            key: const ValueKey('me-conflict'),
-            margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors['status.warningSoft'],
-              borderRadius: BorderRadius.circular(PircRadius.md),
+    return LeaveGuard(
+      unsaved: _changed && !_done,
+      onSave: () async {
+        if (_nameOk && !_busy) await _save();
+        return _done;
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_conflict)
+            Container(
+              key: const ValueKey('me-conflict'),
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors['status.warningSoft'],
+                borderRadius: BorderRadius.circular(PircRadius.md),
+              ),
+              child: Text(
+                l10n.meConflict,
+                style: TextStyle(
+                  fontSize: PircType.meta.size,
+                  height: 20 / PircType.meta.size,
+                  color: colors['text.warning'],
+                ),
+              ),
             ),
-            child: Text(
-              l10n.meConflict,
-              style: TextStyle(
-                fontSize: PircType.meta.size,
-                height: 20 / PircType.meta.size,
-                color: colors['text.warning'],
+          if (_error != null)
+            ErrorBox(
+              _error!.text,
+              requestId: _error!.requestId,
+              key: const ValueKey('me-edit-error'),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Center(
+              child: MeAvatar(
+                key: const ValueKey('me-edit-avatar'),
+                size: AvatarSize.lg,
+                name: _name.text.trim(),
+                color: _color,
+                image: _image,
+                picture: avatarPicture(ref, _image, _bytes),
               ),
             ),
           ),
-        if (_error != null)
-          ErrorBox(
-            _error!.text,
-            requestId: _error!.requestId,
-            key: const ValueKey('me-edit-error'),
+          AvatarPicker(
+            color: _color,
+            image: _image,
+            bytes: _bytes,
+            note: '',
+            onColor: (color) => setState(() => _color = color),
+            onPicture: (id, bytes) => setState(() {
+              _image = id;
+              _bytes = bytes;
+            }),
           ),
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Center(
-            child: MeAvatar(
-              key: const ValueKey('me-edit-avatar'),
-              size: AvatarSize.lg,
-              name: _name.text.trim(),
-              color: _color,
-              image: _image,
-              picture: avatarPicture(ref, _image, _bytes),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            decoration: BoxDecoration(
+              color: colors['surface.subtle'],
+              borderRadius: BorderRadius.circular(PircRadius.lg),
+            ),
+            child: FormInputRow(
+              label: l10n.meName,
+              field: TextField(
+                contextMenuBuilder: pircTextMenu,
+                key: const ValueKey('me-edit-name'),
+                controller: _name,
+                onChanged: (_) => setState(() {}),
+                style: formFieldStyle(context, size: PircType.input.size),
+                decoration: plainField(context, l10n.meNameHint),
+              ),
             ),
           ),
-        ),
-        AvatarPicker(
-          color: _color,
-          image: _image,
-          bytes: _bytes,
-          note: '',
-          onColor: (color) => setState(() => _color = color),
-          onPicture: (id, bytes) => setState(() {
-            _image = id;
-            _bytes = bytes;
-          }),
-        ),
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          decoration: BoxDecoration(
-            color: colors['surface.subtle'],
-            borderRadius: BorderRadius.circular(PircRadius.lg),
-          ),
-          child: FormInputRow(
-            label: l10n.meName,
-            field: TextField(
-              contextMenuBuilder: pircTextMenu,
-              key: const ValueKey('me-edit-name'),
-              controller: _name,
-              onChanged: (_) => setState(() {}),
-              style: formFieldStyle(context, size: PircType.input.size),
-              decoration: plainField(context, l10n.meNameHint),
+          if (!_nameOk)
+            GroupNote(
+              l10n.meNameInvalid,
+              error: true,
+              key: const ValueKey('me-edit-problem'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             ),
-          ),
-        ),
-        if (!_nameOk)
           GroupNote(
-            l10n.meNameInvalid,
-            error: true,
-            key: const ValueKey('me-edit-problem'),
+            l10n.meNameNote,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           ),
-        GroupNote(
-          l10n.meNameNote,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: FilledButton(
-                  style: plainButtonStyle(context),
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(l10n.cancel),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: plainButtonStyle(context),
+                    onPressed: () => Navigator.maybePop(context),
+                    child: Text(l10n.cancel),
+                  ),
                 ),
-              ),
-              Expanded(
-                child: FilledButton(
-                  key: const ValueKey('me-edit-save'),
-                  style: inkButtonStyle(context),
-                  onPressed: _busy || !_changed || !_nameOk ? null : _save,
-                  child: Text(l10n.save),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('me-edit-save'),
+                    style: inkButtonStyle(context),
+                    onPressed: _busy || !_changed || !_nameOk ? null : _save,
+                    child: Text(l10n.save),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -30,6 +30,7 @@ import 'chat/retire_screen.dart';
 import 'chat/thread_data.dart';
 import 'composer/composer_input.dart';
 import 'connection/connection.dart';
+import 'leave_guard.dart';
 import 'preferences.dart';
 import 'router.dart';
 import 'shell/app_drawer.dart';
@@ -243,6 +244,8 @@ class _TabScreenState extends ConsumerState<TabScreen> {
         !blocked &&
         topmost &&
         !keyboardOpen;
+    // A page that asks before it goes does not follow the finger away.
+    final unsaved = ref.watch(leaveGuardsProvider);
     void navigateBack() {
       final latest = resolveBack();
       if (latest != null) context.go(latest);
@@ -263,7 +266,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     }
 
     bool canStartBackGesture() {
-      if (!paneBackEnabled) return false;
+      if (!paneBackEnabled || unsaved) return false;
       if (_keyboardInsetOpen(context)) return false;
       return true;
     }
@@ -338,7 +341,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           )
         : null;
     final page = BackGestureRegion(
-      eligible: paneBackEnabled,
+      eligible: paneBackEnabled && !unsaved,
       canStart: canStartBackGesture,
       gestureKey: backGesturePageKey(here),
       beginBack: _pane.beginBack,
@@ -444,7 +447,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
                 : null,
             canGoBack: paneBackEnabled,
             onBack: paneBackEnabled ? localBack : null,
-            edgeBack: !systemEdges,
+            edgeBack: !systemEdges && !unsaved,
             backPreview: preview,
             paneController: _pane,
             avatarMovement: avatarMovement,

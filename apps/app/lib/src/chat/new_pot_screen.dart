@@ -9,6 +9,8 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import '../leave_guard.dart';
+import '../router.dart' show AppTab;
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -53,6 +55,9 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   /// no longer replaces it.
   bool _lookEdited = false;
 
+  /// The user changed something; nothing of it is kept until Create.
+  bool _edited = false;
+
   /// The Gateway asked to confirm the capability combination.
   bool _combination = false;
 
@@ -77,6 +82,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       _lookEdited = true;
     }
     _draft = draft;
+    _edited = true;
     if (_step == PotStep.reach) _forgetCombination();
   });
 
@@ -167,6 +173,8 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       );
       if (!mounted) return;
       ref.invalidate(potsProvider);
+      _edited = false;
+      ref.read(leaveGuardsProvider.notifier).release(AppTab.chat, newPotKey);
       context.go(chatLocation(potChatKey(pot.id)));
     } on CombinationUnconfirmed {
       if (!mounted) return;
@@ -211,7 +219,23 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LeaveGuard.pane(
+    tab: AppTab.chat,
+    open: newPotKey,
+    unsaved: _edited,
+    onSave: null,
+    onDiscard: () => setState(() {
+      _draft = null;
+      _step = PotStep.look;
+      _edited = _lookEdited = false;
+      _shown.clear();
+      _errors.clear();
+      _forgetCombination();
+    }),
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     _motion = PircMotionPolicy.of(context);
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);

@@ -1388,6 +1388,36 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get save;
 
+  /// No description provided for @leaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Save your changes?'**
+  String get leaveTitle;
+
+  /// No description provided for @leaveDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes?'**
+  String get leaveDiscardTitle;
+
+  /// No description provided for @leaveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'What you changed here is not saved.'**
+  String get leaveBody;
+
+  /// No description provided for @leaveDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get leaveDiscard;
+
+  /// No description provided for @leaveKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get leaveKeep;
+
   /// No description provided for @actionFailed.
   ///
   /// In en, this message translates to:

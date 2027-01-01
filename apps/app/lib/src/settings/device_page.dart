@@ -9,6 +9,7 @@ import '../connection/connection_screens.dart';
 import '../connection/data.dart';
 import '../connection/rotation.dart';
 import '../diagnostics/shown_error.dart';
+import '../leave_guard.dart';
 import '../work/client_names.dart';
 import '../work/session_controller.dart';
 import 'settings_widgets.dart';
@@ -35,11 +36,16 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
   bool _saving = false;
   bool _edited = false;
 
+  /// The name that is stored; null until it is read.
+  String? _stored;
+
+  bool get _unsaved => _stored != null && _name.text.trim() != _stored;
+
   @override
   void initState() {
     super.initState();
     if (ref.read(isWebProvider)) {
-      _name.text = ref.read(webClientNameProvider) ?? '';
+      _name.text = _stored = ref.read(webClientNameProvider) ?? '';
     }
   }
 
@@ -72,7 +78,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
         await ref
             .read(webClientNameProvider.notifier)
             .set(name.isEmpty ? null : name);
-        _name.text = name;
+        _name.text = _stored = name;
         _edited = true;
         if (name.isNotEmpty) {
           final client = await ClientsApi(
@@ -82,7 +88,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
         }
       } else {
         final device = await DeviceApi(api).rename(name);
-        _name.text = device.name;
+        _name.text = _stored = device.name;
         _edited = true;
       }
       if (!mounted) return;
@@ -130,7 +136,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
           alignment: AlignmentDirectional.centerEnd,
           child: FilledButton(
             key: const Key('this-device-save'),
-            onPressed: _saving ? null : _save,
+            onPressed: _saving || !_unsaved ? null : _save,
             child: Text(l10n.save),
           ),
         ),
@@ -149,9 +155,9 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
       final device = ref.watch(thisDeviceProvider);
       ref.listen(thisDeviceProvider, (_, next) {
         final name = next.value?.name;
-        if (name != null && !_edited && _name.text != name) {
-          _name.text = name;
-        }
+        if (name == null) return;
+        _stored = name;
+        if (!_edited && _name.text != name) _name.text = name;
       });
       body = switch (device) {
         AsyncValue(:final hasValue) when hasValue => _form(l10n, web: false),
@@ -170,12 +176,19 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
       };
     }
     final warning = !web && ref.watch(pairingEndWarningProvider) != null;
-    return SettingsPage(
-      title: l10n.settingsThisDevice,
-      children: [
-        const SizedBox(height: PircSpacing.stackLg),
-        GroupedList(children: [if (warning) const PairingEndWarning(), body]),
-      ],
+    return LeaveGuard(
+      unsaved: _unsaved,
+      onSave: () async {
+        if (!_saving) await _save();
+        return !_unsaved;
+      },
+      child: SettingsPage(
+        title: l10n.settingsThisDevice,
+        children: [
+          const SizedBox(height: PircSpacing.stackLg),
+          GroupedList(children: [if (warning) const PairingEndWarning(), body]),
+        ],
+      ),
     );
   }
 }

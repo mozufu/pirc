@@ -46,6 +46,7 @@ void main() {
       find.byKey(const Key('this-device-name')),
       'Studio Pixel',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(find.byType(PircToast), findsOneWidget);
@@ -65,6 +66,7 @@ void main() {
       find.byKey(const Key('this-device-name')),
       'Studio Pixel',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(find.byType(PircToast), findsNothing);

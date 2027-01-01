@@ -36,6 +36,7 @@ void main() {
       find.byKey(const Key('this-device-name')),
       '  Studio Pixel  ',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(gateway.sent('PATCH', '/api/device').single.json, {
@@ -50,6 +51,7 @@ void main() {
     gateway.json['GET /api/device'] = (_) => {'device': _device('Pixel 9')};
     await pumpApp(tester, gateway: gateway, location: '/settings/device');
     await tester.enterText(find.byKey(const Key('this-device-name')), '   ');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(gateway.sent('PATCH', '/api/device'), isEmpty);
@@ -84,6 +86,7 @@ void main() {
       find.byKey(const Key('this-device-name')),
       ' Office iMac ',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(gateway.sent('PUT', '/api/clients/web-1').single.json, {
@@ -118,6 +121,7 @@ void main() {
     );
     expect(_field(tester), 'Old name');
     await tester.enterText(find.byKey(const Key('this-device-name')), '  ');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
@@ -140,6 +144,7 @@ void main() {
       location: '/settings/device',
     );
     await tester.enterText(find.byKey(const Key('this-device-name')), 'x' * 61);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('this-device-save')));
     await tester.pumpAndSettle();
     expect(gateway.sent('PUT', '/api/clients/web-1'), isEmpty);

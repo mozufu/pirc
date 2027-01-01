@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import '../leave_guard.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -434,6 +435,9 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
   ShownError? _error;
   bool _conflict = false;
 
+  /// Saved; the sheet is on its way out.
+  bool _done = false;
+
   /// What another device changed, one line each.
   List<String> _changes = const [];
 
@@ -489,6 +493,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
       if (!mounted) return;
       ref.invalidate(groupThreadProvider(start.id));
       ref.invalidate(threadsProvider);
+      _done = true;
       Navigator.pop(context);
     } on PircException catch (error) {
       if (!mounted) return;
@@ -525,58 +530,65 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final problem = this.problem;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_conflict)
-          Container(
-            key: const ValueKey('group-conflict'),
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors['status.warningSoft'],
-              borderRadius: BorderRadius.circular(PircRadius.md),
-            ),
-            child: DefaultTextStyle.merge(
-              style: TextStyle(
-                fontSize: PircType.meta.size,
-                height: 20 / PircType.meta.size,
-                color: colors['text.warning'],
+    return LeaveGuard(
+      unsaved: changed && !_done,
+      onSave: () async {
+        if (this.problem == null && !_busy) await save();
+        return _done;
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_conflict)
+            Container(
+              key: const ValueKey('group-conflict'),
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors['status.warningSoft'],
+                borderRadius: BorderRadius.circular(PircRadius.md),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(l10n.groupConflict),
-                  for (final change in _changes) Text(change),
-                ],
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  fontSize: PircType.meta.size,
+                  height: 20 / PircType.meta.size,
+                  color: colors['text.warning'],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(l10n.groupConflict),
+                    for (final change in _changes) Text(change),
+                  ],
+                ),
               ),
             ),
+          if (_error != null)
+            ErrorBox(
+              _error!.text,
+              requestId: _error!.requestId,
+              key: const ValueKey('group-edit-error'),
+            ),
+          ...children,
+          if (problem != null)
+            GroupNote(
+              problem,
+              error: true,
+              key: const ValueKey('group-edit-problem'),
+            ),
+          if (note != null) GroupNote(note),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: FilledButton(
+              key: const ValueKey('group-edit-save'),
+              style: inkButtonStyle(context),
+              onPressed: _busy || !changed || problem != null ? null : save,
+              child: Text(l10n.save),
+            ),
           ),
-        if (_error != null)
-          ErrorBox(
-            _error!.text,
-            requestId: _error!.requestId,
-            key: const ValueKey('group-edit-error'),
-          ),
-        ...children,
-        if (problem != null)
-          GroupNote(
-            problem,
-            error: true,
-            key: const ValueKey('group-edit-problem'),
-          ),
-        if (note != null) GroupNote(note),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: FilledButton(
-            key: const ValueKey('group-edit-save'),
-            style: inkButtonStyle(context),
-            onPressed: _busy || !changed || problem != null ? null : save,
-            child: Text(l10n.save),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

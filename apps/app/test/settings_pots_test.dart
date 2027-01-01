@@ -392,6 +392,29 @@ void main() {
     expect(find.byKey(const ValueKey('pots-restore-p-old')), findsOneWidget);
   });
 
+  appTest('closing the caps with a change asks first', (tester) async {
+    final (gateway, _) = await _pump(tester, PotsSettingsFixture());
+    await _tapKey(tester, 'pots-caps');
+    final money = find.byKey(const ValueKey('pots-cap-money'));
+    await tester.enterText(money, '60');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'leave-keep');
+    expect(tester.widget<TextField>(money).controller!.text, '60');
+    await tester.tap(find.byTooltip('Close').last);
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'leave-save');
+    expect(_patched(gateway)['revision'], isNotNull);
+    expect(money, findsNothing);
+    // Without a change it just closes.
+    await _tapKey(tester, 'pots-caps');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(money, findsNothing);
+    expect(find.byKey(const ValueKey('leave-keep')), findsNothing);
+  });
+
   appTest('a cap of 0 is no limit', (tester) async {
     final fixture = PotsSettingsFixture();
     fixture.settings = {

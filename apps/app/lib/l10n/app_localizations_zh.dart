@@ -718,6 +718,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get save => '儲存';
 
   @override
+  String get leaveTitle => '要儲存變更嗎？';
+
+  @override
+  String get leaveDiscardTitle => '要捨棄變更嗎？';
+
+  @override
+  String get leaveBody => '你在這裡改的內容還沒有儲存。';
+
+  @override
+  String get leaveDiscard => '捨棄';
+
+  @override
+  String get leaveKeep => '繼續編輯';
+
+  @override
   String actionFailed(String message) {
     return '沒有完成：$message';
   }

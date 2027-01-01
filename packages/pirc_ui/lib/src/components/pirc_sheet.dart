@@ -653,7 +653,9 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
         final sheet = PircSheet(
           title: titleBuilder?.call(context) ?? title,
           closeLabel: closeLabel,
-          onClose: showCloseButton ? () => Navigator.of(context).pop() : null,
+          onClose: showCloseButton
+              ? () => Navigator.of(context).maybePop()
+              : null,
           showHandle: showHandle,
           grouped: grouped,
           semanticLabel: semanticLabel,

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
 import 'first_run/first_run.dart';
+import 'leave_guard.dart';
 import 'me/me_screen.dart';
 import 'notifications/notification_check.dart';
 import 'notifications/notification_open.dart';
@@ -150,6 +151,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     observers: [?rootFontObserver],
     redirect: (context, state) {
+      final stay = ref
+          .read(leaveGuardsProvider.notifier)
+          .stay(GoRouter.of(context), state);
+      if (stay != null) return stay;
       final here = state.matchedLocation;
       final web = ref.read(isWebProvider);
       final status = ref.read(connectionProvider);

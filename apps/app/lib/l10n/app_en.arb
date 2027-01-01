@@ -423,6 +423,11 @@
   "delete": "Delete",
   "cancel": "Cancel",
   "save": "Save",
+  "leaveTitle": "Save your changes?",
+  "leaveDiscardTitle": "Discard your changes?",
+  "leaveBody": "What you changed here is not saved.",
+  "leaveDiscard": "Discard",
+  "leaveKeep": "Keep editing",
   "actionFailed": "That did not work: {message}",
   "@actionFailed": {
     "placeholders": {

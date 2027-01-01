@@ -18,6 +18,7 @@ import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
 import '../format.dart';
+import '../leave_guard.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'pot_domains_page.dart';
@@ -866,6 +867,9 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
 
   late PotSettings _base = start;
   bool _busy = false;
+
+  /// Saved; the sheet is on its way out.
+  bool _done = false;
   bool _conflict = false;
   ShownError? _error;
 
@@ -893,6 +897,7 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
     try {
       await pots.updateSettings(next);
       ref.invalidate(potLimitsProvider);
+      _done = true;
       if (mounted) Navigator.pop(context);
     } on PircException catch (error) {
       if (error is ApiError && error.status == 409) {
@@ -924,54 +929,64 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final problem = this.problem;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_conflict)
-            Container(
-              key: const ValueKey('pots-limits-conflict'),
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: colors['status.warningSoft'],
-                borderRadius: BorderRadius.circular(PircRadius.md),
-              ),
-              child: Text(
-                l10n.potsSettingsConflict,
-                style: TextStyle(
-                  fontSize: PircType.meta.size,
-                  height: 20 / PircType.meta.size,
-                  color: colors['text.warning'],
+    return LeaveGuard(
+      unsaved: !_done && (changed || problem != null),
+      onSave: () async {
+        if (this.problem == null && !_busy) await save();
+        return _done;
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_conflict)
+              Container(
+                key: const ValueKey('pots-limits-conflict'),
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors['status.warningSoft'],
+                  borderRadius: BorderRadius.circular(PircRadius.md),
+                ),
+                child: Text(
+                  l10n.potsSettingsConflict,
+                  style: TextStyle(
+                    fontSize: PircType.meta.size,
+                    height: 20 / PircType.meta.size,
+                    color: colors['text.warning'],
+                  ),
                 ),
               ),
+            if (_error != null)
+              ErrorBox(
+                _error!.text,
+                requestId: _error!.requestId,
+                key: const ValueKey('pots-limits-error'),
+              ),
+            ...children,
+            if (problem != null)
+              GroupNote(
+                problem,
+                error: true,
+                key: const ValueKey('pots-limits-problem'),
+              ),
+            if (note != null) GroupNote(note),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: FilledButton(
+                key: const ValueKey('pots-limits-save'),
+                style: inkButtonStyle(context),
+                onPressed: _busy || !changed || problem != null ? null : save,
+                child: Text(l10n.save),
+              ),
             ),
-          if (_error != null)
-            ErrorBox(
-              _error!.text,
-              requestId: _error!.requestId,
-              key: const ValueKey('pots-limits-error'),
-            ),
-          ...children,
-          if (problem != null)
-            GroupNote(
-              problem,
-              error: true,
-              key: const ValueKey('pots-limits-problem'),
-            ),
-          if (note != null) GroupNote(note),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: FilledButton(
-              key: const ValueKey('pots-limits-save'),
-              style: inkButtonStyle(context),
-              onPressed: _busy || !changed || problem != null ? null : save,
-              child: Text(l10n.save),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

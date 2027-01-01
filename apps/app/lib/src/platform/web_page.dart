@@ -11,6 +11,10 @@ abstract interface class WebPage {
 
   /// Gives the page behind the app this colour (`#rrggbb`).
   void paint(String color);
+
+  /// Whether the browser asks before it closes or reloads the page. The words
+  /// are the browser's own.
+  void askBeforeClosing(bool ask);
 }
 
 final webPageProvider = Provider<WebPage?>((ref) => browserPage());
@@ -31,4 +35,10 @@ class FakeWebPage implements WebPage {
 
   @override
   void paint(String color) => this.color = color;
+
+  /// Whether closing the page would ask first.
+  var asksBeforeClosing = false;
+
+  @override
+  void askBeforeClosing(bool ask) => asksBeforeClosing = ask;
 }

@@ -10,6 +10,8 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../format.dart';
+import '../leave_guard.dart';
+import '../router.dart' show AppTab;
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'combination_warning.dart';
@@ -159,6 +161,41 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       _combinationAsked = false;
       _combinationTicked = false;
     }
+  });
+
+  bool get _unsaved =>
+      _pot != null &&
+      [for (var step = 0; step < PotStep.count; step++) step].any(_dirty);
+
+  /// Saves the edited sections from the first on, up to one that cannot be
+  /// saved; that one then says why.
+  Future<bool> _saveAll() async {
+    for (var step = 0; step < PotStep.count; step++) {
+      if (!mounted) return false;
+      if (!_dirty(step)) continue;
+      if (step != PotStep.reach || _reachReady) await _save(step);
+      if (!mounted) return false;
+      if (_dirty(step)) {
+        final section = _sectionKeys[step].currentContext;
+        if (section != null && section.mounted) {
+          await Scrollable.ensureVisible(section);
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _discard() => setState(() {
+    final pot = _pot!;
+    _draft = _base(pot);
+    _revision = pot.revision;
+    _combinationAsked = false;
+    _combinationTicked = false;
+    for (final marks in [_shown, _conflicts, _saved, _stale]) {
+      marks.clear();
+    }
+    _errors.clear();
   });
 
   Future<void> _save(int step) async {
@@ -431,7 +468,16 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LeaveGuard.pane(
+    tab: AppTab.chat,
+    open: potSettingsKey(widget.potId),
+    unsaved: _unsaved,
+    onSave: _saveAll,
+    onDiscard: _discard,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     _templates = templateTexts(l10n);

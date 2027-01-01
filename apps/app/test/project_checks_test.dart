@@ -8,6 +8,7 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/project_checks.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -399,6 +400,33 @@ void main() {
       isNull,
     );
     expect(_timeoutField(tester).controller!.text, '900');
+  });
+
+  appTest('leaving the project with a draft asks; Save sends it', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(checks: [_check('Unit tests', 'cargo test')]),
+    );
+    final container = await _openChecks(tester, g);
+    final router = container.read(routerProvider);
+    await _editDraft(tester);
+    await tester.pumpAndSettle();
+    router.go('/chat');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('leave-keep')));
+    await tester.pumpAndSettle();
+    _expectDraft(tester);
+    expect(g.sent('PUT', _checksPath), isEmpty);
+    router.go('/chat');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('leave-save')));
+    await tester.pumpAndSettle();
+    expect(
+      (g.sent('PUT', _checksPath).single.json! as Map)['timeoutSeconds'],
+      900,
+    );
+    expect(router.routeInformationProvider.value.uri.path, '/chat');
   });
 
   appTest('clearing all checks is an explicit save of an empty list', (
@@ -1070,6 +1098,8 @@ void main() {
     GoRouter.of(
       tester.element(find.byType(ProjectScreen)),
     ).go('/work?open=project:ci%3Apirc');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('leave-discard')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
