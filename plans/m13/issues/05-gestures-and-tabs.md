@@ -1,6 +1,6 @@
 # 05 Gestures, tabs and the month view
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -44,3 +44,19 @@ where I left it" (保留各分頁的位置), on. When off, a tap on phones opens
 stay. Wide layouts do not change.
 
 **Done when.** Widget tests for both.
+
+## Comments
+
+- 2027-01-02: done. Android's edges belong to the system in lists, conversations and
+  projects alike, and the manifest asks for its preview of Back. The app's own edge
+  drag stays for browsers on other systems.
+- A tab that was never opened shows its page while the finger brings it in and is built
+  for good with the first visit, so that starting the app does no more than before.
+- On the first tab a swipe to the right opens the drawer from anywhere on the page.
+- The month grid moves by weeks where the page keeps room to be dragged beside it. In a
+  low window, such as a phone on its side, a drag scrolls the page as before.
+- No setting for the first day of the week exists; weeks start on Sunday. The weeks and
+  the title's month are tested for a start on Monday too.
+- "Swipe to reply" has nothing to swipe yet. Its switch comes with ticket 19.
+- Left for the owner's check on a phone: Back with gesture navigation in every kind of
+  page, with the preview.
