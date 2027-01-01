@@ -203,11 +203,53 @@ class ComposerField extends StatefulWidget {
   State<ComposerField> createState() => _ComposerFieldState();
 }
 
-class _ComposerFieldState extends State<ComposerField> {
+class _ComposerFieldState extends State<ComposerField>
+    with WidgetsBindingObserver {
   final _scroll = ScrollController();
+  final _inside = FocusNode(
+    debugLabel: 'composer-field',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  double _keyboard = 0;
+
+  bool get _isBlank => widget.controller.text.trim().isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboard = View.of(context).viewInsets.bottom;
+  }
+
+  /// Android keeps the focus in a field whose keyboard was put away. With
+  /// nothing written the composer is left then, and becomes one row again.
+  @override
+  void didChangeMetrics() {
+    final before = _keyboard;
+    _keyboard = View.of(context).viewInsets.bottom;
+    if (before > 0 && _keyboard <= 0 && _inside.hasFocus && _isBlank) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+  }
+
+  /// Spaces left behind would keep the hint hidden and the field high.
+  void _onFocusChange(bool focused) {
+    if (!focused && widget.controller.text.isNotEmpty && _isBlank) {
+      widget.controller.clear();
+      widget.onChanged?.call('');
+    }
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _inside.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -292,7 +334,11 @@ class _ComposerFieldState extends State<ComposerField> {
             },
           ),
         },
-        child: ImeKeyGuard(child: field),
+        child: Focus(
+          focusNode: _inside,
+          onFocusChange: _onFocusChange,
+          child: ImeKeyGuard(child: field),
+        ),
       ),
     );
     // Constrain the transition too: after rotation the previous field height

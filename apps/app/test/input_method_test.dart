@@ -265,7 +265,8 @@ void main() {
             .uri
             .toString();
         await tester.tap(find.byKey(field));
-        await tester.pump();
+        // An empty field lets go of the focus by itself.
+        await tester.enterText(find.byKey(field), 'Draft');
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         await tester.pumpAndSettle();
         // Android closes its keyboard itself and leaves the focus.
