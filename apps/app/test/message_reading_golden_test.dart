@@ -181,7 +181,9 @@ void main() {
             expect(find.byType(PircTextSelectionToolbar), findsOneWidget);
             expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
             expect(find.text('Copy'), findsOneWidget);
-            expect(find.text('Copy whole message'), findsOneWidget);
+            // Behind "More".
+            expect(find.byKey(const Key('selection-more')), findsOneWidget);
+            expect(find.text('Copy whole message'), findsNothing);
           }
           if (scene == _Reading.copied) {
             final preview = find.textContaining('Release checklist');
