@@ -1180,8 +1180,12 @@ void main() {
     expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     expect(find.text('Copy'), findsOneWidget);
     expect(find.text('Select all'), findsOneWidget);
-    expect(find.text('Copy whole message'), findsOneWidget);
     expect(find.text('Share message'), findsOneWidget);
+    expect(find.text('Copy whole message'), findsNothing);
+    await tester.tap(find.byKey(const Key('selection-more')));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy whole message'), findsOneWidget);
+    expect(find.text('Share message'), findsNothing);
   });
 
   testWidgets('a narrow window with too little room uses the pirc sheet and '

@@ -350,7 +350,7 @@ class DiffView extends StatelessWidget {
             ),
           ),
         );
-        return SelectionArea(
+        return PircSelectionArea(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SizedBox(
@@ -359,7 +359,7 @@ class DiffView extends StatelessWidget {
               child: CustomScrollView(
                 slivers: [
                   const SliverPadding(padding: EdgeInsets.only(top: 12)),
-                  if (message != null) wrapped(SelectableText(message!)),
+                  if (message != null) wrapped(PircSelectableText(message!)),
                   for (final (i, part) in parts.indexed) ...[
                     if (part.heading != null)
                       wrapped(

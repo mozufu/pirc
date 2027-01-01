@@ -415,6 +415,7 @@ class _GrantDialogState extends State<_GrantDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('grant-path'),
             controller: _path,
             decoration: InputDecoration(labelText: l10n.envFolderPath),

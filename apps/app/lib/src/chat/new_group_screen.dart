@@ -216,6 +216,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                         children: [
                           FormInputRow(
                             field: TextField(
+                              contextMenuBuilder: pircTextMenu,
                               key: const ValueKey('group-name'),
                               controller: _name,
                               onChanged: (_) => setState(() {}),

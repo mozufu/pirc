@@ -224,6 +224,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             spacing: PircSpacing.stackMd,
             children: [
               TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const Key('pairing-v2-address'),
                 controller: _address,
                 focusNode: _addressFocus,
@@ -245,6 +246,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 },
               ),
               TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const Key('pairing-v2-name'),
                 controller: _name,
                 maxLength: 100,
@@ -564,7 +566,7 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
                     color: colors['surface.subtle'],
                     borderRadius: BorderRadius.circular(PircRadius.md),
                   ),
-                  child: SelectableText(
+                  child: PircSelectableText(
                     address.toString(),
                     key: const Key('pairing-v2-approve-address'),
                     style: text.bodyMedium,
@@ -618,6 +620,7 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
           const SizedBox(height: PircSpacing.stackLg),
           PairingCard(
             child: TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('pairing-v2-code'),
               controller: _code,
               enabled: flow.phase != PairingV2Phase.claiming,

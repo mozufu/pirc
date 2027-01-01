@@ -186,6 +186,7 @@ class _TextArea extends StatelessWidget {
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: TextField(
+        contextMenuBuilder: pircTextMenu,
         key: fieldKey,
         controller: controller,
         onChanged: onChanged,
@@ -544,6 +545,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
             FormInputRow(
               label: l10n.potName,
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pot-name'),
                 controller: _name,
                 onChanged: (value) =>
@@ -1048,6 +1050,7 @@ class _PotWorkFormState extends State<PotWorkForm> {
           children: [
             FormInputRow(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pot-intro'),
                 controller: _intro,
                 onChanged: (value) =>
@@ -1172,6 +1175,7 @@ class _ResponsibilitySheetState extends State<_ResponsibilitySheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('responsibility-title'),
               controller: _title,
               autofocus: !editing,
@@ -1183,6 +1187,7 @@ class _ResponsibilitySheetState extends State<_ResponsibilitySheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('responsibility-detail'),
               controller: _detail,
               maxLength: 2000,
@@ -1829,6 +1834,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
             ),
           FormInputRow(
             field: TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('outbound-field'),
               controller: _outbound,
               keyboardType: TextInputType.url,
@@ -1992,6 +1998,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
             FormInputRow(
               label: l10n.potBudgetDollars,
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('budget-money'),
                 controller: _money,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -2015,6 +2022,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
           if (_draft.tokensOn)
             FormInputRow(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('budget-tokens'),
                 controller: _tokenField,
                 keyboardType: TextInputType.number,

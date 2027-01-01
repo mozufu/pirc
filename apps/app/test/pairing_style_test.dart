@@ -433,7 +433,7 @@ void main() {
       await tester.tap(approve);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final code = tester.widget<SelectableText>(
+      final code = tester.widget<PircSelectableText>(
         find.byKey(const Key('pairing-approval-code')),
       );
       expect(code.data, '042 917');

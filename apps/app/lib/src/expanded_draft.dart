@@ -53,22 +53,6 @@ int draftVisualLineCount(
       : lines;
 }
 
-Widget _expandedDraftContextMenu(
-  BuildContext context,
-  EditableTextState editable,
-) {
-  void dismiss() {
-    editable.hideToolbar();
-    editable.widget.focusNode.requestFocus();
-  }
-
-  return PircTextSelectionToolbar(
-    anchors: editable.contextMenuAnchors,
-    buttonItems: editable.contextMenuButtonItems,
-    onDismiss: dismiss,
-  );
-}
-
 /// Opens a larger, full-screen editing mode for a draft.
 ///
 /// The same [controller] keeps the draft, selection and cursor; a composition
@@ -358,7 +342,7 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
                       isCollapsed: true,
                       contentPadding: EdgeInsets.zero,
                     ),
-                    contextMenuBuilder: _expandedDraftContextMenu,
+                    contextMenuBuilder: pircTextMenu,
                   ),
                 ),
               ),

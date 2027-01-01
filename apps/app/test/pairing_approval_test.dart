@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 import 'package:pirc_app/src/format.dart';
 
 import 'support/harness.dart';
@@ -66,7 +67,7 @@ void main() {
         hasLength(1),
       );
       expect(find.text('Type this code in the app'), findsOneWidget);
-      final code = tester.widget<SelectableText>(
+      final code = tester.widget<PircSelectableText>(
         find.byKey(const Key('pairing-approval-code')),
       );
       expect(code.data, '042 917');
@@ -204,7 +205,7 @@ void main() {
 
     appTest('a reload after Approve shows the code again', (tester) async {
       await _open(tester, _gateway(() => _view('approved', code: '042917')));
-      final code = tester.widget<SelectableText>(
+      final code = tester.widget<PircSelectableText>(
         find.byKey(const Key('pairing-approval-code')),
       );
       expect(code.data, '042 917');

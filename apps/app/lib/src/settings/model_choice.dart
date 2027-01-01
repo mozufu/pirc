@@ -168,6 +168,7 @@ class ModelChoiceHeader extends StatelessWidget {
               child: above,
             ),
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('provider-model-search'),
             controller: search,
             onChanged: (_) => _filter(),

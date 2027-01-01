@@ -260,7 +260,7 @@ class _FileViewState extends State<_FileView> {
         else
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: SelectableText(
+            child: PircSelectableText(
               '${data['content'] ?? ''}',
               style: PircType.monoCode.style(color: colors['code.text']),
             ),

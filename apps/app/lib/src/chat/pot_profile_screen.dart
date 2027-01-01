@@ -941,6 +941,7 @@ class _NoteDialogState extends State<_NoteDialog> {
       content: SizedBox(
         width: 400,
         child: TextField(
+          contextMenuBuilder: pircTextMenu,
           key: const ValueKey('note-edit-field'),
           controller: _text,
           autofocus: true,

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
@@ -162,7 +163,7 @@ Future<void> openRelease(
           children: [
             Text(l10n.updatesOpenAddress),
             const SizedBox(height: 8),
-            SelectableText(url, key: const Key('release-address')),
+            PircSelectableText(url, key: const Key('release-address')),
           ],
         ),
         actions: [

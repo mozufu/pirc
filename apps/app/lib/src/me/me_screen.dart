@@ -663,6 +663,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
           child: FormInputRow(
             label: l10n.meName,
             field: TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('me-edit-name'),
               controller: _name,
               onChanged: (_) => setState(() {}),

@@ -14,6 +14,7 @@ import 'mindmap_model.dart';
 import 'mindmap_cose.dart';
 import 'state_style.dart';
 import 'diagram_colors.dart';
+import '../render_host.dart';
 
 /// Typeface metadata for system fonts whose native font loader does not
 /// activate the same built-in tracking as the browser's platform font path.
@@ -597,6 +598,7 @@ class NativeMermaidMindmap extends StatelessWidget {
                 width: layout.viewBox.width,
                 height: layout.viewBox.height,
                 child: SelectionArea(
+                  contextMenuBuilder: RenderHost.of(context).selectionMenu,
                   child: Stack(
                     children: [
                       Positioned.fill(

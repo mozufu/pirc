@@ -510,6 +510,16 @@ light menus keep `surface.layer`.
   the option disappeared/became disabled while open. The selected value
   dispatches immediately on commit, not after the exit animation.
 
+### PircTextSelectionToolbar
+
+- The menu of every text field and every selected part: a row of Cut, Copy,
+  Paste, Select all and Share, as far as they apply. Everything else, such as
+  "Copy whole message" and the entries Android adds for installed apps, is
+  behind "More" (更多).
+- "More" turns the row into a list at the same place: 44 high rows aligned at
+  the start, at most 280 wide and 6.5 rows high, which scrolls.
+- Copy shows the "Copied" toast.
+
 ### PircSelectFormField
 
 - `FormField<T>` wrapper around `PircSelectField` with `initialValue`,

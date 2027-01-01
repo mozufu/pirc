@@ -156,22 +156,6 @@ class _ComposerSubmitIntent extends Intent {
   const _ComposerSubmitIntent();
 }
 
-Widget _pircComposerContextMenu(
-  BuildContext context,
-  EditableTextState editable,
-) {
-  void dismiss() {
-    editable.hideToolbar();
-    editable.widget.focusNode.requestFocus();
-  }
-
-  return PircTextSelectionToolbar(
-    anchors: editable.contextMenuAnchors,
-    buttonItems: editable.contextMenuButtonItems,
-    onDismiss: dismiss,
-  );
-}
-
 /// A multi-line composer field that grows with its content over `standard`
 /// (250 ms), capped at six lines or one third of the available height.
 ///
@@ -279,7 +263,7 @@ class _ComposerFieldState extends State<ComposerField> {
       maxLines: null,
       onChanged: widget.onChanged,
       onEditingComplete: widget.onEditingComplete,
-      contextMenuBuilder: widget.contextMenuBuilder ?? _pircComposerContextMenu,
+      contextMenuBuilder: widget.contextMenuBuilder ?? pircTextMenu,
       contentInsertionConfiguration: widget.contentInsertionConfiguration,
       textInputAction: widget.textInputAction,
       style: widget.style,

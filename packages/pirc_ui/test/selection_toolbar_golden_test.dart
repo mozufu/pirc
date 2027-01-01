@@ -88,6 +88,45 @@ void main() {
       );
     });
 
+    for (final open in [false, true]) {
+      final name = open ? 'more_open' : 'more';
+      testWidgets('ten apps behind More, $name, $mode', (tester) async {
+        await _pumpToolbar(
+          tester,
+          brightness: brightness,
+          width: 375,
+          height: 600,
+          autofocus: false,
+          anchor: const Offset(188, 420),
+          items: [
+            ..._items(),
+            for (final label in [
+              'Look up',
+              'Search the web',
+              'Translate',
+              'Add to notes',
+              'Read aloud',
+              'Save to reading list with a very long name',
+              'Send to computer',
+              'Ask the assistant',
+              'Define',
+              'New task',
+            ])
+              ContextMenuButtonItem(label: label, onPressed: () {}),
+          ],
+        );
+        if (open) {
+          await tester.tap(find.byKey(const Key('selection-more')));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/selection_toolbar_${name}_$mode.png'),
+        );
+      });
+    }
+
     testWidgets('narrow window wraps long custom labels, $mode', (
       tester,
     ) async {
@@ -97,16 +136,16 @@ void main() {
         width: 300,
         height: 500,
         autofocus: false,
-        anchor: const Offset(120, 80),
+        anchor: const Offset(120, 160),
         items: [
           for (final label in [
             'Cut',
             'Copy',
             'Paste and attach images',
             'Select everything on this line',
-            'Search the web for this selection',
+            'Share this selection',
           ])
-            ContextMenuButtonItem(label: label, onPressed: () {}),
+            PircSelectionItem(label: label, onPressed: () {}),
         ],
       );
       expect(tester.takeException(), isNull);

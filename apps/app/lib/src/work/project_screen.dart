@@ -738,12 +738,14 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
             onChanged: (v) => setState(() => _node = v),
           ),
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('project-name'),
             controller: _name,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(labelText: l10n.projectName),
           ),
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('project-path'),
             controller: _path,
             onChanged: (_) => setState(() {}),

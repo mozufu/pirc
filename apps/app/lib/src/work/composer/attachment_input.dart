@@ -102,11 +102,7 @@ Widget composerContextMenu(
   }
 
   if (files == null) {
-    return PircTextSelectionToolbar(
-      anchors: editable.contextMenuAnchors,
-      buttonItems: editable.contextMenuButtonItems,
-      onDismiss: dismiss,
-    );
+    return pircTextMenu(context, editable);
   }
   void paste() {
     editable.hideToolbar();

@@ -213,6 +213,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
           if (!full) ...[
             FormInputRow(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pot-domains-field'),
                 controller: _field,
                 focusNode: _focus,

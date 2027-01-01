@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'timeline_model.dart';
 import 'timeline_node.dart';
 import 'diagram_colors.dart';
+import '../render_host.dart';
 
 class NativeTimelineTypography
     extends ThemeExtension<NativeTimelineTypography> {
@@ -515,6 +516,7 @@ class NativeMermaidTimeline extends StatelessWidget {
                   width: layout.viewBox.width,
                   height: layout.viewBox.height,
                   child: SelectionArea(
+                    contextMenuBuilder: RenderHost.of(context).selectionMenu,
                     child: Stack(
                       children: [
                         Positioned.fill(

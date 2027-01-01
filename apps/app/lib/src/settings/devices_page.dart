@@ -110,7 +110,7 @@ class AccessCard extends ConsumerWidget {
                 const SizedBox(height: PircSpacing.stackMd),
                 Text(l10n.accessOpenInBrowser, style: text.bodySmall),
                 const SizedBox(height: PircSpacing.stackXs),
-                SelectableText(
+                PircSelectableText(
                   access.address.toString(),
                   key: const Key('access-address'),
                   style: text.bodyMedium,

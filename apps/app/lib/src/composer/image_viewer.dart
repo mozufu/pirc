@@ -310,7 +310,7 @@ class _Source extends StatelessWidget {
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820),
-        child: SelectionArea(
+        child: PircSelectionArea(
           child: NativeCodeBlock(
             source: image.source!,
             language: image.language,

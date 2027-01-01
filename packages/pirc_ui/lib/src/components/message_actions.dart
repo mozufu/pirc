@@ -57,7 +57,7 @@ Widget pircMessageSelectionMenu(
   }
   if (hasShare) {
     custom.add(
-      ContextMenuButtonItem(
+      PircSelectionItem(
         label: shareText ?? MaterialLocalizations.of(context).shareButtonLabel,
         onPressed: () {
           state.hideToolbar();

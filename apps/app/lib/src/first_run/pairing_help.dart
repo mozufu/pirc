@@ -144,7 +144,7 @@ class _CopyLinkSheet extends StatelessWidget {
             color: colors['surface.layer'],
             borderRadius: BorderRadius.circular(PircRadius.md),
           ),
-          child: SelectableText(
+          child: PircSelectableText(
             address.toString(),
             key: const Key('pairing-help-address'),
             style: text.bodyMedium,

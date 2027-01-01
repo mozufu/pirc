@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:pirc_render/pirc_render.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'platform/files.dart';
 import 'platform/web_page_stub.dart'
@@ -17,6 +18,8 @@ RenderHost documentRenderHost({TargetPlatform? platform}) {
   final page = browserPage();
   return RenderHost(
     mediaBuilder: nativeLinkedMedia,
+    textMenu: pircTextMenu,
+    selectionMenu: pircSelectionMenu,
     remoteTab: page == null
         ? null
         : RenderRemoteTab(address: publicContentAddress, open: page.open),

@@ -281,7 +281,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
             isEmpty: (d) => '${field(d, 'output') ?? ''}'.isEmpty,
             builder: (d) => SingleChildScrollView(
               padding: const EdgeInsets.all(12),
-              child: SelectableText(
+              child: PircSelectableText(
                 '${field(d, 'output')}',
                 style: PircType.monoCode.style(color: colors['code.text']),
               ),

@@ -10,6 +10,7 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'buttons.dart';
+import 'selectable.dart';
 
 part 'time_picker_controls.dart';
 part 'time_picker_dial.dart';

@@ -221,7 +221,7 @@ class _Address extends StatelessWidget {
             container: true,
             label: address,
             excludeSemantics: true,
-            child: SelectableText(
+            child: PircSelectableText(
               address,
               key: const Key('pair-phone-address'),
               style: text.bodyMedium,

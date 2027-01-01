@@ -124,7 +124,7 @@ class _FullMessageScreenState extends ConsumerState<FullMessageScreen> {
           ? PircListError(error: _error, onRetry: _read)
           : lines == null
           ? const Center(child: PircProgress(size: PircProgressSize.block))
-          : SelectionArea(
+          : PircSelectionArea(
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),

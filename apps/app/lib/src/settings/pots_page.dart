@@ -1054,6 +1054,7 @@ class _CapsSheetState extends _LimitsState<_CapsSheet> {
               label: l10n.potsCapsMonth,
               suffix: l10n.potsCapsUsd,
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pots-cap-money'),
                 controller: _money,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -1068,6 +1069,7 @@ class _CapsSheetState extends _LimitsState<_CapsSheet> {
               label: l10n.potsCapsDay,
               suffix: l10n.potsCapsTokensUnit,
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pots-cap-tokens'),
                 controller: _tokens,
                 keyboardType: TextInputType.number,
@@ -1179,6 +1181,7 @@ class _RetentionSheetState extends _LimitsState<_RetentionSheet> {
             FormInputRow(
               suffix: l10n.potsRetentionUnit,
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('pots-retention-days'),
                 controller: _days,
                 keyboardType: TextInputType.number,

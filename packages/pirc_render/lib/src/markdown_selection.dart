@@ -6,6 +6,7 @@ import 'markdown_spacing.dart';
 import 'markdown_syntax.dart';
 import 'native_html.dart';
 import 'native_math_paragraph.dart';
+import 'render_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter/material.dart';
@@ -21,7 +22,10 @@ class NativeSelection extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       SelectionContainer.maybeOf(context) == null
-      ? SelectionArea(child: child)
+      ? SelectionArea(
+          contextMenuBuilder: RenderHost.of(context).selectionMenu,
+          child: child,
+        )
       : child;
 }
 

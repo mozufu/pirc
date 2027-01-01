@@ -11,6 +11,7 @@ import 'html_control_border_painter.dart';
 import 'html_keyboard_events.dart';
 import 'html_input_sizing.dart';
 import 'html_control_intrinsic.dart';
+import 'render_host.dart';
 
 enum NativeHtmlTextFieldKind {
   text,
@@ -1387,6 +1388,7 @@ class NativeHtmlTextFieldWidget extends StatelessWidget {
     final height = contentHeight + (multiline ? 4 : 2) + 2 * borderWidth;
     final hintColor = dark ? const Color(0xffa0a0a0) : const Color(0xff757575);
     final editor = TextField(
+      contextMenuBuilder: RenderHost.of(context).textMenu,
       controller: state.controllerFor(field.key),
       focusNode: focus,
       style: textStyle,

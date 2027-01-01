@@ -252,7 +252,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
               },
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [SelectableText(instruction)],
+              children: [PircSelectableText(instruction)],
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -293,6 +293,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
           : _withReason
           ? SheetField(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('deny-reason'),
                 controller: _reason,
                 autofocus: true,
@@ -464,6 +465,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
           : _other
           ? SheetField(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('budget-amount'),
                 controller: _amount,
                 autofocus: true,

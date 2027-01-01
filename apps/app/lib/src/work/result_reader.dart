@@ -441,7 +441,7 @@ class _Body extends StatelessWidget {
       case 'code':
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: SelectableText(
+          child: PircSelectableText(
             artifact.content,
             style: PircType.monoCode.style(color: colors['code.text']),
           ),
@@ -458,7 +458,9 @@ class _Body extends StatelessWidget {
                 DataRow(
                   cells: [
                     for (var i = 0; i < columns.length; i++)
-                      DataCell(SelectableText(i < row.length ? row[i] : '')),
+                      DataCell(
+                        PircSelectableText(i < row.length ? row[i] : ''),
+                      ),
                   ],
                 ),
             ],

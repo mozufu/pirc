@@ -107,6 +107,7 @@ class _ModelPriceDialogState extends State<ModelPriceDialog> {
         children: [
           for (final rate in _rates)
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: ValueKey('model-price-$rate'),
               controller: _fields[rate],
               keyboardType: const TextInputType.numberWithOptions(

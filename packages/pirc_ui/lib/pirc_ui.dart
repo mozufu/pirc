@@ -36,6 +36,7 @@ export 'src/components/progress_ring.dart';
 export 'src/components/push_drawer.dart';
 export 'src/components/result_indicator.dart';
 export 'src/components/search_field.dart';
+export 'src/components/selectable.dart';
 export 'src/components/selection_toolbar.dart';
 export 'src/components/stats.dart';
 export 'src/components/status_banner.dart';

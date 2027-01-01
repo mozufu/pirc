@@ -695,7 +695,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             borderRadius: BorderRadius.circular(PircRadius.md),
           ),
           // Untrusted display text: plain, with hidden characters shown.
-          child: SelectableText(
+          child: PircSelectableText(
             plainText(view.summary),
             style: text.bodyMedium,
           ),
@@ -1008,7 +1008,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         Row(
           children: [
             Expanded(
-              child: SelectableText(
+              child: PircSelectableText(
                 approval.address.toString(),
                 key: const Key('update-approval-address'),
                 style: text.bodyMedium,

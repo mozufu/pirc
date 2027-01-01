@@ -206,6 +206,7 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
       ),
       if (reminder.choice == _Reminder.other)
         TextField(
+          contextMenuBuilder: pircTextMenu,
           key: Key('event-reminder-minutes-$index'),
           controller: reminder.custom,
           keyboardType: TextInputType.number,
@@ -278,6 +279,7 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
           children: [
             ...failureNotice(context),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('event-title'),
               controller: _title,
               decoration: InputDecoration(labelText: l10n.eventTitle),
@@ -333,11 +335,13 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
             ),
             ..._reminderRows(l10n),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('event-location'),
               controller: _location,
               decoration: InputDecoration(labelText: l10n.eventLocation),
             ),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const ValueKey('event-notes'),
               controller: _description,
               maxLines: 3,
@@ -471,12 +475,14 @@ class _EventWhenRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = TextField(
+      contextMenuBuilder: pircTextMenu,
       key: dateKey,
       controller: dateController,
       decoration: InputDecoration(labelText: dateLabel),
     );
     if (allDay) return date;
     final time = TextField(
+      contextMenuBuilder: pircTextMenu,
       key: timeKey,
       controller: timeController,
       decoration: InputDecoration(labelText: timeLabel),
@@ -610,11 +616,13 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
           children: [
             ...failureNotice(context),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('task-title'),
               controller: _title,
               decoration: InputDecoration(labelText: l10n.eventTitle),
             ),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('task-prompt'),
               controller: _prompt,
               maxLines: 4,
@@ -650,6 +658,7 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
             ),
             if (_repeat)
               TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const Key('task-cron'),
                 controller: _cron,
                 onChanged: (_) => setState(() {}),
@@ -660,6 +669,7 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
               )
             else
               TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const Key('task-at'),
                 controller: _at,
                 onChanged: (_) => setState(() {}),

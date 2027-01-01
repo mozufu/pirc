@@ -691,6 +691,7 @@ class _LookSheetState extends _EditState<_LookSheet> {
           children: [
             FormInputRow(
               field: TextField(
+                contextMenuBuilder: pircTextMenu,
                 key: const ValueKey('group-edit-name'),
                 controller: _name,
                 onChanged: (_) => setState(() {}),

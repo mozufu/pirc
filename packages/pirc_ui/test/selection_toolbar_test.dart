@@ -115,7 +115,7 @@ void main() {
         ),
         buttonItems: [
           ..._items(log),
-          ContextMenuButtonItem(
+          PircSelectionItem(
             label: 'Share with pot',
             onPressed: () => log.add('custom'),
           ),
@@ -332,5 +332,97 @@ void main() {
       find.byKey(const Key('pirc-selection-toolbar-surface')),
       findsNothing,
     );
+  });
+
+  testWidgets('the apps of the phone are a list behind More', (tester) async {
+    final log = <String>[];
+    await _pumpToolbar(
+      tester,
+      PircTextSelectionToolbar(
+        anchors: const TextSelectionToolbarAnchors(
+          primaryAnchor: Offset(180, 400),
+          secondaryAnchor: Offset(180, 430),
+        ),
+        buttonItems: [
+          ..._items(log),
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.lookUp,
+            onPressed: () => log.add('look up'),
+          ),
+          PircSelectionItem(
+            label: 'Share message',
+            onPressed: () => log.add('share'),
+          ),
+          for (var i = 1; i <= 10; i++)
+            ContextMenuButtonItem(
+              label: 'App $i',
+              onPressed: () => log.add('app $i'),
+            ),
+        ],
+      ),
+      size: const Size(375, 760),
+    );
+    for (final label in [
+      'Cut',
+      'Copy',
+      'Paste',
+      'Select all',
+      'Share message',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.textContaining('App '), findsNothing);
+
+    await tester.tap(find.byKey(const Key('selection-more')));
+    await tester.pumpAndSettle();
+    expect(log, isEmpty);
+    expect(find.text('Copy'), findsNothing);
+    expect(find.text('App 1'), findsOneWidget);
+    final surface = tester.getRect(
+      find.byKey(const Key('pirc-selection-toolbar-surface')),
+    );
+    expect(surface.top, greaterThanOrEqualTo(0));
+    expect(surface.bottom, lessThanOrEqualTo(760));
+    // The last one is reached by scrolling.
+    await tester.scrollUntilVisible(
+      find.text('App 10'),
+      60,
+      scrollable: find.descendant(
+        of: find.byType(PircTextSelectionToolbar),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.text('App 10'));
+    await tester.pump();
+    expect(log, ['app 10']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Copy of a selected part is confirmed', (tester) async {
+    final toast = PircToastController();
+    addTearDown(toast.dispose);
+    final log = <String>[];
+    await _pumpToolbar(
+      tester,
+      PircToastHost(
+        controller: toast,
+        copied: 'Copied',
+        child: PircTextSelectionToolbar(
+          anchors: const TextSelectionToolbarAnchors(
+            primaryAnchor: Offset(180, 200),
+          ),
+          buttonItems: _items(log),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Select all'));
+    await tester.pump();
+    expect(toast.current, isNull);
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+    expect(toast.current!.message, 'Copied');
+    expect(log, ['select all', 'copy']);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 }

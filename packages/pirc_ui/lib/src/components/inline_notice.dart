@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'selectable.dart';
 
 /// What an inline notice refers to: a refusal or failure, a result that is
 /// not known yet, or neutral information.
@@ -138,7 +139,7 @@ class PircReferenceText extends StatelessWidget {
   final TextAlign? textAlign;
 
   @override
-  Widget build(BuildContext context) => SelectableText(
+  Widget build(BuildContext context) => PircSelectableText(
     text,
     textAlign: textAlign,
     style: Theme.of(

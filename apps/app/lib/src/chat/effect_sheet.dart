@@ -703,7 +703,7 @@ class _Card extends ConsumerWidget {
             },
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [SelectableText(pretty, style: text.bodySmall)],
+            children: [PircSelectableText(pretty, style: text.bodySmall)],
           )
         : Padding(
             key: ValueKey('effect-args-${approval.id}'),
@@ -713,7 +713,7 @@ class _Card extends ConsumerWidget {
               spacing: 4,
               children: [
                 Text(l10n.effectRowArgs, style: text.labelMedium),
-                SelectableText(pretty, style: text.bodySmall),
+                PircSelectableText(pretty, style: text.bodySmall),
               ],
             ),
           );
@@ -737,6 +737,7 @@ class _Card extends ConsumerWidget {
     } else if (denying) {
       actions = SheetField(
         field: TextField(
+          contextMenuBuilder: pircTextMenu,
           key: const ValueKey('effect-deny-reason'),
           controller: reason,
           autofocus: true,

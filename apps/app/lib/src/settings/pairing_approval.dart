@@ -136,7 +136,7 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
             container: true,
             label: groups.map((group) => group.split('').join(' ')).join(', '),
             excludeSemantics: true,
-            child: SelectableText(
+            child: PircSelectableText(
               groups.join(' '),
               key: const Key('pairing-approval-code'),
               style: text.displayMedium?.copyWith(

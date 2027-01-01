@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -99,7 +100,7 @@ void main() {
         expect(gatewayOrigin(address), Uri.parse('$address/'));
         expect(
           tester
-              .widget<SelectableText>(
+              .widget<PircSelectableText>(
                 find.byKey(const Key('pair-phone-address')),
               )
               .data,

@@ -944,6 +944,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
                       vertical: PircSpacing.stackSm,
                     ),
                     child: TextField(
+                      contextMenuBuilder: pircTextMenu,
                       key: const ValueKey('project-checks-timeout'),
                       controller: _timeout,
                       enabled: editable,
@@ -1099,6 +1100,7 @@ class _ProjectCheckEditorDialogState extends State<ProjectCheckEditorDialog> {
         spacing: PircSpacing.stackMd,
         children: [
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const ValueKey('project-check-name'),
             controller: _name,
             autofocus: !editing,
@@ -1115,6 +1117,7 @@ class _ProjectCheckEditorDialogState extends State<ProjectCheckEditorDialog> {
             ),
           ),
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const ValueKey('project-check-command'),
             controller: _command,
             minLines: 2,

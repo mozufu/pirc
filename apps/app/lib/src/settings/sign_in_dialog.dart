@@ -259,7 +259,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
           container: true,
           label: spoken,
           excludeSemantics: true,
-          child: SelectableText(
+          child: PircSelectableText(
             value,
             key: ValueKey('sign-in-$kind'),
             maxLines: maxLines,
@@ -460,6 +460,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
       Semantics(
         label: message,
         child: TextField(
+          contextMenuBuilder: pircTextMenu,
           key: ValueKey('sign-in-answer-$id'),
           controller: field,
           autocorrect: false,

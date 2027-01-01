@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:html/dom.dart' as dom;
 
 import 'dart:ui' as ui;
@@ -25,6 +25,8 @@ class RenderHost {
     this.filePickerFor,
     this.documentRuntime,
     this.remoteTab,
+    this.textMenu = _platformTextMenu,
+    this.selectionMenu = _platformSelectionMenu,
   });
 
   /// The fetched document that [context] belongs to, if any. Implementations
@@ -52,6 +54,12 @@ class RenderHost {
   /// loading in place (the Web build). Null elsewhere.
   final RenderRemoteTab? remoteTab;
 
+  /// The menu of a text field of a document.
+  final EditableTextContextMenuBuilder textMenu;
+
+  /// The menu of a selected part of a document.
+  final SelectableRegionContextMenuBuilder selectionMenu;
+
   /// The host used where no [RenderHostScope] is in the tree.
   static RenderHost fallback = const RenderHost();
 
@@ -62,6 +70,16 @@ class RenderHost {
   RenderDocumentScope? documentScope(BuildContext context) =>
       documentScopeOf?.call(context);
 }
+
+Widget _platformTextMenu(BuildContext context, EditableTextState editable) =>
+    AdaptiveTextSelectionToolbar.editableText(editableTextState: editable);
+
+Widget _platformSelectionMenu(
+  BuildContext context,
+  SelectableRegionState region,
+) => AdaptiveTextSelectionToolbar.selectableRegion(
+  selectableRegionState: region,
+);
 
 /// How the Web build reaches a remote reference of content.
 class RenderRemoteTab {

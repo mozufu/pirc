@@ -369,6 +369,10 @@ class _PircToastHostState extends State<PircToastHost>
         ),
       ],
     );
-    return PircToastScope(controller: widget.controller, child: content);
+    return PircToastScope(
+      controller: widget.controller,
+      copied: widget.copied,
+      child: content,
+    );
   }
 }

@@ -12,6 +12,7 @@ import 'html_control_intrinsic.dart';
 import 'html_date_calendar.dart';
 import 'html_date_locale.dart';
 import 'html_date_validation.dart';
+import 'render_host.dart';
 
 export 'html_date_locale.dart' show NativeHtmlDateLocale;
 
@@ -899,6 +900,7 @@ class NativeHtmlDateInput extends StatelessWidget {
           child: SizedBox(
             width: metrics.segmentWidths[segment]!,
             child: TextField(
+              contextMenuBuilder: RenderHost.of(context).textMenu,
               key: ValueKey(
                 'native-html-date-segment-${control.key}-${segment.name}',
               ),

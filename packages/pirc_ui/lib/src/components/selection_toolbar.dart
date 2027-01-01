@@ -6,6 +6,13 @@ import 'package:flutter/services.dart';
 
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'pirc_toast.dart';
+
+/// An item of the app itself in a [PircTextSelectionToolbar], such as Share
+/// for the whole message. It is not put away under "More".
+class PircSelectionItem extends ContextMenuButtonItem {
+  const PircSelectionItem({required String super.label, super.onPressed});
+}
 
 /// The pirc-styled text selection toolbar.
 ///
@@ -15,6 +22,12 @@ import '../tokens.g.dart';
 /// order and actions (cut, copy, paste, select all, look up, search, share,
 /// delete, live text input, …), labels custom items by their provided label
 /// and wraps long rows inside the safe screen area instead of overflowing.
+///
+/// Only what belongs to the text is in sight: cut, copy, paste, select all,
+/// share and the app's own [PircSelectionItem]s. Android adds an item for each
+/// installed app that takes text; those and the platform's other items are a
+/// list behind "More".
+///
 /// When the anchor is near the top it flips below the selection, stays above
 /// the keyboard safe area and scrolls when a short window cannot show all
 /// rows.
@@ -23,7 +36,7 @@ import '../tokens.g.dart';
 /// item is focused). With focus elsewhere, another layer owns the key: the
 /// handler is local to the focused toolbar subtree, so stacked overlays never
 /// dismiss together.
-class PircTextSelectionToolbar extends StatelessWidget {
+class PircTextSelectionToolbar extends StatefulWidget {
   const PircTextSelectionToolbar({
     super.key,
     required this.anchors,
@@ -100,17 +113,68 @@ class PircTextSelectionToolbar extends StatelessWidget {
     }
   }
 
+  static bool _inSight(ContextMenuButtonItem item) =>
+      item is PircSelectionItem ||
+      switch (item.type) {
+        ContextMenuButtonType.cut ||
+        ContextMenuButtonType.copy ||
+        ContextMenuButtonType.paste ||
+        ContextMenuButtonType.selectAll ||
+        ContextMenuButtonType.share => true,
+        _ => false,
+      };
+
+  @override
+  State<PircTextSelectionToolbar> createState() =>
+      _PircTextSelectionToolbarState();
+}
+
+class _PircTextSelectionToolbarState extends State<PircTextSelectionToolbar> {
+  static const _listWidth = 280.0;
+  static const _listHeight = 6.5 * PircSize.touchTargetMin;
+
+  /// Whether the list behind "More" is open.
+  bool _more = false;
+
   @override
   Widget build(BuildContext context) {
+    final buttonItems = widget.buttonItems;
     if (buttonItems.isEmpty) return const SizedBox.shrink();
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>()!;
-    final labels = [for (final item in buttonItems) labelFor(context, item)];
+    final labels = [
+      for (final item in buttonItems)
+        PircTextSelectionToolbar.labelFor(context, item),
+    ];
     final enabledItems = [
       for (var i = 0; i < buttonItems.length; i++)
         if (labels[i].isNotEmpty) i,
     ];
     if (enabledItems.isEmpty) return const SizedBox.shrink();
+    final inSight = [
+      for (final index in enabledItems)
+        if (PircTextSelectionToolbar._inSight(buttonItems[index])) index,
+    ];
+    final hidden = [
+      for (final index in enabledItems)
+        if (!PircTextSelectionToolbar._inSight(buttonItems[index])) index,
+    ];
+    // Nothing to put them behind.
+    final list = _more || inSight.isEmpty;
+    _ToolbarButton button(int index, {required bool first}) => _ToolbarButton(
+      key: ValueKey('selection-item-${buttonItems[index].type.name}-$index'),
+      label: labels[index],
+      autofocus: widget.autofocusFirst && first,
+      wide: list,
+      onPressed: buttonItems[index].onPressed == null
+          ? null
+          : () {
+              if (buttonItems[index].type == ContextMenuButtonType.copy) {
+                PircToastScope.tellCopied(context);
+              }
+              buttonItems[index].onPressed!.call();
+            },
+    );
 
     final screen = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
@@ -125,12 +189,15 @@ class PircTextSelectionToolbar extends StatelessWidget {
     );
     final maxWidth = math.max(0.0, screen.width - insets.horizontal);
     final maxHeight = math.max(0.0, screen.height - insets.vertical);
-    final primary = anchors.primaryAnchor;
-    final secondary = anchors.secondaryAnchor ?? primary;
+    final primary = widget.anchors.primaryAnchor;
+    final secondary = widget.anchors.secondaryAnchor ?? primary;
     final localAdjustment = Offset(insets.left, insets.top);
 
     final toolbar = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+      constraints: BoxConstraints(
+        maxWidth: list ? math.min(maxWidth, _listWidth) : maxWidth,
+        maxHeight: list ? math.min(maxHeight, _listHeight) : maxHeight,
+      ),
       child: DecoratedBox(
         key: const Key('pirc-selection-toolbar-surface'),
         decoration: BoxDecoration(
@@ -143,24 +210,36 @@ class PircTextSelectionToolbar extends StatelessWidget {
           child: SingleChildScrollView(
             primary: false,
             padding: const EdgeInsets.all(2),
-            child: Wrap(
-              spacing: 2,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final index in enabledItems)
-                  _ToolbarButton(
-                    key: ValueKey(
-                      'selection-item-${buttonItems[index].type.name}-$index',
+            child: list
+                ? IntrinsicWidth(
+                    child: Column(
+                      key: const Key('selection-more-list'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final index in hidden)
+                          button(index, first: index == hidden.first),
+                      ],
                     ),
-                    label: labels[index],
-                    autofocus: autofocusFirst && index == enabledItems.first,
-                    onPressed: buttonItems[index].onPressed == null
-                        ? null
-                        : () => buttonItems[index].onPressed!.call(),
+                  )
+                : Wrap(
+                    spacing: 2,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final index in inSight)
+                        button(index, first: index == inSight.first),
+                      if (hidden.isNotEmpty)
+                        _ToolbarButton(
+                          key: const Key('selection-more'),
+                          label: MaterialLocalizations.of(
+                            context,
+                          ).moreButtonTooltip,
+                          autofocus: false,
+                          onPressed: () => setState(() => _more = true),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
         ),
       ),
@@ -179,7 +258,7 @@ class PircTextSelectionToolbar extends StatelessWidget {
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent &&
                 event.logicalKey == LogicalKeyboardKey.escape) {
-              final dismiss = onDismiss;
+              final dismiss = widget.onDismiss;
               if (dismiss != null) {
                 dismiss();
                 return KeyEventResult.handled;
@@ -190,7 +269,7 @@ class PircTextSelectionToolbar extends StatelessWidget {
           child: Semantics(
             container: true,
             explicitChildNodes: true,
-            label: semanticLabel,
+            label: widget.semanticLabel,
             child: FocusTraversalGroup(
               child: Material(type: MaterialType.transparency, child: toolbar),
             ),
@@ -254,8 +333,11 @@ class _ToolbarButton extends StatefulWidget {
     required this.label,
     required this.onPressed,
     required this.autofocus,
+    this.wide = false,
   });
 
+  /// A row of the list, whose words start at the left.
+  final bool wide;
   final String label;
   final VoidCallback? onPressed;
   final bool autofocus;
@@ -309,8 +391,12 @@ class _ToolbarButtonState extends State<_ToolbarButton> {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(
+            child: Align(
+              alignment: widget.wide
+                  ? AlignmentDirectional.centerStart
+                  : Alignment.center,
               widthFactor: 1,
+              heightFactor: widget.wide ? 1 : null,
               child: Text(
                 widget.label,
                 maxLines: 1,

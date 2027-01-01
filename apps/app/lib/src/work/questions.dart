@@ -553,6 +553,7 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
         body = const SizedBox.shrink();
       default:
         body = TextField(
+          contextMenuBuilder: pircTextMenu,
           key: Key('answer-${_q.id}'),
           controller: _text,
           enabled: enabled,

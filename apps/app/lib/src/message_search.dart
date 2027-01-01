@@ -1560,6 +1560,7 @@ class _MessageSearchBarState extends State<_MessageSearchBar> {
                 Expanded(
                   child: ImeKeyGuard(
                     child: TextField(
+                      contextMenuBuilder: pircTextMenu,
                       key: const ValueKey('message-search-field'),
                       controller: _text,
                       focusNode: _focus,

@@ -847,6 +847,7 @@ class _RenameDialogState extends State<_RenameDialog> {
     return AlertDialog(
       title: Text(l10n.actionRename),
       content: TextField(
+        contextMenuBuilder: pircTextMenu,
         key: const Key('rename-field'),
         controller: _controller,
         autofocus: true,

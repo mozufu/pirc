@@ -434,7 +434,9 @@ void main() {
     expect(find.byKey(const Key('pairing-help-copy-sheet')), findsOneWidget);
     expect(
       tester
-          .widget<SelectableText>(find.byKey(const Key('pairing-help-address')))
+          .widget<PircSelectableText>(
+            find.byKey(const Key('pairing-help-address')),
+          )
           .data,
       'https://github.com/mozufu/pirc/blob/main/docs/deploy/'
       'troubleshooting.md',

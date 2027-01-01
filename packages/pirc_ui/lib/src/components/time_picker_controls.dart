@@ -111,6 +111,7 @@ class _TimeInputField extends StatelessWidget {
           ),
         ),
         TextField(
+          contextMenuBuilder: pircTextMenu,
           key: fieldKey,
           controller: controller,
           focusNode: focusNode,

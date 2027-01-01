@@ -222,6 +222,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
               children: [
                 Expanded(
                   child: TextField(
+                    contextMenuBuilder: pircTextMenu,
                     key: const Key('browser-url'),
                     controller: _url,
                     enabled: live && mine,
@@ -409,6 +410,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
                 children: [
                   Expanded(
                     child: TextField(
+                      contextMenuBuilder: pircTextMenu,
                       key: const Key('browser-text'),
                       controller: _text,
                       // Typing handed to the browser can be a password: the

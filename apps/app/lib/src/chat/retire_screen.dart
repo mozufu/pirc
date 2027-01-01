@@ -763,6 +763,7 @@ class _DeleteConfirmSheetState extends State<_DeleteConfirmSheet> {
       onCancel: () => Navigator.pop(context, false),
       onConfirm: typed ? () => Navigator.pop(context, true) : null,
       child: TextField(
+        contextMenuBuilder: pircTextMenu,
         key: const ValueKey('retire-delete-name'),
         controller: _field,
         autofocus: true,

@@ -122,6 +122,7 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
               style: text.labelSmall?.copyWith(color: colors['text.muted']),
             ),
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('replace-key-field'),
               controller: _key,
               obscureText: true,

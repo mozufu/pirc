@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_render_document/pirc_render_document.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'document_media.dart';
 import 'platform/files.dart';
@@ -13,10 +14,12 @@ import 'platform/media.dart';
 /// carries the document runtime: chat content gets no top layer, no canvas
 /// and no script callbacks. macOS has no player: media stays a placeholder.
 RenderHost documentRenderHost({TargetPlatform? platform}) {
-  if ((platform ?? defaultTargetPlatform) != TargetPlatform.android) {
-    return const RenderHost(mediaBuilder: nativeLinkedMedia);
-  }
-  return RenderHost(mediaBuilder: _messageMedia);
+  final android = (platform ?? defaultTargetPlatform) == TargetPlatform.android;
+  return RenderHost(
+    mediaBuilder: android ? _messageMedia : nativeLinkedMedia,
+    textMenu: pircTextMenu,
+    selectionMenu: pircSelectionMenu,
+  );
 }
 
 /// The host for a fetched-document view: the document runtime (tier 3) and
@@ -30,6 +33,8 @@ RenderHost fetchedDocumentHost({
   documentRuntime: const NativeDocumentRuntime(),
   documentScopeOf: documentScopeOf,
   mediaBuilder: mediaBuilder,
+  textMenu: pircTextMenu,
+  selectionMenu: pircSelectionMenu,
 );
 
 const _scripts = ChannelScriptsPlatform();

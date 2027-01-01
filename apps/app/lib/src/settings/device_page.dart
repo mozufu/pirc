@@ -106,6 +106,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
         PircInvalidShake(
           controller: _nameShake,
           child: TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('this-device-name'),
             controller: _name,
             autofocus: false,

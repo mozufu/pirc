@@ -76,7 +76,7 @@ class ContextPanel extends ConsumerWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(12),
-                    child: SelectableText(
+                    child: PircSelectableText(
                       '${section['text']}',
                       style: PircType.monoCode.style(
                         color: colors['code.text'],

@@ -425,6 +425,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
         field(
           'id',
           TextField(
+            contextMenuBuilder: pircTextMenu,
             key: const Key('provider-id'),
             controller: _id,
             autocorrect: false,
@@ -449,6 +450,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
           field(
             'url',
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('provider-base-url'),
               controller: _baseUrl,
               keyboardType: TextInputType.url,
@@ -472,6 +474,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
           field(
             'key',
             TextField(
+              contextMenuBuilder: pircTextMenu,
               key: const Key('provider-api-key'),
               controller: _key,
               obscureText: true,

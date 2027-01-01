@@ -310,6 +310,7 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
     final field = KeyedSubtree(
       key: _fieldKey,
       child: TextField(
+        contextMenuBuilder: pircTextMenu,
         key: const ValueKey('list-search-field'),
         controller: _controller,
         focusNode: _focus,
