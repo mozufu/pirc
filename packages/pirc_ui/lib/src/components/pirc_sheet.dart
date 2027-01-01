@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import '../transitions.dart';
 import 'buttons.dart';
 import 'select_menu_overlay.dart';
 
@@ -464,7 +465,7 @@ class _PircSheetCloseButtonState extends State<PircSheetCloseButton> {
 /// button dismiss with `null`; content can pop a value with the sheet's
 /// navigator context.
 ///
-/// Motion follows [PircMotionPolicy]: full slide + fade, a 150 ms linear fade
+/// Motion follows [PircMotionPolicy]: a slide from the bottom, a 150 ms linear fade
 /// only under reduced motion, and an instant change when off; platform
 /// `disableAnimations` takes priority over the app's full preference.
 Future<T?> showPircSheet<T>(
@@ -524,7 +525,7 @@ const double _sheetMaxWidth = 640;
 /// its actions stay reachable; a taller title scrolls in place.
 const double _sheetMaxHeaderHeightRatio = 0.4;
 
-class _PircSheetRoute<T> extends PopupRoute<T> {
+class _PircSheetRoute<T> extends PopupRoute<T> with PircOverlayRoute<T> {
   _PircSheetRoute({
     required this.builder,
     required this.title,
@@ -541,7 +542,7 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
     required this.contentPadding,
     required PircMotionPolicy policy,
     super.settings,
-  }) : _level = policy.level;
+  }) : initialLevel = policy.level;
 
   final WidgetBuilder builder;
   final String? title;
@@ -556,7 +557,8 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
   final bool useSafeArea;
   final double maxHeightRatio;
   final EdgeInsetsGeometry? contentPadding;
-  PircMotionLevel _level;
+  @override
+  final PircMotionLevel initialLevel;
 
   @override
   bool get opaque => false;
@@ -578,62 +580,7 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
   String? get barrierLabel => dismissLabel;
 
   @override
-  Curve get barrierCurve =>
-      _level == PircMotionLevel.full ? PircMotion.ease : Curves.linear;
-
-  @override
-  Duration get transitionDuration => switch (_level) {
-    PircMotionLevel.full => PircMotion.enter,
-    PircMotionLevel.reduced => PircMotion.fast,
-    PircMotionLevel.off => Duration.zero,
-  };
-
-  @override
-  Duration get reverseTransitionDuration => switch (_level) {
-    PircMotionLevel.full => PircMotion.exit,
-    PircMotionLevel.reduced => PircMotion.fast,
-    PircMotionLevel.off => Duration.zero,
-  };
-
-  @override
-  AnimationController createAnimationController() {
-    return AnimationController(
-      duration: transitionDuration,
-      reverseDuration: reverseTransitionDuration,
-      debugLabel: 'PircSheetRoute',
-      vsync: navigator!,
-      // Reduced motion is our own 150 ms linear fade, not the framework's
-      // shortened controller duration for platform disableAnimations.
-      animationBehavior: AnimationBehavior.preserve,
-    );
-  }
-
-  void _syncMotion(PircMotionLevel level) {
-    if (level == _level) return;
-    _level = level;
-    final c = controller;
-    if (c == null) return;
-    c.duration = transitionDuration;
-    c.reverseDuration = reverseTransitionDuration;
-    if (c.status == AnimationStatus.forward) {
-      if (level == PircMotionLevel.off) {
-        c.value = 1;
-      } else {
-        c.animateTo(1, duration: transitionDuration, curve: Curves.linear);
-      }
-    } else if (c.status == AnimationStatus.reverse) {
-      if (level == PircMotionLevel.off) {
-        c.value = 0;
-      } else {
-        c.animateBack(
-          0,
-          duration: reverseTransitionDuration,
-          curve: Curves.linear,
-        );
-      }
-    }
-    changedInternalState();
-  }
+  PircTransition get transition => PircTransition.sheet;
 
   @override
   Widget buildPage(
@@ -674,27 +621,14 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
                 maxWidth: _sheetMaxWidth,
                 maxHeight: usableHeight * maxHeightRatio,
               ),
-              child: SizedBox(width: double.infinity, child: sheet),
+              child: sliding(
+                animation,
+                SizedBox(width: double.infinity, child: sheet),
+              ),
             ),
           ),
         );
       },
-    );
-  }
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return PircOverlayTransition(
-      animation: animation,
-      kind: PircOverlayMotionKind.sheet,
-      initialLevel: _level,
-      onLevelChanged: _syncMotion,
-      child: child,
     );
   }
 }

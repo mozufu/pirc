@@ -52,3 +52,4 @@ export 'src/motion.dart';
 export 'src/theme.dart';
 export 'src/token_types.dart';
 export 'src/tokens.g.dart';
+export 'src/transitions.dart';

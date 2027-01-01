@@ -634,133 +634,144 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(Bubble)).height, closeTo(opened, 0.01));
   });
-  testWidgets('the message menu opens near the bubble, keeps it still, '
-      'highlights touch selection, grows from the message and fades out', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      _ReadingHost(
-        text: 'Hello world',
-        onCopyWhole: () {},
-        copyWholeLabel: 'Copy whole message',
-        shareLabel: 'Share message',
-        onShareWhole: () {},
-      ),
-      size: const Size(700, 900),
-    );
-    final colors = PircTheme.colors(Brightness.light);
-    final bubble = find.byType(Bubble);
-    final bodyText = find.text('Hello world');
-    final messageRect = tester.getRect(bubble);
-    final textRect = tester.getRect(bodyText);
-    final anchor = tester.getRect(find.byType(PircMessageActions));
-    final menu = find.byKey(const ValueKey('pirc-select-menu'));
+  testWidgets(
+    'the message menu opens near the bubble, keeps it still, '
+    'highlights touch selection, grows from the message and goes back the same way',
+    (tester) async {
+      await _pump(
+        tester,
+        _ReadingHost(
+          text: 'Hello world',
+          onCopyWhole: () {},
+          copyWholeLabel: 'Copy whole message',
+          shareLabel: 'Share message',
+          onShareWhole: () {},
+        ),
+        size: const Size(700, 900),
+      );
+      final colors = PircTheme.colors(Brightness.light);
+      final bubble = find.byType(Bubble);
+      final bodyText = find.text('Hello world');
+      final messageRect = tester.getRect(bubble);
+      final textRect = tester.getRect(bodyText);
+      final anchor = tester.getRect(find.byType(PircMessageActions));
+      final menu = find.byKey(const ValueKey('pirc-select-menu'));
 
-    final gesture = await _beginLongPressMenu(tester, bodyText);
-    await gesture.up();
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('pirc-message-selection-highlight')),
-      findsNothing,
-    );
-    await tester.pump(const Duration(milliseconds: 75));
+      final gesture = await _beginLongPressMenu(tester, bodyText);
+      await gesture.up();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('pirc-message-selection-highlight')),
+        findsNothing,
+      );
+      await tester.pump(const Duration(milliseconds: 75));
 
-    expect(menu, findsOneWidget);
-    expect(find.byKey(const ValueKey('pirc-select-sheet')), findsNothing);
-    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-    expect(tester.getRect(bubble), messageRect);
-    expect(tester.getRect(bodyText), textRect);
-    expect(
-      find.descendant(
-        of: find.byType(PircMessageActions),
-        matching: find.byType(Transform),
-      ),
-      findsNothing,
-    );
+      expect(menu, findsOneWidget);
+      expect(find.byKey(const ValueKey('pirc-select-sheet')), findsNothing);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      expect(tester.getRect(bubble), messageRect);
+      expect(tester.getRect(bodyText), textRect);
+      expect(
+        find.descendant(
+          of: find.byType(PircMessageActions),
+          matching: find.byType(Transform),
+        ),
+        findsNothing,
+      );
 
-    final midBackground = _selectionHighlight(tester);
-    expect(midBackground.a, greaterThan(0));
-    expect(midBackground.a, lessThan(colors['fill.active']!.a));
-    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
+      final midBackground = _selectionHighlight(tester);
+      expect(midBackground.a, greaterThan(0));
+      expect(midBackground.a, lessThan(colors['fill.active']!.a));
+      expect(
+        find.byKey(const ValueKey('pirc-message-focus-ring')),
+        findsNothing,
+      );
 
-    final opacity = _menuOpacity(tester, menu)!;
-    expect(opacity, greaterThan(0));
-    expect(opacity, lessThan(1));
-    final menuTransform = tester.widget<Transform>(
-      find.ancestor(of: menu, matching: find.byType(Transform)).first,
-    );
-    expect(menuTransform.origin!.dx, closeTo(anchor.center.dx, 1));
-    expect(menuTransform.origin!.dy, closeTo(anchor.center.dy, 1));
-    final midScale = menuTransform.transform.storage[0];
-    expect(midScale, lessThan(1));
-    expect(midScale, greaterThan(0.9));
-    final midMenuCenter = tester.getRect(menu).center;
+      final opacity = _menuOpacity(tester, menu)!;
+      expect(opacity, greaterThan(0));
+      expect(opacity, lessThan(1));
+      final menuTransform = tester.widget<Transform>(
+        find.ancestor(of: menu, matching: find.byType(Transform)).first,
+      );
+      expect(menuTransform.origin!.dx, closeTo(anchor.center.dx, 1));
+      expect(menuTransform.origin!.dy, closeTo(anchor.center.dy, 1));
+      final midScale = menuTransform.transform.storage[0];
+      expect(midScale, lessThan(1));
+      expect(midScale, greaterThan(0.9));
+      final midMenuCenter = tester.getRect(menu).center;
 
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('pirc-message-selection-highlight')),
-      findsOneWidget,
-    );
-    expect(_selectionHighlight(tester), colors['fill.active']);
-    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
-    expect(tester.getRect(bubble), messageRect);
-    expect(tester.getRect(bodyText), textRect);
-    final menuRect = tester.getRect(menu);
-    expect(
-      (midMenuCenter - anchor.center).distance,
-      lessThan((menuRect.center - anchor.center).distance),
-    );
-    final bubbleRect = tester.getRect(bubble);
-    final distance = menuRect.top >= bubbleRect.bottom
-        ? menuRect.top - bubbleRect.bottom
-        : bubbleRect.top - menuRect.bottom;
-    expect(distance, lessThan(48));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('pirc-message-selection-highlight')),
+        findsOneWidget,
+      );
+      expect(_selectionHighlight(tester), colors['fill.active']);
+      expect(
+        find.byKey(const ValueKey('pirc-message-focus-ring')),
+        findsNothing,
+      );
+      expect(tester.getRect(bubble), messageRect);
+      expect(tester.getRect(bodyText), textRect);
+      final menuRect = tester.getRect(menu);
+      expect(
+        (midMenuCenter - anchor.center).distance,
+        lessThan((menuRect.center - anchor.center).distance),
+      );
+      final bubbleRect = tester.getRect(bubble);
+      final distance = menuRect.top >= bubbleRect.bottom
+          ? menuRect.top - bubbleRect.bottom
+          : bubbleRect.top - menuRect.bottom;
+      expect(distance, lessThan(48));
 
-    final barrier = tester
-        .widgetList<ModalBarrier>(find.byType(ModalBarrier))
-        .map((barrier) => barrier.color)
-        .whereType<Color>()
-        .toList();
-    expect(barrier, isNotEmpty);
-    expect(
-      barrier.any((color) => color.a > 0 && color.a < colors['scrim']!.a),
-      isTrue,
-    );
+      final barrier = tester
+          .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+          .map((barrier) => barrier.color)
+          .whereType<Color>()
+          .toList();
+      expect(barrier, isNotEmpty);
+      expect(
+        barrier.any((color) => color.a > 0 && color.a < colors['scrim']!.a),
+        isTrue,
+      );
 
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 75));
-    expect(menu, findsOneWidget);
-    expect(_menuOpacity(tester, menu), greaterThan(0));
-    expect(_menuOpacity(tester, menu), lessThan(1));
-    expect(
-      find.ancestor(of: menu, matching: find.byType(Transform)),
-      findsNothing,
-    );
-    expect(tester.getRect(menu), menuRect);
-    expect(tester.getRect(bodyText), textRect);
-    expect(
-      find.descendant(
-        of: find.byType(PircMessageActions),
-        matching: find.byType(Transform),
-      ),
-      findsNothing,
-    );
-    final exitingBackground = _selectionHighlight(tester);
-    expect(exitingBackground.a, greaterThan(0));
-    expect(exitingBackground.a, lessThan(colors['fill.active']!.a));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(menu, findsOneWidget);
+      expect(_menuOpacity(tester, menu), greaterThan(0));
+      expect(_menuOpacity(tester, menu), lessThan(1));
+      expect(
+        find.ancestor(of: menu, matching: find.byType(Transform)),
+        findsOneWidget,
+      );
+      // It goes the way it came: a little smaller, towards the message.
+      expect(tester.getRect(menu).width, lessThan(menuRect.width));
+      expect(tester.getRect(bodyText), textRect);
+      expect(
+        find.descendant(
+          of: find.byType(PircMessageActions),
+          matching: find.byType(Transform),
+        ),
+        findsNothing,
+      );
+      final exitingBackground = _selectionHighlight(tester);
+      expect(exitingBackground.a, greaterThan(0));
+      expect(exitingBackground.a, lessThan(colors['fill.active']!.a));
 
-    await tester.pumpAndSettle();
-    expect(menu, findsNothing);
-    expect(
-      find.byKey(const ValueKey('pirc-message-selection-highlight')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
-    expect(tester.getRect(bubble), messageRect);
-    expect(tester.getRect(bodyText), textRect);
-  });
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(
+        find.byKey(const ValueKey('pirc-message-selection-highlight')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pirc-message-focus-ring')),
+        findsNothing,
+      );
+      expect(tester.getRect(bubble), messageRect);
+      expect(tester.getRect(bodyText), textRect);
+    },
+  );
 
   testWidgets('touch selection highlights only the Chat bubble shape and '
       'never wraps the avatar with a focus ring', (tester) async {
@@ -848,7 +859,7 @@ void main() {
   });
 
   testWidgets('desktop right click opens a simpler anchored menu with no '
-      'selection emphasis or scrim and fades in and out', (tester) async {
+      'selection emphasis or scrim', (tester) async {
     final focus = FocusNode(debugLabel: 'message');
     addTearDown(focus.dispose);
     await _pump(
@@ -878,7 +889,7 @@ void main() {
     expect(_menuOpacity(tester, menu), lessThan(1));
     expect(
       find.ancestor(of: menu, matching: find.byType(Transform)),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey('pirc-message-selection-highlight')),
@@ -903,7 +914,7 @@ void main() {
     expect(_menuOpacity(tester, menu), lessThan(1));
     expect(
       find.ancestor(of: menu, matching: find.byType(Transform)),
-      findsNothing,
+      findsOneWidget,
     );
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
@@ -1188,8 +1199,8 @@ void main() {
     expect(find.text('Share message'), findsNothing);
   });
 
-  testWidgets('a narrow window with too little room uses the pirc sheet and '
-      'fades it out on exit', (tester) async {
+  testWidgets('a narrow window with too little room uses the pirc sheet, '
+      'which goes down as it came', (tester) async {
     await _pump(
       tester,
       _ReadingHost(
@@ -1212,12 +1223,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(sheet, findsOneWidget);
-    expect(_menuOpacity(tester, sheet), greaterThan(0));
-    expect(_menuOpacity(tester, sheet), lessThan(1));
-    expect(
-      find.ancestor(of: sheet, matching: find.byType(FractionalTranslation)),
-      findsNothing,
-    );
+    expect(_menuOpacity(tester, sheet), 1);
+    expect(tester.getTopLeft(sheet).dy, greaterThan(200 - 200 * 0.86));
+    expect(tester.getRect(sheet).bottom, greaterThan(210));
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
   });

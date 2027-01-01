@@ -15,6 +15,7 @@ import '../diagnostics/shown_error.dart';
 import '../diagnostics/startup_timings.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
+import '../route_transition.dart';
 import '../settings/settings_widgets.dart';
 import 'app_update_tile.dart';
 import 'security_tag.dart';
@@ -132,10 +133,13 @@ class AboutPage extends ConsumerWidget {
             GroupedRow(
               title: l10n.aboutLicences,
               trailing: const SettingsChevron(),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: l10n.appTitle,
-                applicationVersion: appVersion,
+              onTap: () => pushPircPage<void>(
+                context,
+                'licences',
+                LicensePage(
+                  applicationName: l10n.appTitle,
+                  applicationVersion: appVersion,
+                ),
               ),
             ),
           ],

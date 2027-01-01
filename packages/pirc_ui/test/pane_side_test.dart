@@ -315,8 +315,8 @@ void main() {
         // The rail is covered by the same scrim and interception range.
         expect(_ignoringPointer(tester, find.text('Work')), isTrue);
 
-        await tester.pump(const Duration(milliseconds: 150));
-        final progress = PircMotion.enterCurve.transform(0.5);
+        await tester.pump(PircMotion.pageIn ~/ 2);
+        final progress = PircMotion.pageCurve.transform(0.5);
         expect(
           _panelLeft(tester),
           closeTo(700 - 440 + (1 - progress) * 440, 0.3),
@@ -396,8 +396,8 @@ void main() {
 
         host.setSide(null);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        final progress = PircMotion.exitCurve.transform(0.5);
+        await tester.pump(PircMotion.pageOut ~/ 2);
+        final progress = PircMotion.pageCurve.transform(0.5);
         expect(_panelLeft(tester), closeTo(260 + progress * 440, 0.3));
         expect(
           _scrimAmount(tester, Brightness.light),

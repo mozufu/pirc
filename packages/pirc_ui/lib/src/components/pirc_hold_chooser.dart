@@ -8,6 +8,7 @@ import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import '../transitions.dart';
 import 'buttons.dart';
 
 /// One stop of a [PircHoldChooser].
@@ -142,7 +143,7 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
     if (policy.isOff) {
       _enter.value = 1;
     } else {
-      _enter.duration = policy.transition(PircMotion.fast);
+      _enter.duration = PircTransition.menu.duration(policy.level);
       _enter.forward(from: 0);
     }
     widget.onOpenChanged?.call(true);
@@ -190,7 +191,7 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
     super.initState();
     _enter = AnimationController(
       vsync: this,
-      duration: PircMotion.fast,
+      duration: PircMotion.pageIn,
       animationBehavior: AnimationBehavior.preserve,
     );
   }
@@ -364,11 +365,11 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
     final trackLeft = anchor.center.dx - _Geometry.trackWidth / 2;
     final fade = CurvedAnimation(
       parent: _enter,
-      curve: policy.transitionCurve(PircMotion.ease),
+      curve: policy.transitionCurve(PircMotion.pageCurve),
     );
     Widget grow(Widget child) => policy.moves
         ? ScaleTransition(
-            scale: Tween(begin: 0.85, end: 1.0).animate(fade),
+            scale: Tween(begin: pircOverlayScale, end: 1.0).animate(fade),
             alignment: Alignment(
               2 * anchor.center.dx / size.width - 1,
               2 * geometry.trackBottom / size.height - 1,

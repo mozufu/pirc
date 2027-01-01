@@ -99,7 +99,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   /// Shows a dialog that saves to the Gateway itself, then reads the
   /// providers again.
   Future<void> _open(WidgetBuilder dialog) async {
-    final outcome = await showDialog<ProviderDialogOutcome>(
+    final outcome = await showPircDialog<ProviderDialogOutcome>(
+      form: true,
       context: context,
       builder: dialog,
     );
@@ -155,7 +156,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   });
 
   Future<void> _signIn(Map o) async {
-    final explain = await showDialog<bool>(
+    final explain = await showPircDialog<bool>(
+      form: true,
       context: context,
       builder: (_) => SignInDialog(
         providerId: '${o['id']}',

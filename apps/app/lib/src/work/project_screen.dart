@@ -622,7 +622,7 @@ class _RulesState extends ConsumerState<_Rules> {
 /// Opens a project-side form dialog. The one route keeps both the new-project
 /// form and the check editor in the shared [PircFormDialog].
 Future<T?> _projectForm<T>(BuildContext context, WidgetBuilder builder) =>
-    showDialog<T>(context: context, builder: builder);
+    showPircDialog<T>(form: true, context: context, builder: builder);
 
 Future<ProjectCheckEditResult?> _editProjectCheck(
   BuildContext context,

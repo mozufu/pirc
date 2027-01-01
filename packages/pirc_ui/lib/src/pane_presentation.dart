@@ -437,6 +437,10 @@ extension _PanePresentation on _AdaptiveScaffoldState {
   Widget _buildSlideBody(BuildContext context, PircLayout layout) {
     final fullPage = _isFullPageSide(layout);
     final sideCovers = fullPage && widget.side != null;
+    // The page goes back a little under a side page, as under any other page.
+    final covered = fullPage && _sideMounted && _currentPolicy.moves
+        ? _sideProgress.clamp(0.0, 1.0)
+        : 0.0;
     final slide = _PircPaneVisibility(
       visible: !sideCovers,
       child: ExcludeSemantics(
@@ -456,7 +460,19 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned.fill(child: slide),
+        Positioned.fill(
+          child: FractionalTranslation(
+            translation: Offset(-PircGeometry.pageRetreatRatio * covered, 0),
+            child: slide,
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(
+              color: _scrimColor(PircColorTokens.of(context), covered),
+            ),
+          ),
+        ),
         if (fullPage) Positioned.fill(child: _buildFullPageSideLayer(layout)),
       ],
     );

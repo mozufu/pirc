@@ -274,8 +274,8 @@ class _PushDrawerState extends State<PushDrawer>
     _animationTarget = target;
     final policy = _currentPolicy;
     final (fullDuration, fullCurve) = switch (kind) {
-      _DrawerMotion.enter => (PircMotion.enter, PircMotion.enterCurve),
-      _DrawerMotion.exit => (PircMotion.exit, PircMotion.exitCurve),
+      _DrawerMotion.enter => (PircMotion.pageIn, PircMotion.pageCurve),
+      _DrawerMotion.exit => (PircMotion.pageOut, PircMotion.pageCurve),
       _DrawerMotion.cancel => (PircMotion.standard, PircMotion.ease),
     };
     final duration = policy.transition(fullDuration);

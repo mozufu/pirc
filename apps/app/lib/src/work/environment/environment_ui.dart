@@ -329,7 +329,7 @@ class _WorkspaceSheet extends ConsumerWidget {
                 leading: const Icon(LucideIcons.plus, size: 18),
                 title: Text(l10n.envAddFolder),
                 onTap: () async {
-                  final added = await showDialog<(String, String)>(
+                  final added = await showPircDialog<(String, String)>(
                     context: context,
                     builder: (_) => const _GrantDialog(),
                   );
@@ -359,7 +359,7 @@ class _WorkspaceSheet extends ConsumerWidget {
           title: Text(l10n.envSwitch),
           enabled: controls && !env.transitioning,
           onTap: () async {
-            final target = await showDialog<WorkspaceInfo>(
+            final target = await showPircDialog<WorkspaceInfo>(
               context: context,
               builder: (dialog) => SimpleDialog(
                 title: Text(l10n.envSwitchTo),

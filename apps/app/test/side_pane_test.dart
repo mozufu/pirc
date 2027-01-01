@@ -419,7 +419,7 @@ void main() {
   });
 
   group('portrait side motion', () {
-    appTest('700: enter and exit use enter/exit with the scrim over the rail '
+    appTest('700: it comes and goes the same way, with the scrim over the rail '
         'and block pass-through while closing', (tester) async {
       final (_, container) = await _pumpGroup(
         tester,
@@ -436,14 +436,14 @@ void main() {
 
       container.read(routerProvider).go(_info);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
-      final entering = PircMotion.enterCurve.transform(0.5);
+      await tester.pump(PircMotion.pageIn ~/ 2);
+      final entering = PircMotion.pageCurve.transform(0.5);
       final enteringSide = _panelRect(tester);
       expect(enteringSide.width, closeTo(440, 0.5));
       expect(
         enteringSide.left,
         closeTo(700 - 440 * entering, 0.5),
-        reason: 'enter uses enterCurve over 300 ms',
+        reason: 'it comes in over 250 ms',
       );
       expect(
         tester.getRect(find.byType(GroupConversationScreen)),
@@ -459,14 +459,14 @@ void main() {
       // Dismissing over the rail starts the 200 ms exit.
       await tester.tapAt(const Offset(10, 450));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final exiting = PircMotion.exitCurve.transform(0.5);
+      await tester.pump(PircMotion.pageOut ~/ 2);
+      final exiting = PircMotion.pageCurve.transform(0.5);
       final exitingSide = _panelRect(tester);
       expect(exitingSide.width, closeTo(440, 0.5));
       expect(
         exitingSide.left,
         closeTo(260 + 440 * exiting, 0.5),
-        reason: 'exit uses exitCurve over 200 ms',
+        reason: 'it goes the same way over 200 ms',
       );
       expect(_scrimAlpha(tester), closeTo(token.a * (1 - exiting), 0.01));
       expect(find.byKey(PircSideKeys.panel), findsOneWidget);

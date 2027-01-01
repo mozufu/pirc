@@ -51,6 +51,16 @@ double? _sheetOpacity(WidgetTester tester) {
   return tester.widget<Opacity>(opacities.first).opacity;
 }
 
+/// How far the sheet is moved, in parts of its own size.
+Offset _sheetOffset(WidgetTester tester) => tester
+    .widget<FractionalTranslation>(
+      find.ancestor(
+        of: find.byKey(_sheetKey),
+        matching: find.byType(FractionalTranslation),
+      ),
+    )
+    .translation;
+
 ModalRoute<dynamic> _sheetRoute(WidgetTester tester) =>
     ModalRoute.of(tester.element(find.byKey(_sheetKey)))!;
 
@@ -174,13 +184,7 @@ void main() {
     expect(_sheetRoute(tester).reverseTransitionDuration, Duration.zero);
     expect(_sheetRoute(tester).transitionDuration, Duration.zero);
     expect(_sheetOpacity(tester), 1);
-    expect(
-      find.ancestor(
-        of: find.byKey(_sheetKey),
-        matching: find.byType(FractionalTranslation),
-      ),
-      findsNothing,
-    );
+    expect(_sheetOffset(tester), Offset.zero);
     await tester.tap(find.byTooltip('關閉'));
     await tester.pump();
     expect(find.byKey(_sheetKey), findsNothing);
@@ -205,13 +209,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 75));
     expect(find.byKey(_sheetKey), findsOneWidget);
     expect(_sheetOpacity(tester), closeTo(0.5, 0.1));
-    expect(
-      find.ancestor(
-        of: find.byKey(_sheetKey),
-        matching: find.byType(FractionalTranslation),
-      ),
-      findsNothing,
-    );
+    expect(_sheetOffset(tester), Offset.zero);
     await tester.pumpAndSettle();
     expect(_sheetOpacity(tester), 1);
     expect(
@@ -238,13 +236,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 75));
     expect(find.byKey(_sheetKey), findsOneWidget);
     expect(_sheetOpacity(tester), closeTo(0.5, 0.15));
-    expect(
-      find.ancestor(
-        of: find.byKey(_sheetKey),
-        matching: find.byType(FractionalTranslation),
-      ),
-      findsNothing,
-    );
+    expect(_sheetOffset(tester), Offset.zero);
     await tester.pump(const Duration(milliseconds: 85));
     await tester.pump();
     expect(find.byKey(_sheetKey), findsNothing);

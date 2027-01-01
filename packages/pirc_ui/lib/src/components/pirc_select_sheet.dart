@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import '../transitions.dart';
 import 'pirc_sheet.dart';
 import 'select_menu_overlay.dart';
 import 'select_option_row.dart';
@@ -200,7 +201,6 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
   Color? scrimColor,
 
   /// Whether the sheet keeps its entrance but exits with a pure fade.
-  bool fadeExit = false,
   bool Function(T value)? canSelect,
 }) {
   final colors = PircColorTokens.of(context);
@@ -219,7 +219,6 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
     dismissible: barrierDismissible,
     dismissLabel: resolvedBarrier,
     showHandle: showHandle,
-    fadeExit: fadeExit,
     canSelect: canSelect,
     policy: policy,
   );
@@ -227,7 +226,8 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
   return route.result;
 }
 
-class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
+class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>>
+    with PircOverlayRoute<PircSelectResult<T>> {
   _PircSelectSheetRoute({
     required this.options,
     required this.value,
@@ -238,10 +238,9 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.dismissible,
     required this.dismissLabel,
     required this.showHandle,
-    required this.fadeExit,
     required this.canSelect,
     required PircMotionPolicy policy,
-  }) : _level = policy.level;
+  }) : initialLevel = policy.level;
 
   final List<PircSelectOption<T>> options;
   final T? value;
@@ -252,9 +251,9 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final bool dismissible;
   final String dismissLabel;
   final bool showHandle;
-  final bool fadeExit;
   final bool Function(T value)? canSelect;
-  PircMotionLevel _level;
+  @override
+  final PircMotionLevel initialLevel;
   final Completer<PircSelectResult<T>> _result =
       Completer<PircSelectResult<T>>();
   bool _finishing = false;
@@ -301,62 +300,7 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
   String? get barrierLabel => dismissLabel;
 
   @override
-  Curve get barrierCurve =>
-      _level == PircMotionLevel.full ? PircMotion.ease : Curves.linear;
-
-  @override
-  Duration get transitionDuration => switch (_level) {
-    PircMotionLevel.full => PircMotion.enter,
-    PircMotionLevel.reduced => PircMotion.fast,
-    PircMotionLevel.off => Duration.zero,
-  };
-
-  @override
-  Duration get reverseTransitionDuration => switch (_level) {
-    PircMotionLevel.full => PircMotion.exit,
-    PircMotionLevel.reduced => PircMotion.fast,
-    PircMotionLevel.off => Duration.zero,
-  };
-
-  @override
-  AnimationController createAnimationController() {
-    return AnimationController(
-      duration: transitionDuration,
-      reverseDuration: reverseTransitionDuration,
-      debugLabel: 'PircSelectSheetRoute',
-      vsync: navigator!,
-      // Reduced motion is our own 150 ms linear fade, not the framework's
-      // shortened controller duration for platform disableAnimations.
-      animationBehavior: AnimationBehavior.preserve,
-    );
-  }
-
-  void _syncMotion(PircMotionLevel level) {
-    if (level == _level) return;
-    _level = level;
-    final c = controller;
-    if (c == null) return;
-    c.duration = transitionDuration;
-    c.reverseDuration = reverseTransitionDuration;
-    if (c.status == AnimationStatus.forward) {
-      if (level == PircMotionLevel.off) {
-        c.value = 1;
-      } else {
-        c.animateTo(1, duration: transitionDuration, curve: Curves.linear);
-      }
-    } else if (c.status == AnimationStatus.reverse) {
-      if (level == PircMotionLevel.off) {
-        c.value = 0;
-      } else {
-        c.animateBack(
-          0,
-          duration: reverseTransitionDuration,
-          curve: Curves.linear,
-        );
-      }
-    }
-    changedInternalState();
-  }
+  PircTransition get transition => PircTransition.sheet;
 
   @override
   Widget buildPage(
@@ -392,29 +336,12 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
                       (mq.size.height - mq.viewInsets.bottom) *
                       _sheetMaxHeightRatio,
                 ),
-                child: sheet,
+                child: sliding(animation, sheet),
               ),
             ),
           ),
         );
       },
-    );
-  }
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return PircOverlayTransition(
-      animation: animation,
-      kind: PircOverlayMotionKind.sheet,
-      initialLevel: _level,
-      onLevelChanged: _syncMotion,
-      fadeExit: fadeExit,
-      child: child,
     );
   }
 }

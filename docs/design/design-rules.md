@@ -106,8 +106,9 @@ All rules refer to semantic names in `tokens.json` and component names in
 
 ### A6. Animation (F updated)
 
-1. Times and curves only from `tokens.json` `motion`: enter 300, exit 200, standard
-   250, fast 150, react 450 (spring, small elements only), eyeMorph 320.
+1. Times and curves only from `tokens.json` `motion`: pageIn 250 and pageOut 200 with
+   the curve `page` for pages and overlays (`controls.md`, Movement of pages and
+   overlays), enter 300, exit 200, standard 250, fast 150, react 450 (spring, small elements only), eyeMorph 320.
 2. Each motion means one thing: breathing = running, three dots = replying in this
    conversation, float-up = new content, expand/collapse = details, horizontal
    push-in = next level, slider block = switch, ring closing into check =

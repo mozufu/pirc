@@ -1,6 +1,6 @@
 # 09 The rest of the UI plan is checked and finished
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 06, 07, 08
 

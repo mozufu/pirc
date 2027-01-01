@@ -102,6 +102,10 @@ class PircFormDialog extends StatefulWidget {
   /// Below this either extent the compact full-screen form is used.
   static const double compactExtent = PircBreakpoints.portrait;
 
+  /// Whether the form fills an area of [size], like a page.
+  static bool fills(Size size) =>
+      size.width < compactExtent || size.height < compactExtent;
+
   @override
   State<PircFormDialog> createState() => _PircFormDialogState();
 }
@@ -491,9 +495,7 @@ class _PircFormDialogState extends State<PircFormDialog> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact =
-            constraints.maxWidth < PircFormDialog.compactExtent ||
-            constraints.maxHeight < PircFormDialog.compactExtent;
+        final compact = PircFormDialog.fills(constraints.biggest);
         if (!compact) return _dialog(context);
         final keyboard = MediaQuery.viewInsetsOf(context).bottom;
         return Padding(

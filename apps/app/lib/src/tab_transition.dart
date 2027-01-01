@@ -478,7 +478,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
     final opacityT = (policy.isFull ? PircMotion.ease : Curves.linear)
         .transform(raw)
         .clamp(0.0, 1.0);
-    final offsetT = (policy.isFull ? PircMotion.enterCurve : Curves.linear)
+    final offsetT = (policy.isFull ? PircMotion.pageCurve : Curves.linear)
         .transform(raw)
         .clamp(0.0, 1.0);
     final opacity = _startOpacity + (_targetOpacity - _startOpacity) * opacityT;

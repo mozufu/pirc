@@ -278,6 +278,14 @@ double? opacityAncestor(WidgetTester tester, Finder child) {
   return tester.widget<Opacity>(opacities.first).opacity;
 }
 
+/// How far [child] is slid down, as a share of its height.
+double slideAncestor(WidgetTester tester, Finder child) => tester
+    .widget<FractionalTranslation>(
+      find.ancestor(of: child, matching: find.byType(FractionalTranslation)),
+    )
+    .translation
+    .dy;
+
 Color? focusedRowBorderColor(WidgetTester tester, String label) {
   final row = find.ancestor(
     of: find.text(label).last,

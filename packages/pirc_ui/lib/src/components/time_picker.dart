@@ -2,13 +2,13 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsHitTestBehavior;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import '../transitions.dart';
 import 'buttons.dart';
 import 'selectable.dart';
 
@@ -38,41 +38,27 @@ Future<TimeOfDay?> showPircTimePicker({
   String? minuteLabelText,
   ValueChanged<TimePickerEntryMode>? onEntryModeChanged,
   RouteSettings? routeSettings,
-}) {
-  final policy = PircMotionPolicy.of(context);
-  final colors = PircColorTokens.of(context);
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final captured = InheritedTheme.capture(from: context, to: navigator.context);
-  final localizations = MaterialLocalizations.of(context);
-  final route = _PircTimePickerRoute(
-    motion: policy,
-    barrierColor: colors['scrim'],
-    barrierDismissible: barrierDismissible,
-    barrierLabel: localizations.modalBarrierDismissLabel,
-    settings: routeSettings,
-    pageBuilder: (routeContext, animation, secondaryAnimation) {
-      final Widget dialog = PircTimePickerDialog(
-        initialTime: initialTime,
-        initialEntryMode: initialEntryMode,
-        alwaysUse24HourFormat: alwaysUse24HourFormat,
-        cancelText: cancelText,
-        confirmText: confirmText,
-        helpText: helpText,
-        errorInvalidText: errorInvalidText,
-        hourLabelText: hourLabelText,
-        minuteLabelText: minuteLabelText,
-        onEntryModeChanged: onEntryModeChanged,
-      );
-      return SafeArea(
-        child: Semantics(
-          hitTestBehavior: SemanticsHitTestBehavior.opaque,
-          child: captured.wrap(dialog),
-        ),
-      );
-    },
-  );
-  return navigator.push(route);
-}
+}) => showPircDialog<TimeOfDay>(
+  context: context,
+  barrierColor: PircColorTokens.of(context)['scrim'],
+  barrierDismissible: barrierDismissible,
+  routeSettings: routeSettings,
+  builder: (_) => Semantics(
+    hitTestBehavior: SemanticsHitTestBehavior.opaque,
+    child: PircTimePickerDialog(
+      initialTime: initialTime,
+      initialEntryMode: initialEntryMode,
+      alwaysUse24HourFormat: alwaysUse24HourFormat,
+      cancelText: cancelText,
+      confirmText: confirmText,
+      helpText: helpText,
+      errorInvalidText: errorInvalidText,
+      hourLabelText: hourLabelText,
+      minuteLabelText: minuteLabelText,
+      onEntryModeChanged: onEntryModeChanged,
+    ),
+  ),
+);
 
 /// The pirc-styled time picker body. Prefer [showPircTimePicker] to open it
 /// as a dialog; the widget is public so tests and galleries can show its
@@ -769,136 +755,6 @@ class _PircTimePickerDialogState extends State<PircTimePickerDialog> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _PircTimePickerRoute extends RawDialogRoute<TimeOfDay> {
-  _PircTimePickerRoute({
-    required this.motion,
-    required super.pageBuilder,
-    super.barrierColor,
-    super.barrierDismissible,
-    super.barrierLabel,
-    super.settings,
-  });
-
-  /// The policy when the route was pushed; later changes are picked up from
-  /// the route's build context so mid-flight preference and system changes
-  /// take effect.
-  final PircMotionPolicy motion;
-  AnimationController? _transitionController;
-  PircMotionPolicy? _appliedMotion;
-  PircMotionPolicy? _pendingMotion;
-  bool _motionUpdateScheduled = false;
-  bool _disposed = false;
-
-  @override
-  Duration get transitionDuration => motion.transition(PircMotion.enter);
-
-  @override
-  Duration get reverseTransitionDuration => motion.transition(PircMotion.exit);
-
-  @override
-  Curve get barrierCurve => (_appliedMotion ?? motion).isFull
-      ? PircMotion.ease
-      : PircMotion.linearCurve;
-
-  @override
-  AnimationController createAnimationController() {
-    final controller = AnimationController(
-      duration: transitionDuration,
-      reverseDuration: reverseTransitionDuration,
-      debugLabel: 'PircTimePickerRoute',
-      vsync: navigator!,
-      // Reduced motion is our own 150 ms linear fade, not the framework's
-      // shortened controller duration.
-      animationBehavior: AnimationBehavior.preserve,
-    );
-    _transitionController = controller;
-    _appliedMotion = motion;
-    return controller;
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-
-  void _scheduleMotionUpdate(PircMotionPolicy policy) {
-    if (policy == (_appliedMotion ?? motion)) return;
-    _pendingMotion = policy;
-    if (_motionUpdateScheduled) return;
-    _motionUpdateScheduled = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _motionUpdateScheduled = false;
-      final next = _pendingMotion;
-      _pendingMotion = null;
-      if (_disposed || next == null) return;
-      _applyMotion(next);
-    });
-  }
-
-  void _applyMotion(PircMotionPolicy policy) {
-    final controller = _transitionController;
-    if (controller == null || _appliedMotion == policy) return;
-    _appliedMotion = policy;
-    final forward = policy.transition(PircMotion.enter);
-    final reverse = policy.transition(PircMotion.exit);
-    final animating =
-        controller.isAnimating ||
-        controller.status == AnimationStatus.forward ||
-        controller.status == AnimationStatus.reverse;
-    if (!animating) {
-      controller.duration = forward;
-      controller.reverseDuration = reverse;
-      return;
-    }
-    final reversing = controller.status == AnimationStatus.reverse;
-    final target = reversing ? 0.0 : 1.0;
-    final distance = (target - controller.value).abs();
-    controller.duration = forward;
-    controller.reverseDuration = reverse;
-    if (policy.isOff || distance == 0) {
-      controller.stop();
-      controller.value = target;
-      return;
-    }
-    final source = reversing ? reverse : forward;
-    final remaining = source * distance;
-    if (remaining <= Duration.zero) {
-      controller.stop();
-      controller.value = target;
-    } else {
-      controller.animateTo(target, duration: remaining, curve: Curves.linear);
-    }
-  }
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final policy = PircMotionPolicy.of(context);
-    _scheduleMotionUpdate(policy);
-    final reverse = animation.status == AnimationStatus.reverse;
-    if (policy.isOff) {
-      return FadeTransition(
-        key: const Key('time-picker-fade'),
-        opacity: AlwaysStoppedAnimation(reverse ? 0.0 : 1.0),
-        child: child,
-      );
-    }
-    final curve = policy.isFull
-        ? (reverse ? PircMotion.exitCurve : PircMotion.enterCurve)
-        : PircMotion.linearCurve;
-    return FadeTransition(
-      key: const Key('time-picker-fade'),
-      opacity: animation.drive(CurveTween(curve: curve)),
-      child: child,
     );
   }
 }

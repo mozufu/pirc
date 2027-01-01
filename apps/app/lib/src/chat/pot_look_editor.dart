@@ -7,8 +7,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../route_transition.dart';
 import 'any_color.dart';
-import 'pot_editor_route.dart';
 import 'pot_look.dart';
 
 /// Opens the full-screen pot appearance editor (F-04, `plans/app-ui-f.md`
@@ -33,7 +33,7 @@ Future<PotLook?> editPotLook(
   required ImageProvider? Function(PotLook) picture,
   bool customColors = false,
 }) {
-  return pushPotEditor<PotLook>(
+  return pushPircPage<PotLook>(
     context,
     'pot-look-editor',
     PotLookEditor(
@@ -43,6 +43,7 @@ Future<PotLook?> editPotLook(
       picture: picture,
       customColors: customColors,
     ),
+    fullscreenDialog: true,
   );
 }
 

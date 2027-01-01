@@ -403,9 +403,9 @@ Group animates only live speaker.
 
 ### 5.1 Push and back (pages and adaptive scaffold content)
 
-- **Enter:** new page translateX 100% -> 0 with `enter` 300 ms; page below
+- **Enter:** new page translateX 100% -> 0 with `pageIn` 250 ms; page below
   translateX 0 -> -26%; black scrim to light 0.06 / dark 0.30.
-- **Back:** reverse with `exit` 200 ms.
+- **Back:** reverse with `pageOut` 200 ms, the same way with the same curve `page`.
 - **Gesture back:** iOS edge swipe, Android predictive back follow the finger;
   release completes or springs back by position and velocity from
   `plans/app-ui-consistency.md` P1-1. Only topmost layer handles back; no double

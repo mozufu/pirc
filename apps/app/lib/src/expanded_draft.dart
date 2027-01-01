@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../l10n/app_localizations.dart';
 import 'composer/composer_input.dart';
 import 'composer/ime_keys.dart';
+import 'route_transition.dart';
 
 /// Shared keys for the long-draft expand action and its full editing mode.
 const expandDraftButtonKey = ValueKey('expand-draft');
@@ -65,51 +66,18 @@ Future<void> showExpandedDraft(
   required TextEditingController controller,
   required ValueChanged<String> onChanged,
 }) async {
-  final policy = PircMotionPolicy.of(context);
   final previousFocus = FocusManager.instance.primaryFocus;
   final initial = controller.value;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await navigator.push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: 'expanded-draft'),
-      fullscreenDialog: true,
-      transitionDuration: policy.isOff
-          ? Duration.zero
-          : policy.moves
-          ? PircMotion.enter
-          : PircMotion.fast,
-      reverseTransitionDuration: policy.isOff
-          ? Duration.zero
-          : policy.moves
-          ? PircMotion.exit
-          : PircMotion.fast,
-      pageBuilder: (_, _, _) => _ExpandedDraftScreen(
-        source: controller,
-        sourceContext: context,
-        initial: initial,
-        onChanged: onChanged,
-      ),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        if (policy.isOff) return child;
-        if (!policy.moves) {
-          return FadeTransition(opacity: animation, child: child);
-        }
-        final curved = animation.drive(
-          CurveTween(
-            curve: animation.status == AnimationStatus.reverse
-                ? PircMotion.exitCurve
-                : PircMotion.enterCurve,
-          ),
-        );
-        return SlideTransition(
-          position: Tween(
-            begin: const Offset(0, 0.04),
-            end: Offset.zero,
-          ).animate(curved),
-          child: FadeTransition(opacity: curved, child: child),
-        );
-      },
+  await pushPircPage<void>(
+    context,
+    'expanded-draft',
+    _ExpandedDraftScreen(
+      source: controller,
+      sourceContext: context,
+      initial: initial,
+      onChanged: onChanged,
     ),
+    fullscreenDialog: true,
   );
   if (previousFocus != null) {
     WidgetsBinding.instance.addPostFrameCallback((_) {

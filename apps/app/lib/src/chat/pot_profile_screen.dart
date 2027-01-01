@@ -717,7 +717,7 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
   }
 
   Future<void> _edit(PotNote note) async {
-    final content = (await showDialog<String>(
+    final content = (await showPircDialog<String>(
       context: context,
       builder: (_) => _NoteDialog(initial: note.content),
     ))?.trim();

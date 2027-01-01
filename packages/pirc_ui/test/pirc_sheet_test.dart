@@ -572,7 +572,7 @@ void main() {
       expect(rect.bottom, 700);
     });
 
-    testWidgets('full slide+fade, reduced fade only, off instantly and midway '
+    testWidgets('full slide, reduced fade only, off instantly and midway '
         'change', (tester) async {
       final preference = ValueNotifier(PircMotionPreference.full);
       addTearDown(preference.dispose);
@@ -597,19 +597,8 @@ void main() {
       await tester.tap(find.byKey(const Key('open-sheet')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      final fullOpacity = opacityAncestor(tester, find.byKey(_sheetKey));
-      expect(fullOpacity, isNotNull);
-      expect(fullOpacity!, greaterThan(0));
-      expect(fullOpacity, lessThan(1));
-      final translation = find.ancestor(
-        of: find.byKey(_sheetKey),
-        matching: find.byType(FractionalTranslation),
-      );
-      expect(translation, findsOneWidget);
-      expect(
-        tester.widget<FractionalTranslation>(translation).translation.dy,
-        isNot(0),
-      );
+      expect(opacityAncestor(tester, find.byKey(_sheetKey)), 1);
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), closeTo(0.3, 0.2));
       await tester.pumpAndSettle();
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), 1);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -621,13 +610,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), closeTo(0.5, 0.1));
-      expect(
-        find.ancestor(
-          of: find.byKey(_sheetKey),
-          matching: find.byType(FractionalTranslation),
-        ),
-        findsNothing,
-      );
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), 0);
       await tester.pumpAndSettle();
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), 1);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -639,13 +622,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(_sheetKey), findsOneWidget);
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), 1);
-      expect(
-        find.ancestor(
-          of: find.byKey(_sheetKey),
-          matching: find.byType(FractionalTranslation),
-        ),
-        findsNothing,
-      );
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), 0);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(_sheetKey), findsNothing);
@@ -655,19 +632,13 @@ void main() {
       await tester.tap(find.byKey(const Key('open-sheet')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(opacityAncestor(tester, find.byKey(_sheetKey)), lessThan(1));
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), greaterThan(0));
       preference.value = PircMotionPreference.off;
       await tester.pump();
       await tester.pump();
       expect(find.byKey(_sheetKey), findsOneWidget);
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), 1);
-      expect(
-        find.ancestor(
-          of: find.byKey(_sheetKey),
-          matching: find.byType(FractionalTranslation),
-        ),
-        findsNothing,
-      );
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), 0);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(_sheetKey), findsNothing);
@@ -711,13 +682,7 @@ void main() {
         opacityAncestor(tester, find.byKey(_sheetKey)),
         closeTo(0.5, 0.02),
       );
-      expect(
-        find.ancestor(
-          of: find.byKey(_sheetKey),
-          matching: find.byType(FractionalTranslation),
-        ),
-        findsNothing,
-      );
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), 0);
       await tester.pump(const Duration(milliseconds: 75));
       expect(opacityAncestor(tester, find.byKey(_sheetKey)), closeTo(1, 0.001));
       await tester.pumpAndSettle();
@@ -730,13 +695,7 @@ void main() {
         opacityAncestor(tester, find.byKey(_sheetKey)),
         closeTo(80 / 150, 0.05),
       );
-      expect(
-        find.ancestor(
-          of: find.byKey(_sheetKey),
-          matching: find.byType(FractionalTranslation),
-        ),
-        findsNothing,
-      );
+      expect(slideAncestor(tester, find.byKey(_sheetKey)), 0);
       await tester.pump(const Duration(milliseconds: 90));
       await tester.pump();
       expect(find.byKey(_sheetKey), findsNothing);

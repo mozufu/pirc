@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
+import '../../route_transition.dart';
 import '../session_controller.dart';
 import 'panel_common.dart';
 import 'panel_stream.dart';
@@ -216,14 +217,15 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
     }
   }
 
-  void _open(Map terminal) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => TerminalPage(
-        sessionId: widget.sessionId,
-        terminalId: '${terminal['id']}',
-        title: '${terminal['title'] ?? ''}',
-      ),
+  void _open(Map terminal) => pushPircPage<void>(
+    context,
+    'terminal',
+    TerminalPage(
+      sessionId: widget.sessionId,
+      terminalId: '${terminal['id']}',
+      title: '${terminal['title'] ?? ''}',
     ),
+    rootNavigator: false,
   );
 
   @override

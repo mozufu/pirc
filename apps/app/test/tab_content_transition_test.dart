@@ -256,7 +256,7 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 125));
       final opacityT = PircMotion.ease.transform(0.5);
-      final shiftT = PircMotion.enterCurve.transform(0.5);
+      final shiftT = PircMotion.pageCurve.transform(0.5);
       expect(_opacity(tester, AppTab.chat), closeTo(1 - opacityT, 0.01));
       expect(_dx(tester, AppTab.chat), closeTo(-16 * shiftT, 0.2));
       expect(_opacity(tester, AppTab.work), closeTo(opacityT, 0.01));
@@ -311,7 +311,7 @@ void main() {
     expect(_dx(tester, AppTab.chat), -16);
     await tester.pump(const Duration(milliseconds: 125));
     final opacityT = PircMotion.ease.transform(0.5);
-    final shiftT = PircMotion.enterCurve.transform(0.5);
+    final shiftT = PircMotion.pageCurve.transform(0.5);
     expect(_opacity(tester, AppTab.work), closeTo(1 - opacityT, 0.01));
     expect(_dx(tester, AppTab.work), closeTo(16 * shiftT, 0.2));
     expect(_opacity(tester, AppTab.chat), closeTo(opacityT, 0.01));
@@ -332,7 +332,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       await _switchTo(tester, 'Calendar');
-      final shiftT = PircMotion.enterCurve.transform(0.5);
+      final shiftT = PircMotion.pageCurve.transform(0.5);
       final opacityT = PircMotion.ease.transform(0.5);
       expect(_dx(tester, AppTab.chat), closeTo(-16 * shiftT, 0.2));
       expect(_opacity(tester, AppTab.chat), closeTo(1 - opacityT, 0.01));

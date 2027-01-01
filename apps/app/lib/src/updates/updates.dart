@@ -151,7 +151,7 @@ Future<void> openRelease(
     }
   }
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showPircDialog<void>(
     context: context,
     builder: (context) {
       final l10n = AppLocalizations.of(context);

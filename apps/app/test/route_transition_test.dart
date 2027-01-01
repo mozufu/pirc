@@ -180,52 +180,54 @@ void main() {
       expect(tab.location, Uri.parse('/work?open=s1&side=panel:files'));
     });
 
-    appTest('pairing, gates, approval and notification check stay original', (
-      tester,
-    ) async {
-      await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        location: '/pair',
-        saved: Saved.unpaired(),
-        settle: false,
-      );
-      await tester.pump();
-      var pages = _rootPages(tester);
-      expect(pages, hasLength(1));
-      expect(pages.single, isNot(isA<PircTransitionPage>()));
-      await disposeApp(tester);
+    appTest(
+      'pairing and approval use the shared page, and the short notification '
+      'check has no movement',
+      (tester) async {
+        await pumpApp(
+          tester,
+          gateway: FakeGateway(),
+          location: '/pair',
+          saved: Saved.unpaired(),
+          settle: false,
+        );
+        await tester.pump();
+        var pages = _rootPages(tester);
+        expect(pages, hasLength(1));
+        expect(pages.single, isA<PircTransitionPage>());
+        await disposeApp(tester);
 
-      final approvalGateway = FakeGateway()
-        ..json['GET /api/pairing/requests/p1'] = (_) =>
-            apiError(404, 'not_found');
-      await pumpApp(
-        tester,
-        gateway: approvalGateway,
-        web: true,
-        location: '/?pair=p1',
-        saved: _saved('reduced'),
-        settle: false,
-      );
-      await tester.pump();
-      pages = _rootPages(tester);
-      expect(pages, hasLength(1));
-      expect(pages.single, isNot(isA<PircTransitionPage>()));
-      await disposeApp(tester);
+        final approvalGateway = FakeGateway()
+          ..json['GET /api/pairing/requests/p1'] = (_) =>
+              apiError(404, 'not_found');
+        await pumpApp(
+          tester,
+          gateway: approvalGateway,
+          web: true,
+          location: '/?pair=p1',
+          saved: _saved('reduced'),
+          settle: false,
+        );
+        await tester.pump();
+        pages = _rootPages(tester);
+        expect(pages, hasLength(1));
+        expect(pages.single, isA<PircTransitionPage>());
+        await disposeApp(tester);
 
-      await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        location: '/notification?session=s1&interaction=q1&epoch=1',
-        saved: _saved('reduced'),
-        settle: false,
-      );
-      await tester.pump();
-      pages = _rootPages(tester);
-      expect(pages, hasLength(1));
-      expect(pages.single, isNot(isA<PircTransitionPage>()));
-      await disposeApp(tester);
-    });
+        await pumpApp(
+          tester,
+          gateway: FakeGateway(),
+          location: '/notification?session=s1&interaction=q1&epoch=1',
+          saved: _saved('reduced'),
+          settle: false,
+        );
+        await tester.pump();
+        pages = _rootPages(tester);
+        expect(pages, hasLength(1));
+        expect(pages.single, isA<NoTransitionPage>());
+        await disposeApp(tester);
+      },
+    );
 
     appTest('cold and direct links show the end state without an entrance', (
       tester,
@@ -304,8 +306,8 @@ void main() {
           expect(_rootPages(tester), hasLength(2));
           expect(_path(container), '/settings/general');
 
-          await tester.pump(const Duration(milliseconds: 150));
-          final progress = PircMotion.enterCurve.transform(0.5);
+          await tester.pump(PircMotion.pageIn ~/ 2);
+          final progress = PircMotion.pageCurve.transform(0.5);
           expect(
             _slideX(tester, '/settings/general'),
             closeTo(1 - progress, 0.003),
@@ -322,13 +324,13 @@ void main() {
           );
           expect(_opacity(tester, '/settings'), 1);
 
-          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump(PircMotion.pageIn ~/ 2);
           expect(_slideX(tester, '/settings/general'), 0);
 
           await _back(tester);
           // Quarter of the 200 ms exit.
           await tester.pump(const Duration(milliseconds: 50));
-          final quarter = PircMotion.exitCurve.transform(0.25);
+          final quarter = PircMotion.pageCurve.transform(0.25);
           expect(_slideX(tester, '/settings/general'), closeTo(quarter, 0.003));
           expect(
             _retreatX(tester, '/settings'),
@@ -340,7 +342,7 @@ void main() {
           );
           // Half of the 200 ms exit.
           await tester.pump(const Duration(milliseconds: 50));
-          final half = PircMotion.exitCurve.transform(0.5);
+          final half = PircMotion.pageCurve.transform(0.5);
           expect(_slideX(tester, '/settings/general'), closeTo(half, 0.003));
           expect(
             _retreatX(tester, '/settings'),
@@ -375,7 +377,7 @@ void main() {
           saved: _saved('full'),
         );
         await _openGeneral(tester);
-        await tester.pump(const Duration(milliseconds: 75));
+        await tester.pump(PircMotion.pageIn ~/ 2);
         final wide = width >= 900;
         if (wide) {
           expect(_slideX(tester, '/settings/general'), 0);
@@ -383,7 +385,7 @@ void main() {
           expect(_scrimAlpha(tester, '/settings'), 0);
           expect(
             _opacity(tester, '/settings/general'),
-            closeTo(PircMotion.ease.transform(0.5), 0.01),
+            closeTo(PircMotion.pageCurve.transform(0.5), 0.01),
           );
         } else {
           expect(_slideX(tester, '/settings/general'), isNot(0));
@@ -408,8 +410,8 @@ void main() {
       await tester.pump();
       expect(_rootPages(tester), hasLength(2));
       expect(_path(container), '/settings');
-      await tester.pump(const Duration(milliseconds: 150));
-      final progress = PircMotion.enterCurve.transform(0.5);
+      await tester.pump(PircMotion.pageIn ~/ 2);
+      final progress = PircMotion.pageCurve.transform(0.5);
       expect(_slideX(tester, '/settings'), closeTo(1 - progress, 0.003));
       expect(
         _retreatX(tester, shellLocation),
@@ -419,7 +421,7 @@ void main() {
       expect(find.text('General'), findsOneWidget);
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      final half = PircMotion.exitCurve.transform(0.5);
+      final half = PircMotion.pageCurve.transform(0.5);
       expect(_slideX(tester, '/settings'), closeTo(half, 0.003));
       expect(
         _retreatX(tester, shellLocation),
@@ -439,11 +441,11 @@ void main() {
     ) async {
       final container = await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       final slide = _slideX(tester, '/settings/general');
       final retreat = _retreatX(tester, '/settings');
       final scrim = _scrimAlpha(tester, '/settings');
-      final presence = PircMotion.enterCurve.transform(0.5);
+      final presence = PircMotion.pageCurve.transform(0.5);
       expect(slide, closeTo(1 - presence, 0.003));
       expect(
         retreat,
@@ -469,9 +471,7 @@ void main() {
 
   group('wide fade', () {
     for (final width in [1000.0, 1300.0]) {
-      appTest('$width cross-fades with fast and identity transforms', (
-        tester,
-      ) async {
+      appTest('$width cross-fades with identity transforms', (tester) async {
         await _pump(tester, width: width);
         await _openGeneral(tester);
         expect(_rootPages(tester), hasLength(2));
@@ -479,28 +479,28 @@ void main() {
         expect(_retreatX(tester, '/settings'), 0);
         expect(_scrimAlpha(tester, '/settings'), 0);
 
-        await tester.pump(const Duration(milliseconds: 75));
+        await tester.pump(PircMotion.pageIn ~/ 2);
         expect(
           _opacity(tester, '/settings/general'),
-          closeTo(PircMotion.ease.transform(0.5), 0.01),
+          closeTo(PircMotion.pageCurve.transform(0.5), 0.01),
         );
         expect(_opacity(tester, '/settings'), 1);
         expect(_slideX(tester, '/settings/general'), 0);
         expect(_retreatX(tester, '/settings'), 0);
         expect(_scrimAlpha(tester, '/settings'), 0);
-        await tester.pump(const Duration(milliseconds: 75));
+        await tester.pump(PircMotion.pageIn ~/ 2);
         expect(_opacity(tester, '/settings/general'), closeTo(1, 0.001));
 
         await _back(tester);
-        await tester.pump(const Duration(milliseconds: 75));
+        await tester.pump(PircMotion.pageOut ~/ 2);
         expect(
           _opacity(tester, '/settings/general'),
-          closeTo(PircMotion.ease.transform(0.5), 0.01),
+          closeTo(PircMotion.pageCurve.transform(0.5), 0.01),
         );
         expect(_slideX(tester, '/settings/general'), 0);
         expect(_retreatX(tester, '/settings'), 0);
         expect(_scrimAlpha(tester, '/settings'), 0);
-        await _finishPop(tester, 75);
+        await _finishPop(tester, 100);
         expect(_rootPages(tester), hasLength(1));
         _expectDisposed(tester, '/settings/general');
       });
@@ -568,7 +568,7 @@ void main() {
     ) async {
       final container = await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(_slideX(tester, '/settings/general'), isNot(0));
 
       container
@@ -689,7 +689,7 @@ void main() {
     ) async {
       await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(_generalSlide, findsOneWidget);
 
       tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -736,7 +736,7 @@ void main() {
 
       GoRouter.of(tester.element(field)).push('/settings/general');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.reduced);
@@ -779,7 +779,7 @@ void main() {
         tester.element(find.byType(SettingsScreen)),
       ).push('/settings/general');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(_path(container), '/settings/general');
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
@@ -805,7 +805,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       try {
         await _openGeneral(tester);
-        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(PircMotion.pageIn ~/ 2);
         expect(_path(container), '/settings/general');
 
         // The underlying Settings row is covered by the entering page; a tap
@@ -947,7 +947,7 @@ void main() {
       await tester.pump();
       expect(_path(container), '/settings');
       await tester.pump(const Duration(milliseconds: 100));
-      final half = PircMotion.exitCurve.transform(0.5);
+      final half = PircMotion.pageCurve.transform(0.5);
       expect(_slideX(tester, '/settings/general'), closeTo(half, 0.003));
       expect(
         _retreatX(tester, '/settings'),
@@ -980,15 +980,15 @@ void main() {
       await tester.pump();
       expect(_rootPages(tester), hasLength(2));
       expect(_path(container), '/me');
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(
         _slideX(tester, '/me'),
-        closeTo(1 - PircMotion.enterCurve.transform(0.5), 0.003),
+        closeTo(1 - PircMotion.pageCurve.transform(0.5), 0.003),
       );
       expect(
         _retreatX(tester, '/chat'),
         closeTo(
-          -PircGeometry.pageRetreatRatio * PircMotion.enterCurve.transform(0.5),
+          -PircGeometry.pageRetreatRatio * PircMotion.pageCurve.transform(0.5),
           0.002,
         ),
       );
@@ -996,7 +996,7 @@ void main() {
       expect(find.byKey(const ValueKey('me')), findsOneWidget);
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      final half = PircMotion.exitCurve.transform(0.5);
+      final half = PircMotion.pageCurve.transform(0.5);
       expect(_slideX(tester, '/me'), closeTo(half, 0.003));
       expect(
         _retreatX(tester, '/chat'),

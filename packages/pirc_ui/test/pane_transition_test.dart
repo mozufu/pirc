@@ -171,8 +171,8 @@ void main() {
       await _size(tester, 375);
       await tester.pumpWidget(_app());
       await tester.pumpWidget(_app(open: 'A'));
-      await tester.pump(const Duration(milliseconds: 150));
-      final progress = PircMotion.enterCurve.transform(0.5);
+      await tester.pump(PircMotion.pageIn ~/ 2);
+      final progress = PircMotion.pageCurve.transform(0.5);
       expect(
         _dx(tester, const Key('draft-A')),
         closeTo((1 - progress) * 375, 0.2),
@@ -196,8 +196,8 @@ void main() {
     await _size(tester, 700);
     await tester.pumpWidget(_app());
     await tester.pumpWidget(_app(open: 'A'));
-    await tester.pump(const Duration(milliseconds: 150));
-    final progress = PircMotion.enterCurve.transform(0.5);
+    await tester.pump(PircMotion.pageIn ~/ 2);
+    final progress = PircMotion.pageCurve.transform(0.5);
     const left = 76 + 1;
     const width = 700 - 76 - 1;
     expect(
@@ -226,8 +226,8 @@ void main() {
     expect(find.text('A: 1'), findsOneWidget);
 
     await tester.pumpWidget(_app(open: null, onListTap: () => listTaps++));
-    await tester.pump(const Duration(milliseconds: 100));
-    final progress = PircMotion.exitCurve.transform(0.5);
+    await tester.pump(PircMotion.pageOut ~/ 2);
+    final progress = PircMotion.pageCurve.transform(0.5);
     expect(_dx(tester, const Key('draft-A')), closeTo(progress * 375, 0.2));
     expect(
       _dx(tester, const Key('list')),
@@ -517,8 +517,8 @@ void main() {
       await tester.pumpWidget(_app(open: 'B'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(_app(open: 'A'));
-      await tester.pump(const Duration(milliseconds: 100));
-      final progress = PircMotion.exitCurve.transform(0.5);
+      await tester.pump(PircMotion.pageOut ~/ 2);
+      final progress = PircMotion.pageCurve.transform(0.5);
       expect(_dx(tester, const Key('draft-B')), closeTo(progress * 375, 0.2));
       expect(
         _dx(tester, const Key('draft-A')),
@@ -547,8 +547,8 @@ void main() {
       // Hardware Back navigates directly to a destination never visited in
       // this tab; it is identified by the previous build's backPreview key.
       await tester.pumpWidget(_app(open: 'project', backPreview: preview));
-      await tester.pump(const Duration(milliseconds: 100));
-      final progress = PircMotion.exitCurve.transform(0.5);
+      await tester.pump(PircMotion.pageOut ~/ 2);
+      final progress = PircMotion.pageCurve.transform(0.5);
       expect(previewBuilds, 1);
       expect(_dx(tester, const Key('draft-B')), closeTo(progress * 375, 0.2));
       expect(

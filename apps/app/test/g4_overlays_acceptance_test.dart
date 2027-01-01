@@ -293,8 +293,8 @@ double _menuScale(WidgetTester tester) {
   return tester.widget<Transform>(transforms).transform.storage[0];
 }
 
-FadeTransition _pickerFade(WidgetTester tester) =>
-    tester.widget<FadeTransition>(find.byKey(const Key('time-picker-fade')));
+Opacity _pickerFade(WidgetTester tester) =>
+    tester.widget<Opacity>(find.byKey(const Key('pirc-overlay-opacity')));
 
 class _PaintCounters {
   final builds = <String, int>{};
@@ -957,13 +957,15 @@ void main() {
       await tester.pump();
       await tester.tap(field);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 75));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(
         _opacityOf(tester, find.byKey(_menuKey)),
-        closeTo(PircMotion.ease.transform(0.5), 0.03),
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.03),
       );
       expect(_menuScale(tester), lessThan(1));
-      await tester.pump(const Duration(milliseconds: 76));
+      await tester.pump(
+        PircMotion.pageIn ~/ 2 + const Duration(milliseconds: 1),
+      );
       await tester.pump();
       expect(_opacityOf(tester, find.byKey(_menuKey)), closeTo(1, 0.001));
       expect(_menuScale(tester), closeTo(1, 0.001));
@@ -972,13 +974,15 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 70));
+      await tester.pump(PircMotion.pageOut ~/ 2);
       expect(find.byKey(_menuKey), findsOneWidget);
       expect(
         _opacityOf(tester, find.byKey(_menuKey)),
-        closeTo(PircMotion.ease.transform(80 / 150), 0.05),
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.05),
       );
-      await tester.pump(const Duration(milliseconds: 90));
+      await tester.pump(
+        PircMotion.pageOut ~/ 2 + const Duration(milliseconds: 1),
+      );
       await tester.pump();
       expect(find.byKey(_menuKey), findsNothing);
       await counters.expectRest(tester, reason: 'closed menu');
@@ -1078,14 +1082,16 @@ void main() {
       await tester.pump();
       await tester.tap(preset);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 75));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(_opacityOf(tester, find.byKey(_menuKey)), isNotNull);
       expect(
         _opacityOf(tester, find.byKey(_menuKey)),
-        closeTo(PircMotion.ease.transform(0.5), 0.03),
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.03),
       );
       expect(_menuScale(tester), lessThan(1));
-      await tester.pump(const Duration(milliseconds: 76));
+      await tester.pump(
+        PircMotion.pageIn ~/ 2 + const Duration(milliseconds: 1),
+      );
       await tester.pump();
       expect(_opacityOf(tester, find.byKey(_menuKey)), closeTo(1, 0.001));
       expect(_menuScale(tester), closeTo(1, 0.001));
@@ -1094,13 +1100,15 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 70));
+      await tester.pump(PircMotion.pageOut ~/ 2);
       expect(find.byKey(_menuKey), findsOneWidget);
       expect(
         _opacityOf(tester, find.byKey(_menuKey)),
-        closeTo(PircMotion.ease.transform(80 / 150), 0.05),
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.05),
       );
-      await tester.pump(const Duration(milliseconds: 90));
+      await tester.pump(
+        PircMotion.pageOut ~/ 2 + const Duration(milliseconds: 1),
+      );
       await tester.pump();
       expect(find.byKey(_menuKey), findsNothing);
       expect(find.byType(PircFormDialog), findsOneWidget);
@@ -1164,11 +1172,11 @@ void main() {
       await tester.pump();
       await tester.tap(open);
       await tester.pump();
-      expect(_pickerFade(tester).opacity.value, closeTo(0, 0.001));
-      await tester.pump(const Duration(milliseconds: 150));
+      expect(_pickerFade(tester).opacity, closeTo(0, 0.001));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(
-        _pickerFade(tester).opacity.value,
-        closeTo(PircMotion.enterCurve.transform(0.5), 0.03),
+        _pickerFade(tester).opacity,
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.03),
       );
       expect(
         tester
@@ -1178,9 +1186,9 @@ void main() {
             .duration,
         PircMotion.standard,
       );
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       await tester.pump();
-      expect(_pickerFade(tester).opacity.value, closeTo(1, 0.001));
+      expect(_pickerFade(tester).opacity, closeTo(1, 0.001));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump();
       final counters = _PaintCounters();
@@ -1191,8 +1199,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(PircTimePickerDialog), findsOneWidget);
       expect(
-        _pickerFade(tester).opacity.value,
-        closeTo(PircMotion.exitCurve.transform(0.5), 0.04),
+        _pickerFade(tester).opacity,
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.04),
       );
       await tester.pump(const Duration(milliseconds: 110));
       await tester.pump();
@@ -1221,7 +1229,7 @@ void main() {
         if (mode == 'off') {
           await tester.pump();
           expect(find.byType(PircTimePickerDialog), findsOneWidget);
-          expect(_pickerFade(tester).opacity.value, closeTo(1, 0.001));
+          expect(_pickerFade(tester).opacity, closeTo(1, 0.001));
           expect(
             tester
                 .widget<AnimatedPadding>(
@@ -1235,7 +1243,7 @@ void main() {
         } else {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 75));
-          expect(_pickerFade(tester).opacity.value, closeTo(0.5, 0.04));
+          expect(_pickerFade(tester).opacity, closeTo(0.5, 0.04));
           expect(
             tester
                 .widget<AnimatedPadding>(
@@ -1247,7 +1255,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 76));
           await tester.pump();
           expect(find.byType(PircTimePickerDialog), findsOneWidget);
-          expect(_pickerFade(tester).opacity.value, closeTo(1, 0.001));
+          expect(_pickerFade(tester).opacity, closeTo(1, 0.001));
         }
         final counters = _PaintCounters();
         await counters.expectRest(tester, reason: '$mode open time picker');
@@ -1262,7 +1270,7 @@ void main() {
         } else {
           await tester.pump(const Duration(milliseconds: 75));
           expect(find.byType(PircTimePickerDialog), findsOneWidget);
-          expect(_pickerFade(tester).opacity.value, closeTo(0.5, 0.06));
+          expect(_pickerFade(tester).opacity, closeTo(0.5, 0.06));
           await tester.pump(const Duration(milliseconds: 76));
           await tester.pump();
           expect(find.byType(PircTimePickerDialog), findsNothing);

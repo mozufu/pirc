@@ -274,8 +274,8 @@ void main() {
     );
     open.value = true;
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    final enter = PircMotion.enterCurve.transform(0.5);
+    await tester.pump(PircMotion.pageIn ~/ 2);
+    final enter = PircMotion.pageCurve.transform(0.5);
     expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), closeTo(310 * (enter - 1), 0.3));
     expect(_scrimRatio(tester), closeTo(enter, 0.01));
@@ -292,8 +292,8 @@ void main() {
 
     open.value = false;
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    final exit = PircMotion.exitCurve.transform(0.5);
+    await tester.pump(PircMotion.pageOut ~/ 2);
+    final exit = PircMotion.pageCurve.transform(0.5);
     expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), closeTo(-310 * exit, 0.3));
     expect(_scrimRatio(tester), closeTo(1 - exit, 0.01));
@@ -693,8 +693,8 @@ void main() {
     expect(_dx(tester, const Key('page')), 0);
     open.value = false;
     await tester.pump();
-    final exit = PircMotion.exitCurve.transform(0.5);
-    await tester.pump(const Duration(milliseconds: 100));
+    final exit = PircMotion.pageCurve.transform(0.5);
+    await tester.pump(PircMotion.pageOut ~/ 2);
     expect(_scrimLeft(tester), closeTo(halfOpen * (1 - exit), 0.5));
     expect(_dx(tester, const Key('page')), 0);
     await tester.pumpAndSettle();
@@ -709,8 +709,8 @@ void main() {
     expect(halfClose, greaterThan(0));
     open.value = true;
     await tester.pump();
-    final enter = PircMotion.enterCurve.transform(0.5);
-    await tester.pump(const Duration(milliseconds: 150));
+    final enter = PircMotion.pageCurve.transform(0.5);
+    await tester.pump(PircMotion.pageIn ~/ 2);
     final expected = halfClose + (310 - halfClose) * enter;
     expect(_scrimLeft(tester), closeTo(expected, 0.5));
     expect(_dx(tester, const Key('page')), 0);

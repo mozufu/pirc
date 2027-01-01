@@ -513,24 +513,24 @@ void main() {
           ),
         );
         await tester.pump();
-        FadeTransition fade() => tester.widget<FadeTransition>(
-          find.byKey(const Key('time-picker-fade')),
+        Opacity fade() => tester.widget<Opacity>(
+          find.byKey(const Key('pirc-overlay-opacity')),
         );
 
         await tester.tap(find.byKey(const Key('open')));
         await tester.pump();
-        expect(fade().opacity.value, closeTo(0, 0.001));
+        expect(fade().opacity, closeTo(0, 0.001));
         await tester.pump(const Duration(milliseconds: 75));
-        expect(fade().opacity.value, closeTo(0.5, 0.02));
+        expect(fade().opacity, closeTo(0.5, 0.02));
         await tester.pump(const Duration(milliseconds: 75));
-        expect(fade().opacity.value, closeTo(1, 0.001));
+        expect(fade().opacity, closeTo(1, 0.001));
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const Key('time-picker-cancel')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 70));
         expect(find.byType(PircTimePickerDialog), findsOneWidget);
-        expect(fade().opacity.value, closeTo(80 / 150, 0.03));
+        expect(fade().opacity, closeTo(80 / 150, 0.03));
         await tester.pump(const Duration(milliseconds: 90));
         await tester.pump();
         expect(find.byType(PircTimePickerDialog), findsNothing);
@@ -573,28 +573,27 @@ void main() {
         ),
       );
       await tester.pump();
-      FadeTransition fade() => tester.widget<FadeTransition>(
-        find.byKey(const Key('time-picker-fade')),
-      );
+      Opacity fade() =>
+          tester.widget<Opacity>(find.byKey(const Key('pirc-overlay-opacity')));
 
       await tester.tap(find.byKey(const Key('open')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(
-        fade().opacity.value,
-        closeTo(PircMotion.enterCurve.transform(0.5), 0.02),
+        fade().opacity,
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.02),
       );
 
       // Preference switch to reduced mid-flight: linear fade continues from
       // the current value.
       preference.value = PircMotionPreference.reduced;
       await tester.pump();
-      expect(fade().opacity.value, closeTo(0.5, 0.03));
+      expect(fade().opacity, closeTo(0.5, 0.03));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 38));
-      expect(fade().opacity.value, closeTo(0.75, 0.04));
+      expect(fade().opacity, closeTo(0.75, 0.04));
       await tester.pump(const Duration(milliseconds: 40));
-      expect(fade().opacity.value, closeTo(1, 0.001));
+      expect(fade().opacity, closeTo(1, 0.001));
       await tester.pumpAndSettle();
 
       // Off dismisses immediately at the next frame, once.
@@ -612,10 +611,10 @@ void main() {
       await tester.tap(find.byKey(const Key('open')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(fade().opacity.value, inExclusiveRange(0, 1));
+      expect(fade().opacity, inExclusiveRange(0, 1));
       preference.value = PircMotionPreference.off;
       await tester.pump();
-      expect(fade().opacity.value, 1);
+      expect(fade().opacity, 1);
       await tester.tap(find.byKey(const Key('time-picker-cancel')));
       await tester.pump();
       expect(find.byType(PircTimePickerDialog), findsNothing);
@@ -627,10 +626,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('open')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(PircMotion.pageIn ~/ 2);
       expect(
-        fade().opacity.value,
-        closeTo(PircMotion.enterCurve.transform(0.5), 0.02),
+        fade().opacity,
+        closeTo(PircMotion.pageCurve.transform(0.5), 0.02),
       );
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -639,13 +638,13 @@ void main() {
       );
       reduced.value = true;
       await tester.pump();
-      expect(fade().opacity.value, closeTo(0.5, 0.03));
+      expect(fade().opacity, closeTo(0.5, 0.03));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 38));
-      expect(fade().opacity.value, closeTo(0.75, 0.04));
+      expect(fade().opacity, closeTo(0.75, 0.04));
       await tester.pump(const Duration(milliseconds: 40));
       await tester.pumpAndSettle();
-      expect(fade().opacity.value, closeTo(1, 0.001));
+      expect(fade().opacity, closeTo(1, 0.001));
       await tester.tap(find.byKey(const Key('time-picker-cancel')));
       await tester.pumpAndSettle();
       expect(find.text('result: null:null returns 3'), findsOneWidget);

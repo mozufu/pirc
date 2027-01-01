@@ -9,11 +9,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../chat/pot_editor_route.dart';
 import '../chat/pot_image_crop.dart';
 import '../leave_guard.dart';
 import '../platform/files.dart';
 import '../render_bridge.dart';
+import '../route_transition.dart';
 import 'picture_edit.dart';
 
 /// Opens the picture in [bytes] to crop, turn and draw on it, starting with
@@ -31,7 +31,7 @@ Future<EditedPicture?> editPicture(
     fontFamilyFallback:
         Theme.of(context).textTheme.bodyMedium?.fontFamilyFallback ?? const [],
   );
-  return pushPotEditor<EditedPicture>(
+  return pushPircPage<EditedPicture>(
     context,
     'picture-editor',
     Theme(
@@ -43,6 +43,7 @@ Future<EditedPicture?> editPicture(
         maxBytes: maxBytes,
       ),
     ),
+    fullscreenDialog: true,
   );
 }
 

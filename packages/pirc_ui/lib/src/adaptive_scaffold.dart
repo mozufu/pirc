@@ -251,7 +251,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
 
   late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: PircMotion.enter,
+    duration: PircMotion.pageIn,
     value: 1,
     // Reduced motion uses our own full 150 ms linear fade; do not let the
     // framework compress that duration to 5% under system disableAnimations.
@@ -260,7 +260,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
 
   late final AnimationController _sideAnim = AnimationController(
     vsync: this,
-    duration: PircMotion.enter,
+    duration: PircMotion.pageIn,
     value: 0,
     animationBehavior: AnimationBehavior.preserve,
   );
@@ -688,9 +688,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       return (PircMotion.fast, PircMotion.ease);
     }
     if (_phase == PircPanePhase.back) {
-      return (PircMotion.exit, PircMotion.exitCurve);
+      return (PircMotion.pageOut, PircMotion.pageCurve);
     }
-    return (PircMotion.enter, PircMotion.enterCurve);
+    return (PircMotion.pageIn, PircMotion.pageCurve);
   }
 
   void _beginAnimationTo(double target) {

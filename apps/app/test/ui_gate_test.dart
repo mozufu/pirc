@@ -250,12 +250,12 @@ const _sharedWrappers = <_Wrapper>[
     tests: ['packages/pirc_ui/test/pirc_sheet_test.dart'],
   ),
   _Wrapper(
-    path: 'packages/pirc_ui/lib/src/components/time_picker.dart',
+    path: 'packages/pirc_ui/lib/src/transitions.dart',
     calls: {'RawDialogRoute': 1},
-    component: 'PircTimePicker',
+    component: 'showPircDialog',
     legend: ['docs/design/controls.md'],
-    gallery: ['packages/pirc_ui/test/support/time_picker_gallery.dart'],
-    tests: ['packages/pirc_ui/test/time_picker_test.dart'],
+    gallery: ['packages/pirc_ui/test/support/dialog_gallery.dart'],
+    tests: ['packages/pirc_ui/test/transitions_test.dart'],
   ),
   _Wrapper(
     path: 'packages/pirc_ui/lib/src/components/selection_toolbar.dart',
@@ -425,11 +425,8 @@ Directory _repoRoot() {
 void main() {
   final root = _repoRoot();
 
-  test('UI gate baseline is exact per-file overlay-only allowances', () {
-    expect(_baselineProblems(uiGateBaseline), isEmpty);
-    expect(uiGateBaseline.values.expand((kinds) => kinds.keys).toSet(), {
-      'overlay',
-    });
+  test('the app has no direct calls left to allow', () {
+    expect(uiGateBaseline, isEmpty);
     expect(
       _baselineProblems({
         'apps/app/lib': {'overlay': 1},

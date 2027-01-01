@@ -156,8 +156,8 @@ void main() {
     final colors = PircColorTokens(PircTheme.colors(Brightness.light));
     await tester.pumpWidget(_frame());
     await tester.pumpWidget(_frame(open: true));
-    await tester.pump(const Duration(milliseconds: 150));
-    final enter = PircMotion.enterCurve.transform(0.5);
+    await tester.pump(PircMotion.pageIn ~/ 2);
+    final enter = PircMotion.pageCurve.transform(0.5);
     expect(
       tester.getTopLeft(find.byKey(const Key('content'))).dx,
       closeTo((1 - enter) * 375, 0.2),
@@ -176,8 +176,8 @@ void main() {
       closeTo(0, 0.01),
     );
     await tester.pumpWidget(_frame(open: false));
-    await tester.pump(const Duration(milliseconds: 100));
-    final exit = PircMotion.exitCurve.transform(0.5);
+    await tester.pump(PircMotion.pageOut ~/ 2);
+    final exit = PircMotion.pageCurve.transform(0.5);
     expect(
       tester.getTopLeft(find.byKey(const Key('content'))).dx,
       closeTo(exit * 375, 0.2),

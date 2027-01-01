@@ -817,7 +817,7 @@ Future<WorkActionFailure?> showWorkRowActions(
 }
 
 Future<String?> _askName(BuildContext context, String current) =>
-    showDialog<String>(
+    showPircDialog<String>(
       context: context,
       builder: (context) => _RenameDialog(current: current),
     ).then(

@@ -269,12 +269,18 @@ extension _PaneFlightState on _AdaptiveScaffoldState {
     _PaneAnchorSnapshot destination,
     _PaneFlightKind kind,
   ) {
+    final fullPage = _isFullPageSide(_currentLayout);
+    final width = fullPage ? _lastPaneWidth : _currentLayout.sideWidth;
+    final progress = _sideProgress.clamp(0.0, 1.0).toDouble();
     if (kind == _PaneFlightKind.sideOpen &&
-        destination.role != PircPaneAnchorRole.list &&
-        !_isFullPageSide(_currentLayout)) {
-      final width = _currentLayout.sideWidth;
-      final progress = _sideProgress.clamp(0.0, 1.0).toDouble();
+        destination.role != PircPaneAnchorRole.list) {
       return destination.rect.shift(Offset(-(1 - progress) * width, 0));
+    }
+    if (kind == _PaneFlightKind.sideClose && fullPage) {
+      // The page below is still coming back from under the side page.
+      return destination.rect.shift(
+        Offset(PircGeometry.pageRetreatRatio * progress * width, 0),
+      );
     }
     return destination.rect;
   }

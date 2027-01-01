@@ -85,11 +85,6 @@ extension _PaneSideState on _AdaptiveScaffoldState {
   }
 
   void _openSide() {
-    if (_isFullPageSide(_currentLayout)) {
-      _sideWidget = widget.side;
-      _settleSideOpen();
-      return;
-    }
     final wasHidden = _sidePhase == _SidePhase.hidden || _sideProgress <= 1e-9;
     if (wasHidden) _rememberSideReturnFocus();
     if (_sidePhase == _SidePhase.open && _sideProgress >= 1 - 1e-9) {
@@ -124,10 +119,6 @@ extension _PaneSideState on _AdaptiveScaffoldState {
 
   void _closeSide() {
     _detachSideGestureGuard();
-    if (_isFullPageSide(_currentLayout)) {
-      _settleSideClosed();
-      return;
-    }
     if (_sideWidget == null && _sidePhase == _SidePhase.hidden) return;
     if (_sidePhase == _SidePhase.closing && _sideAnimationTarget == 0) {
       if (_currentPolicy.isOff) _settleSideClosed();
@@ -166,20 +157,16 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     if (_sidePhase == _SidePhase.cancelling) {
       return (PircMotion.standard, PircMotion.ease);
     }
-    if (_isFullPageSide(_currentLayout)) {
-      return (Duration.zero, Curves.linear);
-    }
     switch (_currentLayout) {
+      case PircLayout.compact:
       case PircLayout.portrait:
         return _sidePhase == _SidePhase.entering
-            ? (PircMotion.enter, PircMotion.enterCurve)
-            : (PircMotion.exit, PircMotion.exitCurve);
+            ? (PircMotion.pageIn, PircMotion.pageCurve)
+            : (PircMotion.pageOut, PircMotion.pageCurve);
       case PircLayout.landscape:
         return (PircMotion.fast, PircMotion.ease);
       case PircLayout.desktop:
         return (PircMotion.standard, PircMotion.ease);
-      case PircLayout.compact:
-        return (Duration.zero, Curves.linear);
     }
   }
 
@@ -194,9 +181,12 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     final curve = policy.transitionCurve(fullCurve);
     final distance = (target - _sideAnim.value).abs();
     _sideProgress = _sideAnim.value;
-    if (duration == Duration.zero || distance < 1e-9) {
-      _sideAnim.value = target;
+    // A hidden page has nobody to show the movement to, and no ticks for it.
+    if (duration == Duration.zero ||
+        distance < 1e-9 ||
+        !TickerMode.valuesOf(context).enabled) {
       _sideProgress = target;
+      _sideAnim.value = target;
       _scheduleSideZeroCompletion();
     } else {
       _sideAnim.animateTo(target, duration: duration, curve: curve);
@@ -675,11 +665,19 @@ extension _PaneSideState on _AdaptiveScaffoldState {
       _sidePaneBase(child: _sideWidget, visible: false, interactive: false);
 
   Widget _buildFullPageSideLayer(PircLayout layout) {
-    final visible = _isFullPageSide(layout) && widget.side != null;
-    return _sidePaneBase(
-      child: widget.side,
-      visible: visible,
-      interactive: visible,
+    final visible = _isFullPageSide(layout) && _sideMounted;
+    final progress = _sideProgress.clamp(0.0, 1.0);
+    final moves = _currentPolicy.moves;
+    return FractionalTranslation(
+      translation: Offset(visible && moves ? 1 - progress : 0, 0),
+      child: Opacity(
+        opacity: visible && !moves ? progress : 1,
+        child: _sidePaneBase(
+          child: _sideWidget,
+          visible: visible,
+          interactive: visible && _sideInteractive,
+        ),
+      ),
     );
   }
 

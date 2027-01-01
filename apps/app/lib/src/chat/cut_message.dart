@@ -7,7 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../list_ui.dart';
-import 'pot_editor_route.dart';
+import '../route_transition.dart';
 import '../copy.dart';
 
 /// Under an answer longer than a message holds: that it was cut, and the way
@@ -38,10 +38,11 @@ class CutMessageNote extends StatelessWidget {
             key: ValueKey('open-full-${message.id}'),
             // In line with the note above it.
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => pushPotEditor<void>(
+            onPressed: () => pushPircPage<void>(
               context,
               'full-message',
               FullMessageScreen(message: message),
+              fullscreenDialog: true,
             ),
             child: Text(l10n.messageOpenFull),
           ),

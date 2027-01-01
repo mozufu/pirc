@@ -255,11 +255,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/pair',
-        builder: (context, state) => const PairingScreen(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const PairingScreen(),
+        ),
       ),
       GoRoute(
         path: welcomeLocation,
-        builder: (context, state) => const FirstRunWelcome(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const FirstRunWelcome(),
+        ),
       ),
       // A tapped question notification (C § 6.2): checked before anything
       // can be sent.
@@ -273,30 +281,39 @@ final routerProvider = Provider<GoRouter>((ref) {
               ? ref.read(startTabProvider)
               : null;
         },
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final q = state.uri.queryParameters;
-          return NotificationCheckScreen(
-            key: ValueKey(state.uri.toString()),
-            question: QuestionOpen(
-              sessionId: q['session']!,
-              interactionId: q['interaction']!,
-              epoch: q['epoch']!,
-              choice: q['choice'],
-              label: q['label'],
+          // Gone again in a moment, mostly before a movement would end, and
+          // the conversation then slides in over it.
+          return NoTransitionPage(
+            key: state.pageKey,
+            child: NotificationCheckScreen(
+              key: ValueKey(state.uri.toString()),
+              question: QuestionOpen(
+                sessionId: q['session']!,
+                interactionId: q['interaction']!,
+                epoch: q['epoch']!,
+                choice: q['choice'],
+                label: q['label'],
+              ),
             ),
           );
         },
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final query = state.uri.queryParameters;
           final pair = query['pair'];
-          return pair != null && !query.containsKey('nativeManagement')
-              ? PairingApprovalScreen(requestId: pair)
-              : ManagementApprovalScreen(
-                  requestId: query['nativeManagement'] ?? '',
-                );
+          return pircRoutePage(
+            context: context,
+            state: state,
+            child: pair != null && !query.containsKey('nativeManagement')
+                ? PairingApprovalScreen(requestId: pair)
+                : ManagementApprovalScreen(
+                    requestId: query['nativeManagement'] ?? '',
+                  ),
+          );
         },
       ),
       for (final (path, page) in [
@@ -332,15 +349,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/upgrade',
-        builder: (context, state) => const UpgradeScreen(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const UpgradeScreen(),
+        ),
       ),
       GoRoute(
         path: '/signed-out',
-        builder: (context, state) => const SignedOutScreen(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const SignedOutScreen(),
+        ),
       ),
       GoRoute(
         path: tokenUnreadablePath,
-        builder: (context, state) => const TokenUnreadableScreen(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const TokenUnreadableScreen(),
+        ),
       ),
     ],
   );

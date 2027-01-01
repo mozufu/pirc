@@ -182,7 +182,8 @@ class _EventDetail extends ConsumerWidget {
     final zone = ref.read(calendarZoneProvider);
     final zoneNote = _zoneNote(context, zone);
     onFailure(null);
-    final saved = await showDialog<bool>(
+    final saved = await showPircDialog<bool>(
+      form: true,
       context: context,
       barrierDismissible: false,
       builder: (_) => EventForm(
@@ -617,7 +618,8 @@ class _TaskDetail extends ConsumerWidget {
                   : () async {
                       CalendarActionFailure? unknown;
                       onFailure(null);
-                      final saved = await showDialog<bool>(
+                      final saved = await showPircDialog<bool>(
+                        form: true,
                         context: context,
                         barrierDismissible: false,
                         builder: (_) => TaskForm(

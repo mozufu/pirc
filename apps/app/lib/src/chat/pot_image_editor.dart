@@ -13,7 +13,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../platform/files.dart';
-import 'pot_editor_route.dart';
+import '../route_transition.dart';
 import 'pot_image_crop.dart';
 
 part 'pot_image_editor_parts.dart';
@@ -102,7 +102,7 @@ Future<PotImageEdit?> editPotImage(
     decoded.image.dispose();
     return null;
   }
-  return pushPotEditor<PotImageEdit>(
+  return pushPircPage<PotImageEdit>(
     context,
     'pot-image-editor',
     _PotImageEditorScreen(
@@ -112,6 +112,7 @@ Future<PotImageEdit?> editPotImage(
       initial: composition,
       resultOnly: resultOnly,
     ),
+    fullscreenDialog: true,
   );
 }
 

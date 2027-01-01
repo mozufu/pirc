@@ -49,6 +49,25 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   `test/goldens/overlay_{dialog,sheet,snackbar}_*.png`; app `apps/app/test/theme_test.dart`, `trust_test.dart`, `screens_golden_test.dart`,
   `goldens/approval_*.png`, `notifications_*.png`.
 
+## Movement of pages and overlays
+
+One table, `PircTransition` (`packages/pirc_ui/lib/src/transitions.dart`), says how what opens comes in and goes out. In
+takes `motion.duration.pageIn` (250 ms) and out `pageOut` (200 ms), along the same path and with the even curve `page`.
+Reduced motion leaves a linear fade of 150 ms, and off leaves nothing.
+
+| Kind     | Movement                                                                  | Opened with                                                   |
+| -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `page`   | From the right, the page below moves back a little; a fade from 900 wide  | `pircRoutePage`, `pushPircPage`, panes, a form that fills a phone |
+| `sheet`  | Slides up from the bottom by its own height, without a fade               | `showPircSheet`, `showPircSelectSheet`                        |
+| `dialog` | Fades with a slight scale                                                 | `showPircDialog`, `showPircTimePicker`                        |
+| `menu`   | Fades with a slight scale out of what it belongs to                       | `showPircAnchoredMenu`, `PircHoldChooser`                     |
+| `viewer` | Fades                                                                     | `pushPircViewer`                                              |
+| `tab`    | Follows the finger, or fades                                              | the tabs                                                      |
+
+- **Without a movement:** the check of a tapped notification, which is gone again in a moment.
+- **Tests:** `apps/app/test/transitions_gate_test.dart` walks through every route and overlay and fails for one that is not
+  in the table; `packages/pirc_ui/test/transitions_test.dart` and `apps/app/test/route_transition_test.dart` measure each kind.
+
 ## PircInlineNotice (P2-1c in-place failure and next step)
 
 - **Symbols/tokens:** `PircInlineNotice`, `PircInlineNoticeTone` (`info`, `warning`, `danger`; `packages/pirc_ui/lib/src/components/inline_notice.dart`, exported from `pirc_ui.dart`). `danger` uses `status.dangerSoft`/`status.danger` + `circleAlert`; `warning` (unknown outcome) uses `status.warningSoft`/`text.warning` + `circleHelp`; `info` uses `accent.soft`/`accent.onSoft` + `info`. `PircRadius.md`, `PircSpacing.stackSm`, `PircSize.touchTargetMin`, `PircType.secondary`; long text wraps and the optional action stays below it instead of pushing out at 320 px. The notice is a `liveRegion` once when it appears and its action has button semantics.
@@ -214,8 +233,8 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   12/24-hour from `alwaysUse24HourFormat` or ambient `MediaQuery`, labels from `MaterialLocalizations` with overrides. Cancel, confirm, Back, Escape, or
   dismissible barrier returns `null` or chosen time once; initial focus is dial-hour or hour input, submit advances, mode toggle moves focus, dial arrows
   adjust, Enter/Space activate, and tests confirm focus returns to trigger. Numeric 2-digit inputs show a live error; content lifts with view insets and
-  scrolls within safe area (240 dial, max width 360); dial labels honor `MediaQuery.textScalerOf`; semantics expose values and increase/decrease; route
-  fade follows `PircMotionPolicy`.
+  scrolls within safe area (240 dial, max width 360); dial labels honor `MediaQuery.textScalerOf`; semantics expose values and increase/decrease; it
+  moves as the other dialogs (`showPircDialog`).
 - **Tokens/difference:** `surface.layer`, `PircRadius.xl`/`md`/`pill`, `PircElevationTokens.overlayFloat`, `PircSpacing`, `PircSize.iconBar`/`touchTarget*`/
   `strokeFocus`, `PircMotionPolicy`, colors `accent.default`/`onSoft`/`soft`, `fill.hover`, `text.*`, `status.danger`, `scrim`. Nearest C11/C30
   notification settings plus pirc dialog/field/button language; no dedicated mock. Replaces framework `showTimePicker` with pirc dial, mode/period

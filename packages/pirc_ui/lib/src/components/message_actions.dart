@@ -574,7 +574,6 @@ class _PircMessageActionsState extends State<PircMessageActions>
         barrierLabel: barrierLabel,
         semanticLabel: widget.menuLabel,
         scrimColor: scrim,
-        fadeExit: true,
       );
     }
     final overlayRect = pircGlobalRectToOverlay(context, anchorRect);
@@ -592,9 +591,6 @@ class _PircMessageActionsState extends State<PircMessageActions>
       gap: PircSpacing.stackXs,
       selectionGroup: false,
       barrierColor: scrim,
-      motion: trigger == _MessageMenuTrigger.secondaryTap
-          ? PircAnchoredMenuMotion.fade
-          : PircAnchoredMenuMotion.anchored,
     );
   }
 

@@ -91,7 +91,6 @@ Future<void> showImageViewer(
   int initial = 0,
   List<ViewerAction> actions = const [],
 }) async {
-  final policy = PircMotionPolicy.of(context);
   final previousFocus = FocusManager.instance.primaryFocus;
   // The backdrop is dark in both themes.
   final theme = appTheme(
@@ -99,19 +98,12 @@ Future<void> showImageViewer(
     fontFamilyFallback:
         Theme.of(context).textTheme.bodyMedium?.fontFamilyFallback ?? const [],
   );
-  final duration = policy.isOff ? Duration.zero : PircMotion.fast;
-  await Navigator.of(context, rootNavigator: true).push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: 'image-viewer'),
-      fullscreenDialog: true,
-      transitionDuration: duration,
-      reverseTransitionDuration: duration,
-      pageBuilder: (_, _, _) => Theme(
-        data: theme,
-        child: _ImageViewer(images: images, initial: initial, actions: actions),
-      ),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+  await pushPircViewer<void>(
+    context,
+    'image-viewer',
+    Theme(
+      data: theme,
+      child: _ImageViewer(images: images, initial: initial, actions: actions),
     ),
   );
   if (previousFocus != null) {

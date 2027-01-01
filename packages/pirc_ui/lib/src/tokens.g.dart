@@ -450,6 +450,8 @@ abstract final class PircBreakpoints {
 abstract final class PircMotion {
   static const fast = Duration(milliseconds: 150);
   static const standard = Duration(milliseconds: 250);
+  static const pageIn = Duration(milliseconds: 250);
+  static const pageOut = Duration(milliseconds: 200);
   static const enter = Duration(milliseconds: 300);
   static const exit = Duration(milliseconds: 200);
   static const react = Duration(milliseconds: 450);
@@ -482,6 +484,7 @@ abstract final class PircMotion {
   static const idleBlinkMax = Duration(milliseconds: 9000);
   static const ease = Cubic(0.4, 0, 0.2, 1);
   static const standardCurve = ease;
+  static const pageCurve = Cubic(0.45, 0, 0.55, 1);
   static const enterCurve = Cubic(0.05, 0.7, 0.1, 1);
   static const exitCurve = Cubic(0.3, 0, 0.8, 0.15);
   static const springCurve = Cubic(0.2, 0.9, 0.3, 1.25);

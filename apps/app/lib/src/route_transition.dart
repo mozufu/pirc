@@ -6,33 +6,8 @@ import 'package:pirc_ui/pirc_ui.dart';
 /// desktop) instead of the push/back transition with a retreating page.
 bool pircRouteIsWide(double width) => width >= PircBreakpoints.landscape;
 
-/// Push duration of a shared pirc page: 300 ms `enter` below 900, 150 ms
-/// `fast` for the wide cross-fade; the policy turns it into a 150 ms fade
-/// under reduced motion and zero when off.
-Duration pircRouteForwardDuration(PircMotionPolicy policy, double width) =>
-    _pircRouteDuration(policy, width, reverse: false);
-
-/// Pop duration of a shared pirc page: 200 ms `exit` below 900, 150 ms `fast`
-/// for the wide cross-fade; 150 ms under reduced motion and zero when off.
-Duration pircRouteReverseDuration(PircMotionPolicy policy, double width) =>
-    _pircRouteDuration(policy, width, reverse: true);
-
-Duration _pircRouteDuration(
-  PircMotionPolicy policy,
-  double width, {
-  required bool reverse,
-}) {
-  final full = pircRouteIsWide(width)
-      ? PircMotion.fast
-      : reverse
-      ? PircMotion.exit
-      : PircMotion.enter;
-  return policy.transition(full);
-}
-
-/// Builds the shared page for a real route (`/settings`, `/me` and the
-/// settings subpages) with the app's transition instead of a framework page
-/// transition. The router keeps [GoRouterState.pageKey] and the location is
+/// Builds the shared page for a route of the router, with the app's transition
+/// instead of a framework page transition. The router keeps [GoRouterState.pageKey] and the location is
 /// only used to name the transition widgets for tests.
 Page<void> pircRoutePage({
   required BuildContext context,
@@ -40,12 +15,10 @@ Page<void> pircRoutePage({
   required Widget child,
 }) {
   final motion = PircMotionPolicy.of(context);
-  final width = MediaQuery.widthOf(context);
   return PircTransitionPage<void>(
     key: state.pageKey,
     restorationId: state.pageKey.value,
     motion: motion,
-    width: width,
     location: state.uri.path,
     child: child,
   );
@@ -58,7 +31,6 @@ class PircTransitionPage<T> extends CustomTransitionPage<T> {
   PircTransitionPage({
     required super.child,
     required this.motion,
-    required this.width,
     required this.location,
     super.key,
     super.restorationId,
@@ -70,60 +42,86 @@ class PircTransitionPage<T> extends CustomTransitionPage<T> {
                secondaryAnimation: secondaryAnimation,
                child: child,
              ),
-         transitionDuration: pircRouteForwardDuration(motion, width),
-         reverseTransitionDuration: pircRouteReverseDuration(motion, width),
+         transitionDuration: PircTransition.page.duration(motion.level),
+         reverseTransitionDuration: PircTransition.page.duration(
+           motion.level,
+           reverse: true,
+         ),
        );
 
   final PircMotionPolicy motion;
-  final double width;
   final String location;
 
   @override
   Route<T> createRoute(BuildContext context) => _PircTransitionRoute<T>(this);
 }
 
+/// Opens [page] over everything, without an address of its own, with the same
+/// movement as the routes of the router.
+Future<T?> pushPircPage<T>(
+  BuildContext context,
+  String name,
+  Widget page, {
+  bool rootNavigator = true,
+  bool fullscreenDialog = false,
+}) => Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+  _PircTransitionRoute<T>.pageless(
+    name: name,
+    content: page,
+    motion: PircMotionPolicy.of(context),
+    fullscreenDialog: fullscreenDialog,
+  ),
+);
+
 class _PircTransitionRoute<T> extends PageRoute<T> {
   _PircTransitionRoute(PircTransitionPage<T> page)
     : _motion = page.motion,
-      _width = page.width,
+      _content = null,
       super(settings: page);
 
-  PircTransitionPage<T> get _page => settings as PircTransitionPage<T>;
+  _PircTransitionRoute.pageless({
+    required String name,
+    required Widget this._content,
+    required this._motion,
+    super.fullscreenDialog,
+  }) : super(settings: RouteSettings(name: name));
+
+  PircTransitionPage<T>? get _page => switch (settings) {
+    final PircTransitionPage<T> page => page,
+    _ => null,
+  };
+
+  /// What a route without a [_page] shows.
+  final Widget? _content;
 
   PircMotionPolicy _motion;
-  double _width;
   bool _nextIsShared = false;
   bool get nextIsShared => _nextIsShared;
   AnimationController? _controller;
   PircMotionPolicy? _pendingMotion;
-  double? _pendingWidth;
   bool _motionUpdateScheduled = false;
   bool _disposed = false;
 
   @override
-  Duration get transitionDuration => pircRouteForwardDuration(_motion, _width);
+  Duration get transitionDuration =>
+      PircTransition.page.duration(_motion.level);
 
   @override
   Duration get reverseTransitionDuration =>
-      pircRouteReverseDuration(_motion, _width);
+      PircTransition.page.duration(_motion.level, reverse: true);
 
   @override
-  Color? get barrierColor => _page.barrierColor;
+  Color? get barrierColor => null;
 
   @override
-  String? get barrierLabel => _page.barrierLabel;
+  String? get barrierLabel => null;
 
   @override
-  bool get barrierDismissible => _page.barrierDismissible;
+  bool get maintainState => true;
 
   @override
-  bool get maintainState => _page.maintainState;
-
-  @override
-  bool get fullscreenDialog => _page.fullscreenDialog;
-
-  @override
-  bool get opaque => _page.opaque;
+  bool get fullscreenDialog =>
+      _page?.fullscreenDialog ?? super.fullscreenDialog;
 
   @override
   void didChangeNext(Route<dynamic>? nextRoute) {
@@ -139,7 +137,7 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
   ) => Semantics(
     scopesRoute: true,
     explicitChildNodes: true,
-    child: _page.child,
+    child: _page?.child ?? _content!,
   );
 
   @override
@@ -148,7 +146,12 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => _page.transitionsBuilder(context, animation, secondaryAnimation, child);
+  ) => PircRouteTransition(
+    location: _page?.location ?? settings.name!,
+    animation: animation,
+    secondaryAnimation: secondaryAnimation,
+    child: child,
+  );
 
   @override
   AnimationController createAnimationController() {
@@ -165,33 +168,24 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
     return controller;
   }
 
-  /// Called from the transition widget when its live policy or width changes.
-  void scheduleMotionSync(PircMotionPolicy motion, double width) {
-    if (_disposed) return;
-    if (motion == _motion &&
-        pircRouteIsWide(width) == pircRouteIsWide(_width)) {
-      return;
-    }
+  /// Called from the transition widget when its live policy changes.
+  void scheduleMotionSync(PircMotionPolicy motion) {
+    if (_disposed || motion == _motion) return;
     _pendingMotion = motion;
-    _pendingWidth = width;
     if (_motionUpdateScheduled) return;
     _motionUpdateScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _motionUpdateScheduled = false;
       final nextMotion = _pendingMotion;
-      final nextWidth = _pendingWidth;
       _pendingMotion = null;
-      _pendingWidth = null;
-      if (_disposed || nextMotion == null || nextWidth == null) return;
-      _applyMotion(nextMotion, nextWidth);
+      if (_disposed || nextMotion == null) return;
+      _applyMotion(nextMotion);
     });
   }
 
-  void _applyMotion(PircMotionPolicy motion, double width) {
-    final wideChanged = pircRouteIsWide(width) != pircRouteIsWide(_width);
-    if (motion == _motion && !wideChanged) return;
+  void _applyMotion(PircMotionPolicy motion) {
+    if (motion == _motion) return;
     _motion = motion;
-    _width = width;
     final controller = _controller;
     if (controller == null || _disposed) return;
     final forward = transitionDuration;
@@ -236,10 +230,10 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
 
 /// The transition content of a shared pirc page.
 ///
-/// Below 900 the entering page moves from the right over `enter` and the page
-/// below retreats by [PircGeometry.pageRetreatRatio] under `scrim.push`; back
-/// reverses over `exit`. At 900 and wider only the opacity cross-fades with
-/// `fast`. Reduced motion keeps a 150 ms linear fade without displacement;
+/// Below 900 the entering page moves in from the right ([PircTransition.page])
+/// and the page below retreats by [PircGeometry.pageRetreatRatio] under
+/// `scrim.push`; back goes the same way. At 900 and wider only the opacity
+/// cross-fades. Reduced motion keeps a 150 ms linear fade without displacement;
 /// off shows the end state with no transition.
 class PircRouteTransition extends StatefulWidget {
   const PircRouteTransition({
@@ -261,9 +255,6 @@ class PircRouteTransition extends StatefulWidget {
 
 class _PircRouteTransitionState extends State<PircRouteTransition> {
   _PircTransitionRoute? _route;
-  final _primaryPresence = _PresenceTracker();
-  final _secondaryPresence = _PresenceTracker();
-  bool? _fullNarrow;
 
   /// The location this route was built with. The shell route keeps the same
   /// route while its tab path changes; keeping the wrapper keys stable keeps
@@ -276,10 +267,7 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     _route = route is _PircTransitionRoute ? route : null;
-    _route?.scheduleMotionSync(
-      PircMotionPolicy.of(context),
-      MediaQuery.widthOf(context),
-    );
+    _route?.scheduleMotionSync(PircMotionPolicy.of(context));
   }
 
   @override
@@ -288,14 +276,6 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     final width = MediaQuery.widthOf(context);
     final wide = pircRouteIsWide(width);
     final fullNarrow = !wide && motion.isFull;
-    if (fullNarrow != _fullNarrow) {
-      _fullNarrow = fullNarrow;
-      if (fullNarrow) {
-        _primaryPresence.reset();
-        _secondaryPresence.reset();
-      }
-    }
-
     final animation = widget.animation;
     final secondary = widget.secondaryAnimation;
     final reversing = animation.status == AnimationStatus.reverse;
@@ -310,16 +290,10 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     if (motion.isOff) {
       opacity = reversing ? 0 : 1;
     } else if (wide) {
-      final curve = motion.isFull ? PircMotion.ease : Curves.linear;
+      final curve = motion.isFull ? PircMotion.pageCurve : Curves.linear;
       opacity = curve.transform(primaryRaw);
     } else if (motion.isFull) {
-      final presence = _primaryPresence.update(
-        raw: primaryRaw,
-        status: animation.status,
-        enterCurve: PircMotion.enterCurve,
-        exitCurve: PircMotion.exitCurve,
-      );
-      slideX = 1 - presence;
+      slideX = 1 - PircMotion.pageCurve.transform(primaryRaw);
     } else {
       // Reduced motion: a 150 ms linear fade with no displacement.
       opacity = primaryRaw;
@@ -329,17 +303,10 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     final sharedNext =
         (route?.nextIsShared ?? false) &&
         !widget.secondaryAnimation.isDismissed;
-    if (fullNarrow) {
-      final presence = _secondaryPresence.update(
-        raw: secondaryRaw,
-        status: secondary.status,
-        enterCurve: PircMotion.enterCurve,
-        exitCurve: PircMotion.exitCurve,
-      );
-      if (sharedNext) {
-        retreatX = -PircGeometry.pageRetreatRatio * presence;
-        scrimProgress = presence;
-      }
+    if (fullNarrow && sharedNext) {
+      final presence = PircMotion.pageCurve.transform(secondaryRaw);
+      retreatX = -PircGeometry.pageRetreatRatio * presence;
+      scrimProgress = presence;
     } else if (!wide && motion.isReduced && sharedNext) {
       scrimProgress = secondaryRaw;
     }
@@ -391,62 +358,5 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
       child: IgnorePointer(ignoring: !active, child: content),
     );
     return content;
-  }
-}
-
-/// Maps a route controller's raw value to how much of the route is still
-/// present, keeping the visual position continuous when the direction flips
-/// mid-transition. Normal pushes use `enter` over elapsed time; normal pops
-/// use `exit` over elapsed time, so the 200 ms exit starts slowly.
-class _PresenceTracker {
-  bool _initialized = false;
-  bool _reversing = false;
-  double _anchorRaw = 0;
-  double _anchorPresence = 0;
-  double _lastRaw = 0;
-  double _lastPresence = 0;
-
-  void reset() => _initialized = false;
-
-  double update({
-    required double raw,
-    required AnimationStatus status,
-    required Curve enterCurve,
-    required Curve exitCurve,
-  }) {
-    final reversing =
-        status == AnimationStatus.reverse ||
-        status == AnimationStatus.dismissed;
-    if (!_initialized) {
-      _initialized = true;
-      _reversing = reversing;
-      _anchorRaw = reversing ? 1 : 0;
-      _anchorPresence = reversing ? 1 : 0;
-      _lastRaw = raw;
-      _lastPresence = _anchorPresence;
-    } else if (reversing != _reversing) {
-      _anchorRaw = _lastRaw;
-      _anchorPresence = _lastPresence;
-      _reversing = reversing;
-    }
-    final double presence;
-    if (reversing) {
-      final span = _anchorRaw;
-      final elapsed = span <= 0
-          ? 1.0
-          : ((_anchorRaw - raw) / span).clamp(0.0, 1.0);
-      presence = _anchorPresence * (1 - exitCurve.transform(elapsed));
-    } else {
-      final span = 1 - _anchorRaw;
-      final elapsed = span <= 0
-          ? 1.0
-          : ((raw - _anchorRaw) / span).clamp(0.0, 1.0);
-      presence =
-          _anchorPresence +
-          (1 - _anchorPresence) * enterCurve.transform(elapsed);
-    }
-    _lastRaw = raw;
-    _lastPresence = presence;
-    return presence.clamp(0.0, 1.0);
   }
 }

@@ -150,7 +150,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     Widget form,
   ) async {
     _clearFailure();
-    final saved = await showDialog<bool>(
+    final saved = await showPircDialog<bool>(
+      form: true,
       context: context,
       barrierDismissible: false,
       builder: (_) => form,
