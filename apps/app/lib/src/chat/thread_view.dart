@@ -17,7 +17,7 @@ import '../format.dart';
 import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../linked_text.dart';
-import '../message_fold.dart';
+import '../message_pictures.dart';
 import '../message_search.dart';
 import '../message_share.dart';
 import 'cut_message.dart';
@@ -1040,7 +1040,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         context,
         message,
         Bubble.document(
-          document: PotMessageBody(messageId: message.id, body: message.body),
+          parts: potMessageParts(messageId: message.id, body: message.body),
           avatar: widget.avatarOf(message),
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),

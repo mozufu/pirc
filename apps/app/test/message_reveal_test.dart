@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/message_fold.dart';
+import 'package:pirc_app/src/message_pictures.dart';
 import 'package:pirc_app/src/render_bridge.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -50,7 +51,7 @@ class _HostState extends State<_Host> {
             onCopyWhole: () {},
             copyWholeLabel: 'Copy whole message',
             child: Bubble.document(
-              document: PotMessageBody(messageId: 'm1', body: widget.body),
+              parts: potMessageParts(messageId: 'm1', body: widget.body),
               avatar: const SizedBox.square(dimension: 28),
             ),
           ),

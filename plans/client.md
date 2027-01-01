@@ -302,10 +302,12 @@ address, so nothing there loads even by a tap. Ordinary message links do not
 navigate. Message forms can validate
 input but cannot submit it. The renderer draws supported Mermaid blocks
 with Flutter; unsupported input can fall back to source. A complete `svg` block,
-or an `<svg>` on lines of its own, is a still picture on white paper with
-"Show source"; scripts, embedded pictures and every address outside the
+or an `<svg>` on lines of its own, is a still picture, on paper only where it could
+not be read on the theme; scripts, embedded pictures and every address outside the
 document are taken out before it is drawn, and one over 256 KiB stays text. In a
-chat a diagram is a small picture. A tap opens either on the whole screen.
+chat pictures and diagrams stand between the texts as if they had been sent, several
+together as an album. A tap opens them on the whole screen, where the source can be
+shown.
 
 - Web: the app shares its origin with the Gateway, so an address is read as the
   browser's URL parser reads it. It may be used only if it is a whole `http(s)`

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -15,18 +16,26 @@ class ViewerImage {
     required this.id,
     required Uint8List this.bytes,
     required this.name,
-  }) : builder = null;
+  }) : builder = null,
+       source = null,
+       language = '';
 
   /// One the app draws, such as a diagram.
   const ViewerImage.drawn({
     required this.id,
     required WidgetBuilder this.builder,
     required this.name,
+    this.source,
+    this.language = '',
   }) : bytes = null;
 
   final Object id;
   final Uint8List? bytes;
   final WidgetBuilder? builder;
+
+  /// What it is drawn from, which can be shown in its place.
+  final String? source;
+  final String language;
   final String name;
 }
 
@@ -113,6 +122,7 @@ class _ImageViewerState extends State<_ImageViewer> {
   late int _index = widget.initial.clamp(0, _images.length - 1);
   late final _pages = PageController(initialPage: _index);
   bool _zoomed = false;
+  bool _showsSource = false;
   int _fingers = 0;
 
   @override
@@ -223,6 +233,19 @@ class _ImageViewerState extends State<_ImageViewer> {
                             ],
                           ),
                         ),
+                        if (image.source != null)
+                          IconButton(
+                            tooltip: _showsSource
+                                ? l10n.filesShowPicture
+                                : l10n.filesShowSource,
+                            icon: Icon(
+                              _showsSource
+                                  ? LucideIcons.image
+                                  : LucideIcons.code,
+                            ),
+                            onPressed: () =>
+                                setState(() => _showsSource = !_showsSource),
+                          ),
                         for (final action in widget.actions)
                           IconButton(
                             tooltip: action.label,
@@ -248,16 +271,20 @@ class _ImageViewerState extends State<_ImageViewer> {
                         onPageChanged: (index) => setState(() {
                           _index = index;
                           _zoomed = false;
+                          _showsSource = false;
                         }),
-                        itemBuilder: (context, index) => _ZoomableImage(
-                          key: ValueKey(_images[index].id),
-                          image: _images[index],
-                          onZoomed: (zoomed) {
-                            if (zoomed != _zoomed) {
-                              setState(() => _zoomed = zoomed);
-                            }
-                          },
-                        ),
+                        itemBuilder: (context, index) =>
+                            _showsSource && index == _index
+                            ? _Source(image: _images[index])
+                            : _ZoomableImage(
+                                key: ValueKey(_images[index].id),
+                                image: _images[index],
+                                onZoomed: (zoomed) {
+                                  if (zoomed != _zoomed) {
+                                    setState(() => _zoomed = zoomed);
+                                  }
+                                },
+                              ),
                       ),
                     ),
                   ),
@@ -269,6 +296,29 @@ class _ImageViewerState extends State<_ImageViewer> {
       ),
     );
   }
+}
+
+/// What a picture is drawn from, with Copy.
+class _Source extends StatelessWidget {
+  const _Source({required this.image});
+
+  final ViewerImage image;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(PircSpacing.stackMd),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820),
+        child: SelectionArea(
+          child: NativeCodeBlock(
+            source: image.source!,
+            language: image.language,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One picture, whole until it is pinched or tapped twice.

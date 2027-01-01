@@ -7,12 +7,14 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Added
 
 - **Chat shows Markdown.** Messages of pots in direct chats, groups and **See as** are drawn with headings, bold, lists, tables, formulas and code with **Copy**. HTML in them shows as text and an image as its address, and nothing is loaded. Your own messages stay as you typed them, with addresses marked as links.
-- **Pictures drawn by an agent.** An SVG in a message shows as a picture in Chat and Work, with **Show source**; scripts and outside addresses in it are never used. Diagrams in a chat are small pictures. A tap opens a picture on the whole screen, with zoom.
+- **Pictures drawn by an agent.** An SVG in a message shows as a picture, and scripts and outside addresses in it are never used. In Work it is part of the page. In a chat pictures and diagrams stand between the texts as if the pot had sent them, and several together are an album. A tap opens them on the whole screen, with zoom and **Show source**.
 
 ### Changed
 
 - A folded message fades out above a button **Show full message** in its middle, in Chat and Work alike.
 - The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
+- Flowcharts are drawn with every node shape, subgraphs and several nodes joined by `&`. A theme or front matter in a diagram no longer keeps it from being drawn, and every kind of diagram can be read in both themes.
+- Tables, diagrams and task lists have a quieter look without frames, and the columns of a table keep the side their author chose.
 - Opening the app or coming back to it says nothing about the connection for five seconds, as it is usually there by then.
 
 ### Fixed

@@ -113,29 +113,96 @@ void main() {
       '```svg\n<svg viewBox="0 0 40 20"><title>A flag</title>'
       '<rect width="40" height="20" fill="#36c"/></svg>\n```',
     );
-    if (find.text('Show full message').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Show full message'));
-      await tester.pumpAndSettle();
-    }
-    final bubble = tester.getRect(_potBubble);
-    for (final (key, name) in [
-      ('native-mermaid-block', 'Diagram'),
-      ('native-svg-picture', 'A flag'),
+    // Without a word between them they are one album, in no bubble.
+    final album = tester.getRect(find.byKey(const ValueKey('message-album')));
+    expect(
+      find.descendant(of: _potBubble, matching: find.byType(PotMessageBody)),
+      findsNothing,
+    );
+    for (final (x, name, place) in [
+      (.25, 'Diagram', '1 / 2'),
+      (.75, 'A flag', '2 / 2'),
     ]) {
-      final block = find.byKey(ValueKey(key));
-      expect(tester.getRect(block).right, lessThan(bubble.right));
-      await tester.tapAt(
-        tester.getRect(block).bottomCenter - const Offset(0, 24),
-      );
+      await tester.tapAt(Offset(album.left + album.width * x, album.center.dy));
       await tester.pumpAndSettle();
       final viewer = find.byKey(const ValueKey('image-viewer'));
-      expect(viewer, findsOneWidget, reason: key);
-      expect(find.descendant(of: viewer, matching: find.text(name)), findsOne);
+      for (final text in [name, place]) {
+        expect(
+          find.descendant(of: viewer, matching: find.text(text)),
+          findsOne,
+        );
+      }
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(viewer, findsNothing);
     }
+  });
+
+  appTest('a diagram that cannot be drawn keeps its place in an album', (
+    tester,
+  ) async {
+    final lines = [for (var i = 0; i < 40; i++) 'line $i of no diagram'];
+    await _pump(
+      tester,
+      '```mermaid\n${lines.join('\n')}\n```\n\n'
+      '```mermaid\npie\n"a": 1\n"b": 2\n```',
+    );
+    expect(tester.takeException(), isNull);
+    final album = tester.getRect(find.byKey(const ValueKey('message-album')));
+    await tester.tapAt(album.centerLeft + const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('image-viewer')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  appTest('a picture between texts stands alone, and its source is one tap '
+      'from the large one', (tester) async {
+    await _pump(
+      tester,
+      'Before\n\n```svg\n<svg viewBox="0 0 40 20"><title>A flag</title>'
+      '<rect width="40" height="20" fill="#36c"/></svg>\n```\n\nAfter',
+    );
+    final bodies = find.descendant(
+      of: _potBubble,
+      matching: find.byType(PotMessageBody),
+    );
+    final picture = find.byKey(const ValueKey('message-picture'));
+    expect(bodies, findsNWidgets(2));
+    expect(
+      tester.getRect(picture).top,
+      greaterThan(tester.getRect(bodies.first).bottom),
+    );
+    expect(
+      tester.getRect(picture).bottom,
+      lessThan(tester.getRect(bodies.last).top),
+    );
+    await tester.tap(picture);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Show source'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NativeCodeBlock>(find.byType(NativeCodeBlock)).source,
+      contains('fill="#36c"'),
+    );
+    await tester.tap(find.byTooltip('Show picture'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NativeCodeBlock), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    // The menu works on the text it was opened on.
+    await tester.longPress(bodies.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select text'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: bodies.last, matching: find.byType(SelectionArea)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: bodies.first, matching: find.byType(SelectionArea)),
+      findsNothing,
+    );
   });
 
   appTest('search finds a phrase across bold text and code', (tester) async {

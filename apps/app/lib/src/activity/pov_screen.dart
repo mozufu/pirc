@@ -18,7 +18,7 @@ import '../format.dart';
 import '../known_text.dart';
 import '../linked_text.dart';
 import '../me/me_screen.dart';
-import '../message_fold.dart';
+import '../message_pictures.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
 import 'activity_data.dart';
@@ -450,10 +450,7 @@ class PovThreadScreen extends ConsumerWidget {
         bubbleOf: (message, footer) {
           if (message.fromPot && message.authorId == potId) {
             return Bubble.document(
-              document: PotMessageBody(
-                messageId: message.id,
-                body: message.body,
-              ),
+              parts: potMessageParts(messageId: message.id, body: message.body),
               avatar: MessageAvatar(message: message, deletedName: name),
               name: l10n.povMe(name),
               rightSide: true,
@@ -464,10 +461,7 @@ class PovThreadScreen extends ConsumerWidget {
           }
           if (message.fromPot) {
             return Bubble.document(
-              document: PotMessageBody(
-                messageId: message.id,
-                body: message.body,
-              ),
+              parts: potMessageParts(messageId: message.id, body: message.body),
               avatar: MessageAvatar(message: message, deletedName: ''),
               name: message.authorDeleted
                   ? message.authorName
@@ -608,7 +602,7 @@ class PovWorkScreen extends ConsumerWidget {
           final item = list[index];
           return Bubble.document(
             key: ValueKey('instruction-${item.id}'),
-            document: PotMessageBody(messageId: item.id, body: item.body),
+            parts: potMessageParts(messageId: item.id, body: item.body),
             avatar: pot == null
                 ? null
                 : PotAvatar(pot: pot, size: AvatarSize.sm),

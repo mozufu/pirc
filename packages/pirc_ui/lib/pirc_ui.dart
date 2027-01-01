@@ -28,6 +28,7 @@ export 'src/components/handover_item.dart';
 export 'src/components/log_row.dart';
 export 'src/components/mention_popover.dart';
 export 'src/components/panel_tabs.dart';
+export 'src/components/picture_album.dart';
 export 'src/components/pov_bar.dart';
 export 'src/components/profile_header.dart';
 export 'src/components/progress.dart';

@@ -149,12 +149,13 @@ class Bubble extends StatefulWidget {
     this.rightSide = false,
     this.tint,
   }) : mine = false,
-       document = null;
+       parts = null;
 
-  /// Another's message whose body the app draws ([BubbleDocument]).
+  /// Another's message whose body the app draws: texts ([BubbleDocument]) and
+  /// what stands between them.
   const Bubble.document({
     super.key,
-    required Widget this.document,
+    required List<BubblePart> this.parts,
     this.avatar,
     this.name,
     this.hostLabel,
@@ -174,7 +175,7 @@ class Bubble extends StatefulWidget {
     this.footer,
     this.footerGap = 4,
   }) : mine = true,
-       document = null,
+       parts = null,
        avatar = null,
        name = null,
        hostLabel = null,
@@ -185,7 +186,7 @@ class Bubble extends StatefulWidget {
   final Object text;
 
   /// The body in place of [text], drawn by the app.
-  final Widget? document;
+  final List<BubblePart>? parts;
   final bool mine;
   final Widget? avatar;
   final String? name;
@@ -246,9 +247,35 @@ class _BubbleState extends State<Bubble> {
   final _bodyKey = GlobalKey<_BubbleReadingBodyState>(
     debugLabel: 'bubble-reading-body',
   );
-  final _documentKey = GlobalKey(debugLabel: 'bubble-document');
+  final _partKeys = <int, GlobalKey>{};
   bool _selecting = false;
-  BubbleDocument? _document;
+  final _documents = <BubbleDocument>[];
+
+  /// Where the message menu was asked for.
+  Offset? _menuAt;
+
+  /// The text the menu was opened on, or the first.
+  BubbleDocument? get _document {
+    final at = _menuAt;
+    for (final document in _documents) {
+      if (at != null && (document.globalBounds?.contains(at) ?? false)) {
+        return document;
+      }
+    }
+    return _documents.firstOrNull;
+  }
+
+  Widget _part(int index, BubbleReading? reading, Widget child) =>
+      reading == null
+      ? child
+      // Kept while the gestures around it come and go.
+      : KeyedSubtree(
+          key: _partKeys.putIfAbsent(
+            index,
+            () => GlobalKey(debugLabel: 'bubble-part-$index'),
+          ),
+          child: BubbleDocumentHost._(this, child: child),
+        );
 
   void _onSelectingChanged(bool selecting) {
     if (!mounted || _selecting == selecting) return;
@@ -275,10 +302,22 @@ class _BubbleState extends State<Bubble> {
       height: 22 / PircType.row.size,
       color: colors['text.primary'],
     );
+    final reading = BubbleReading.maybeOf(context);
+    Widget? metaLine() => meta == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              meta,
+              style: TextStyle(
+                fontSize: PircType.caption.size,
+                height: 18 / PircType.caption.size,
+                color: colors['text.muted'],
+              ),
+            ),
+          );
     Widget content() {
-      final reading = BubbleReading.maybeOf(context);
-      final document = widget.document;
-      if (reading != null && document == null) {
+      if (reading != null) {
         return _BubbleReadingBody(
           key: _bodyKey,
           text: text,
@@ -291,35 +330,15 @@ class _BubbleState extends State<Bubble> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (document != null)
-            reading == null
-                ? document
-                // Kept while the gestures around it come and go.
-                : KeyedSubtree(
-                    key: _documentKey,
-                    child: BubbleDocumentHost._(this, child: document),
-                  )
-          else if (text is InlineSpan)
+          if (text is InlineSpan)
             Text.rich(text, style: body)
           else
             Text('$text', style: body),
-          if (meta != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                meta,
-                style: TextStyle(
-                  fontSize: PircType.caption.size,
-                  height: 18 / PircType.caption.size,
-                  color: colors['text.muted'],
-                ),
-              ),
-            ),
+          ?metaLine(),
         ],
       );
     }
 
-    final reading = BubbleReading.maybeOf(context);
     if (mine) {
       const mineRadius = BorderRadius.only(
         topLeft: Radius.circular(18),
@@ -377,14 +396,43 @@ class _BubbleState extends State<Bubble> {
       bottomLeft: rightSide ? big : small,
       bottomRight: rightSide ? small : big,
     );
-    Widget bubble = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-      decoration: BoxDecoration(color: background, borderRadius: bubbleRadius),
-      child: content(),
-    );
-    if (reading != null) {
-      bubble = _PircMessageHighlight(borderRadius: bubbleRadius, child: bubble);
+    const bare = BorderRadius.all(big);
+    Widget framed(Widget child, {required bool last}) {
+      final radius = last ? bubbleRadius : bare;
+      final frame = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        decoration: BoxDecoration(color: background, borderRadius: radius),
+        child: child,
+      );
+      return reading == null
+          ? frame
+          : _PircMessageHighlight(borderRadius: radius, child: frame);
     }
+
+    final parts = widget.parts;
+    final lastText = parts?.lastIndexWhere((part) => part.framed) ?? -1;
+    final bodies = parts == null
+        ? [framed(content(), last: true)]
+        : [
+            for (final (index, part) in parts.indexed)
+              if (part.framed)
+                framed(
+                  last: index == parts.length - 1,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _part(index, reading, part.child),
+                      if (index == lastText) ?metaLine(),
+                    ],
+                  ),
+                )
+              else if (reading == null)
+                part.child
+              else
+                _PircMessageHighlight(borderRadius: bare, child: part.child),
+            if (lastText < 0) ?metaLine(),
+          ];
     final column = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 282),
       child: Column(
@@ -420,7 +468,10 @@ class _BubbleState extends State<Bubble> {
                 ],
               ),
             ),
-          bubble,
+          for (final (index, body) in bodies.indexed) ...[
+            if (index > 0) const SizedBox(height: 3),
+            body,
+          ],
           if (footer != null)
             Padding(
               padding: EdgeInsets.only(top: footerGap),
@@ -453,15 +504,17 @@ class _BubbleState extends State<Bubble> {
         highlightDescendant: true,
         onCopyWhole: reading.onCopyWhole,
         copyWholeLabel: reading.copyWholeLabel,
-        onSelectText: () {
-          _document?.enterSelectionMode();
-          _bodyKey.currentState?.enterSelectionMode();
-        },
+        onSelectText: parts != null && lastText < 0
+            ? null
+            : () {
+                _document?.enterSelectionMode();
+                _bodyKey.currentState?.enterSelectionMode();
+              },
         selectTextLabel: reading.selectTextLabel,
         onShareWhole: reading.onShareWhole,
         shareLabel: reading.shareLabel,
         codeActionsBuilder: (position) => [
-          ...?_document?.codeActionsAt(position),
+          ...?(this.._menuAt = position)._document?.codeActionsAt(position),
           if (onCopyCode != null)
             PircMessageCodeAction(
               label:
@@ -470,7 +523,11 @@ class _BubbleState extends State<Bubble> {
               onSelected: onCopyCode,
             ),
         ],
-        onMenuOpenChanged: (open) => _document?.setMenuOpen(open),
+        onMenuOpenChanged: (open) {
+          for (final document in _documents) {
+            document.setMenuOpen(open);
+          }
+        },
         child: result,
       );
     }

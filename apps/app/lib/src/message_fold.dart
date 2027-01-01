@@ -8,7 +8,7 @@ import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
-import 'composer/image_viewer.dart';
+import 'message_pictures.dart';
 import 'message_reveal.dart';
 import 'message_search.dart';
 import 'message_share.dart';
@@ -126,6 +126,7 @@ class FoldableMessageBody extends StatefulWidget {
     this.alignment = WrapAlignment.start,
     this.crossAxisAlignment = CrossAxisAlignment.start,
     this.chat = false,
+    this.reveal = true,
   });
 
   final String messageId;
@@ -140,6 +141,9 @@ class FoldableMessageBody extends StatefulWidget {
 
   /// Whether the source is a chat message ([NativeMarkdown.chat]).
   final bool chat;
+
+  /// Whether a new message may appear bit by bit.
+  final bool reveal;
 
   @override
   State<FoldableMessageBody> createState() => _FoldableMessageBodyState();
@@ -221,6 +225,14 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
 
   void _clearSelection() {
     _selectionKey.currentState?.selectableRegion.clearSelection();
+  }
+
+  @override
+  Rect? get globalBounds {
+    final box = context.findRenderObject();
+    return box is RenderBox && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
   }
 
   @override
@@ -406,6 +418,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
     _reveal.sync(
       widget.source,
       allowed:
+          widget.reveal &&
           (reading?.reveal ?? false) &&
           policy.allowsCharacterReveal &&
           TickerMode.valuesOf(context).enabled,
@@ -460,16 +473,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
       key: _bodyKey,
       child: NativePictureScope(
         small: widget.chat,
-        onOpen: (context, picture) => showImageViewer(
-          context,
-          images: [
-            ViewerImage.drawn(
-              id: picture,
-              builder: picture.builder,
-              name: picture.name,
-            ),
-          ],
-        ),
+        onOpen: (context, picture) => openPictures(context, [picture]),
         child: body,
       ),
     );
@@ -578,16 +582,18 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
   }
 }
 
-/// A pot's message in its bubble (Chat, groups and a pot's point of view).
+/// A text of a pot's message in its bubble (Chat, groups and a pot's point of view).
 class PotMessageBody extends StatelessWidget {
   const PotMessageBody({
     super.key,
     required this.messageId,
     required this.body,
+    this.reveal = true,
   });
 
   final String messageId;
   final String body;
+  final bool reveal;
 
   @override
   Widget build(BuildContext context) => FoldableMessageBody(
@@ -596,6 +602,7 @@ class PotMessageBody extends StatelessWidget {
     lineHeight: 22 / PircType.row.size,
     compact: true,
     chat: true,
+    reveal: reveal,
   );
 }
 

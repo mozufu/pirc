@@ -12,6 +12,20 @@ abstract interface class BubbleDocument {
 
   /// Copy for the code block under [globalPosition], or for each block.
   List<PircMessageCodeAction> codeActionsAt(Offset? globalPosition);
+
+  /// Where the body is on the screen.
+  Rect? get globalBounds;
+}
+
+/// One of the things a message is made of, shown below each other: a text in
+/// the bubble's frame, or something that stands on its own, such as a picture.
+@immutable
+class BubblePart {
+  const BubblePart.framed(this.child) : framed = true;
+  const BubblePart.bare(this.child) : framed = false;
+
+  final Widget child;
+  final bool framed;
 }
 
 /// How a [BubbleDocument] reaches the bubble it is in. There is one only
@@ -24,11 +38,9 @@ class BubbleDocumentHost extends InheritedWidget {
   static BubbleDocumentHost? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BubbleDocumentHost>();
 
-  void attach(BubbleDocument document) => _state._document = document;
+  void attach(BubbleDocument document) => _state._documents.add(document);
 
-  void detach(BubbleDocument document) {
-    if (identical(_state._document, document)) _state._document = null;
-  }
+  void detach(BubbleDocument document) => _state._documents.remove(document);
 
   /// While the reader selects text the bubble leaves the gestures alone.
   void selectingChanged(bool selecting) =>

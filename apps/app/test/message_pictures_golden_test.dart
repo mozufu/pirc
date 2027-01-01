@@ -27,8 +27,21 @@ const _svg =
     '<text x="35" y="104">Mon</text><text x="110" y="104">Tue</text>'
     '<text x="184" y="104">Wed</text></svg>\n```';
 
+/// One with a ground of its own, as wide as a page.
+const _night =
+    '```svg\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 140">'
+    '<title>Last night</title><rect width="320" height="140" rx="10" '
+    'fill="#201c37"/><path d="M20 100L90 60L160 84L230 30L300 52" '
+    'stroke="#76efda" stroke-width="4" fill="none"/>'
+    '<text x="20" y="30" font-size="14" fill="#f6f4ff">Hits</text></svg>\n```';
+
+const _table =
+    '| Check | Passed | Share |\n|---|---:|---:|\n| Unit | 420 | 98% |\n'
+    '| Widget | 77 | 100% |\n\n- [x] Nightly run\n- [ ] Release\n\n'
+    '1. First\n2. Second';
+
 /// The pictures of a message, in Chat and in Work, and one opened large.
-enum _Scene { chat, work, source, viewer, svgViewer }
+enum _Scene { chat, albums, work, source, viewer, svgViewer }
 
 void main() {
   for (final language in ['en', 'zh']) {
@@ -47,7 +60,10 @@ void main() {
               {
                 'role': 'assistant',
                 'content': [
-                  {'type': 'text', 'text': '$_diagram\n\n$_svg'},
+                  {
+                    'type': 'text',
+                    'text': '$_night\n\n$_table\n\n$_diagram\n\n$_svg',
+                  },
                 ],
                 'stopReason': 'stop',
                 'timestamp': at(10, 1),
@@ -59,8 +75,32 @@ void main() {
                   ? WorkFixture().install(session.install())
                   : (ConversationFixture()
                           ..messages = [
-                            messageJson(1, _diagram, authorId: 'p-butler'),
-                            messageJson(2, _svg, authorId: 'p-butler'),
+                            for (final (index, body)
+                                in (scene == _Scene.albums
+                                        ? [
+                                            '$_night\n\n$_svg',
+                                            '$_night\n\n$_svg\n\n$_diagram',
+                                            [
+                                              _svg,
+                                              _night,
+                                              _diagram,
+                                              _night,
+                                              _svg,
+                                              _svg,
+                                            ].join('\n\n'),
+                                          ]
+                                        : [
+                                            'Last **night**:\n\n$_night\n\n'
+                                                'All is well.',
+                                            _diagram,
+                                            _svg,
+                                          ])
+                                    .indexed)
+                              messageJson(
+                                index + 1,
+                                body,
+                                authorId: 'p-butler',
+                              ),
                           ])
                         .install(),
               width: width,
@@ -74,29 +114,28 @@ void main() {
               container.read(languageProvider.notifier).select('zh-TW');
             }
             await tester.pumpAndSettle();
-            final svg = find.byKey(const ValueKey('native-svg-picture'));
+            final svg = find.byKey(const ValueKey('message-picture'));
             if (work) {
               await tester.tap(
                 find.text(language == 'zh' ? '顯示完整訊息' : 'Show full message'),
               );
               await tester.pumpAndSettle();
             }
-            expect(svg, findsOneWidget);
             switch (scene) {
-              case _Scene.chat || _Scene.work:
+              case _Scene.chat || _Scene.albums || _Scene.work:
                 break;
-              case _Scene.source:
-                await tester.tap(
-                  find.descendant(of: svg, matching: find.byType(TextButton)),
-                );
               case _Scene.viewer:
                 await tester.tap(
                   find.byKey(const ValueKey('native-mermaid-block')),
                 );
-              case _Scene.svgViewer:
-                await tester.tapAt(
-                  tester.getRect(svg).bottomCenter - const Offset(0, 30),
-                );
+              case _Scene.svgViewer || _Scene.source:
+                await tester.tap(svg.last);
+                await tester.pumpAndSettle();
+                if (scene == _Scene.source) {
+                  await tester.tap(
+                    find.byTooltip(language == 'zh' ? '顯示原始碼' : 'Show source'),
+                  );
+                }
             }
             await tester.pumpAndSettle();
             await expectLater(
