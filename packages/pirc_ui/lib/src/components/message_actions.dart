@@ -353,6 +353,12 @@ class _PircMessageActionsState extends State<PircMessageActions>
   bool get _selectionActive => _menuOpen && _touchSelected && widget.liftOnOpen;
 
   @override
+  void initState() {
+    super.initState();
+    HardwareTyping.instance;
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final policy = PircMotionPolicy.of(context);
@@ -592,6 +598,21 @@ class _PircMessageActionsState extends State<PircMessageActions>
     );
   }
 
+  /// Whether [focus] is a text field of a touch device whose keyboard was put
+  /// away, and which is not written in with a real keyboard.
+  bool _keyboardIsAway(BuildContext context, FocusNode? focus) {
+    final touch = switch (Theme.of(context).platform) {
+      TargetPlatform.android || TargetPlatform.iOS => true,
+      _ => false,
+    };
+    final field = focus?.context;
+    return touch &&
+        !HardwareTyping.instance.seen &&
+        field != null &&
+        field.findAncestorStateOfType<EditableTextState>() != null &&
+        View.of(context).viewInsets.bottom <= 0;
+  }
+
   void _restoreFocus(FocusNode? previous) {
     if (!mounted) return;
     if (previous != null &&
@@ -614,8 +635,15 @@ class _PircMessageActionsState extends State<PircMessageActions>
     final commands = _buildCommands(context, globalPosition);
     if (commands.isEmpty) return;
     _opening = true;
-    final previousFocus = FocusManager.instance.primaryFocus;
     final anchorRect = _anchorRectFor(context, globalPosition);
+    var previousFocus = FocusManager.instance.primaryFocus;
+    if (trigger == _MessageMenuTrigger.longPress &&
+        _keyboardIsAway(context, previousFocus)) {
+      // A text field keeps the focus when its keyboard is put away. Given back
+      // after the menu, the focus would bring the keyboard up.
+      previousFocus!.unfocus();
+      previousFocus = null;
+    }
     if (haptic) PircHaptics.light(context);
     setState(() {
       _menuOpen = true;

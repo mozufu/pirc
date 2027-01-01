@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../hardware_typing.dart';
 import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
