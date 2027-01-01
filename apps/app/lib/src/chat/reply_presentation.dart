@@ -7,8 +7,9 @@ import '../../l10n/app_localizations.dart';
 import 'thread_data.dart';
 import 'thread_replies.dart';
 
-/// The message and reply snapshots can arrive in either order. A posted
-/// message ends the dots, but does not necessarily end the run.
+/// A pot's reply shows its dots from the moment the pot has the message until
+/// its answer is there, also while it uses tools or has said something on the
+/// way.
 class ReplyPresentation {
   const ReplyPresentation({
     this.current,
@@ -30,6 +31,8 @@ class ReplyPresentation {
     if (reply == null) return const [];
     // Nobody knows yet that the pot has the message.
     if (reply.checking) return const [];
+    // Its question says what it waits for.
+    if (reply.asking) return const [];
     final stage = switch (reply.phase) {
       ReplyPhase.received => PotTypingStage.received,
       ReplyPhase.thinking => PotTypingStage.thinking,
@@ -120,8 +123,8 @@ ReplyPresentation presentReplies(
                   reply.phase != ReplyPhase.received))) {
         current = reply;
       }
-      if (reply.phase == ReplyPhase.replying &&
-          reply.messageIds.isEmpty &&
+      if (reply.phase != ReplyPhase.stopping &&
+          !reply.asking &&
           !reply.checking) {
         typing.add(reply);
       }
@@ -144,11 +147,29 @@ ReplyPresentation presentReplies(
     );
   }
   if (typing.isNotEmpty) {
-    final posted = {
-      for (final message in messages)
-        if (message.fromPot) ?message.wakeId,
-    };
-    typing.removeWhere((reply) => posted.contains(reply.id));
+    // One that waits behind the pot's present reply is not with it yet.
+    typing.removeWhere(
+      (reply) =>
+          reply.phase == ReplyPhase.received &&
+          rounds.any(
+            (other) =>
+                other.threadId == reply.threadId &&
+                other.potId == reply.potId &&
+                other.phase.isOpen &&
+                other.phase != ReplyPhase.received,
+          ),
+    );
+    // A message of the round that its snapshot does not name yet can be the
+    // answer: the messages were read after the replies. One the snapshot of an
+    // open round names was sent on the way.
+    typing.removeWhere(
+      (reply) => messages.any(
+        (message) =>
+            message.fromPot &&
+            message.wakeId == reply.id &&
+            !reply.messageIds.contains(message.id),
+      ),
+    );
   }
   return ReplyPresentation(
     current: current,

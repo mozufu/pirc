@@ -1266,6 +1266,9 @@ async fn list_replies(
                     .is_some(),
             )
         })?;
+        super::replies::explain_asking(&conn, &mut replies, |session| {
+            super::questions::waiting(&app, session) > 0
+        })?;
         replies
     };
     Ok(axum::Json(json!({ "replies": replies, "now": now })))

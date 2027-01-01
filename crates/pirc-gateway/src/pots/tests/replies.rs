@@ -1500,3 +1500,29 @@ async fn a_stop_that_finds_both_in_one_run_stops_both_with_one_notice() {
         ["one", "two", "You stopped Tester's reply."]
     );
 }
+
+// ---- what the apps are told of a pot at work -------------------------------------
+
+#[tokio::test]
+async fn a_reply_says_that_the_pot_waits_for_an_answer_of_the_user() {
+    let (app, _dir, _fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let thread = direct(&app, &pot);
+    say(&app, &thread, "one");
+    check(&app, &pot).await;
+    let session = gateway_session(&app, &pot);
+    let (hinted, _guard) = hints(&app);
+    let path = format!("/api/threads/{thread}/replies");
+    let asking = async || {
+        let (_, body) = call(&app, "GET", &path, Some("alice"), None, None).await;
+        body["replies"][0]["asking"].as_bool().unwrap_or(false)
+    };
+    assert!(!asking().await);
+    let question = json!({ "id": "q1", "status": "pending", "title": "Which one?" });
+    super::super::questions::reconcile(&app, &session, &[question], now_ms());
+    assert!(asking().await);
+    assert_eq!(*hinted.lock().unwrap(), std::slice::from_ref(&thread));
+    super::super::questions::reconcile(&app, &session, &[], now_ms() + 1_000);
+    assert!(!asking().await);
+    assert_eq!(hinted.lock().unwrap().len(), 2);
+}

@@ -54,6 +54,7 @@ Map<String, Object?> _replyJson({
   int? startedAt,
   int? settledAt,
   String? reason,
+  bool asking = false,
 }) {
   final open = const {
     'received',
@@ -74,6 +75,7 @@ Map<String, Object?> _replyJson({
     'settledAt': settledAt ?? (open ? null : at(11)),
     'messageIds': messageIds,
     'reason': reason,
+    if (asking) 'asking': true,
   };
 }
 
@@ -284,6 +286,63 @@ void main() {
     expect(find.textContaining('is working on something else'), findsOneWidget);
     expect(find.text(l10n.threadTakeBack), findsOneWidget);
     expect(_indicator(tester).replies, isEmpty);
+  });
+
+  appTest('the dots stay from the message until its answer, through a restart '
+      'of the Gateway, and make room for a question', (tester) async {
+    final fixture = _DmReplyFixture();
+    final gateway = await _pumpDm(tester, fixture);
+    Future<void> show(Map<String, Object?> reply) async {
+      fixture.replies
+        ..clear()
+        ..add(reply);
+      gateway.socket('/api/hints')!.push({
+        'type': 'thread_replies_changed',
+        'threadId': 't-butler',
+      });
+      await tester.pumpAndSettle();
+      await _reveal(tester);
+    }
+
+    final dots = find.byKey(const ValueKey('reply-bubble'));
+    await show(_replyJson(phase: 'received', version: 1));
+    expect(dots, findsOneWidget);
+    await show(_replyJson(phase: 'thinking', version: 2));
+    expect(dots, findsOneWidget);
+    await show(_replyJson(phase: 'thinking', version: 2, asking: true));
+    expect(dots, findsNothing);
+    await show(_replyJson(phase: 'thinking', version: 2));
+    expect(dots, findsOneWidget);
+
+    gateway.socket('/api/hints')!.serverClose(1006);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+    expect(dots, findsOneWidget);
+    await show(_replyJson(phase: 'replying', version: 3));
+    expect(dots, findsOneWidget);
+    await show(_replyJson(phase: 'done', version: 4, messageIds: ['m6']));
+    expect(dots, findsNothing);
+  });
+
+  appTest('the dots of a reply that is not renewed go away', (tester) async {
+    final fixture = _DmReplyFixture();
+    final gateway = await _pumpDm(tester, fixture);
+    final dots = find.byKey(const ValueKey('reply-bubble'));
+    fixture.replies.add(
+      _replyJson(phase: 'thinking', expiresAt: fixture.gatewayNow + 5000),
+    );
+    gateway.socket('/api/hints')!.push({
+      'type': 'thread_replies_changed',
+      'threadId': 't-butler',
+    });
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+    expect(dots, findsOneWidget);
+    fixture.gatewayNow += 6000;
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(dots, findsNothing);
   });
 
   appTest('dots appearing and ending below history keep the reading position', (
@@ -520,7 +579,8 @@ void main() {
     expect(_headerAvatar(tester).events, isEmpty);
     expect(find.text('The reply is already here.'), findsOneWidget);
 
-    // A reply snapshot that names its posted message is likewise filtered.
+    // A snapshot of the open round that names the message: it was sent on the
+    // way, and the answer is still to come.
     fixture.replies
       ..clear()
       ..add(
@@ -535,9 +595,9 @@ void main() {
     hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
     await tester.pumpAndSettle();
     await _reveal(tester);
-    expect(_indicator(tester).replies, isEmpty);
-    expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
-    expect(_headerAvatar(tester).events, isEmpty);
+    expect(_indicator(tester).replies, hasLength(1));
+    expect(find.byKey(const ValueKey('reply-bubble')), findsOneWidget);
+    expect(_headerAvatar(tester).events, hasLength(1));
   });
 
   appTest('DM: without features.threadReplies the app reads no replies, '

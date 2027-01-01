@@ -13,6 +13,10 @@ ThreadReply _round(
   String pot = 'p',
   List<String> posted = const [],
   String? reason,
+  String? waiting,
+  bool busyElsewhere = false,
+  bool asking = false,
+  bool checking = false,
 }) => ThreadReply(
   id: id,
   threadId: thread,
@@ -22,6 +26,10 @@ ThreadReply _round(
   version: 3,
   messageIds: posted,
   reason: reason,
+  waiting: waiting,
+  busyElsewhere: busyElsewhere,
+  asking: asking,
+  checking: checking,
 );
 
 ReplyPresentation _show(
@@ -71,14 +79,46 @@ void main() {
     },
   );
 
+  test(
+    'the dots show from the moment the pot has the message to its answer',
+    () {
+      for (final group in [false, true]) {
+        for (final phase in ReplyPhase.values) {
+          final shows = const {
+            ReplyPhase.received,
+            ReplyPhase.thinking,
+            ReplyPhase.replying,
+          }.contains(phase);
+          final view = _show([_round('r', phase)], group: group);
+          expect(view.typing, hasLength(shows ? 1 : 0), reason: '$phase');
+        }
+        // Its question, or a text, says what it waits for.
+        for (final quiet in [
+          _round('r', ReplyPhase.thinking, asking: true),
+          _round('r', ReplyPhase.replying, asking: true),
+          _round('r', ReplyPhase.thinking, checking: true),
+          _round('r', ReplyPhase.received, busyElsewhere: true),
+          for (final reason in ['paused', 'budget', 'host_away'])
+            _round('r', ReplyPhase.received, waiting: reason),
+        ]) {
+          final view = _show([quiet], group: group);
+          expect(view.typing, isEmpty);
+          expect(view.events(DateTime(2026)), isEmpty);
+          expect(view.waiting, hasLength(quiet.asking ? 0 : 1));
+        }
+      }
+    },
+  );
+
   test('each message suppresses only its own dots, in either read order', () {
     final active = _round('active', ReplyPhase.replying);
+    final onTheWay = _round('multiple', ReplyPhase.replying, posted: ['a']);
     final view = _show(
       [
         _round('other', ReplyPhase.replying, thread: 'elsewhere'),
         _round('left', ReplyPhase.replying, pot: 'former'),
         _round('early', ReplyPhase.replying),
-        _round('multiple', ReplyPhase.replying, posted: ['a', 'b']),
+        onTheWay,
         active,
       ],
       group: true,
@@ -87,10 +127,16 @@ void main() {
           messageJson(1, 'First', threadId: 't', authorId: 'p')
             ..['wakeId'] = 'early',
         ),
+        // Sent before the end, as the snapshot of the open round says.
+        ThreadMessage.fromJson(
+          messageJson(2, 'One moment', threadId: 't', authorId: 'p')
+            ..['id'] = 'a'
+            ..['wakeId'] = 'multiple',
+        ),
       ],
     );
     expect(view.current, isNull);
-    expect(view.typing, [active]);
+    expect(view.typing, [onTheWay, active]);
   });
 
   test(

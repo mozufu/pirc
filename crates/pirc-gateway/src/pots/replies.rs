@@ -90,6 +90,9 @@ pub struct Reply {
     /// message can be taken back meanwhile.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub busy_elsewhere: bool,
+    /// The pot asked the user something and waits for the answer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
     /// Still queued (not being sent).
     #[serde(skip)]
     queued: bool,
@@ -136,6 +139,7 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         checking,
         joined: joining || (open && !details["joinedTo"].is_null()),
         busy_elsewhere: false,
+        asking: false,
         queued: state == "queued" && !joining,
         id,
     })
@@ -197,6 +201,28 @@ pub fn explain_waiting(
         if reply.waiting.is_some() {
             reply.expires_at = Some(now + EXPIRY_MS);
         }
+    }
+    Ok(())
+}
+
+/// Say which replies wait for the user: those the pots' sessions work on
+/// while `asks` counts an open question of that session.
+pub fn explain_asking(
+    conn: &Connection,
+    replies: &mut [Reply],
+    asks: impl Fn(&str) -> bool,
+) -> ApiResult<()> {
+    let working = |reply: &&mut Reply| matches!(reply.phase.as_str(), "thinking" | "replying");
+    for reply in replies.iter_mut().filter(working) {
+        let session: Option<String> = conn
+            .query_row(
+                "SELECT session_id FROM pot_runtime WHERE pot_id=?1",
+                [&reply.pot_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        reply.asking = session.is_some_and(|session| asks(&session));
     }
     Ok(())
 }

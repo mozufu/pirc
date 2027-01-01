@@ -122,7 +122,7 @@ fn opened(app: &AppState, session_id: &str, interaction: &Value) {
     let mut interaction = interaction.clone();
     crate::util::adopt_time_left(&mut interaction);
     let interaction = &interaction;
-    let owner = {
+    let (owner, replies) = {
         let conn = app.db.lock();
         let Some((owner, pot_id)) = super::runtime::pot_of(&conn, session_id) else {
             return;
@@ -145,9 +145,11 @@ fn opened(app: &AppState, session_id: &str, interaction: &Value) {
             .emit();
             return;
         }
-        owner
+        let replies = super::replies::open_threads(&conn, "pot_id", &pot_id);
+        (owner, replies)
     };
     app.threads_changed(&owner);
+    super::replies::changed_in(app, &owner, &replies);
     app.pots_changed(&owner);
 }
 
@@ -155,9 +157,9 @@ fn opened(app: &AppState, session_id: &str, interaction: &Value) {
 /// `interaction_answered` event.
 fn ended(app: &AppState, session_id: &str, id: &str, end: &Value) {
     registry(app).remove(session_id, id);
-    let owner = {
+    let (owner, replies) = {
         let conn = app.db.lock();
-        let Some((owner, _)) = super::runtime::pot_of(&conn, session_id) else {
+        let Some((owner, pot_id)) = super::runtime::pot_of(&conn, session_id) else {
             return;
         };
         let found: Option<(String, String)> = conn
@@ -210,9 +212,11 @@ fn ended(app: &AppState, session_id: &str, id: &str, end: &Value) {
         {
             return;
         }
-        owner
+        let replies = super::replies::open_threads(&conn, "pot_id", &pot_id);
+        (owner, replies)
     };
     app.threads_changed(&owner);
+    super::replies::changed_in(app, &owner, &replies);
     app.pots_changed(&owner);
 }
 
