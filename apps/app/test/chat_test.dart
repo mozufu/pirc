@@ -1029,6 +1029,7 @@ void main() {
         reduceMotion: true,
       );
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      gateway.connectErrors['/api/hints'] = const TransportException('away');
       gateway.socket('/api/hints')!.serverClose(4400);
       await tester.pump();
       await tester.pump();
@@ -1039,8 +1040,13 @@ void main() {
       // The first-pot state fades out with `fast` before it unmounts.
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      // It is told once it has lasted.
+      expect(find.text('Reconnecting…'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
       expect(find.text('Reconnecting…'), findsWidgets);
-      await tester.pump(const Duration(seconds: 2));
+      gateway.connectErrors.clear();
+      await tester.pump(const Duration(seconds: 25));
       await tester.pumpAndSettle();
       expect(
         container.read(appConnectionStateProvider),

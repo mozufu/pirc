@@ -13,6 +13,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - A folded message fades out above a button **Show full message** in its middle, in Chat and Work alike.
 - The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
+- Opening the app or coming back to it says nothing about the connection for five seconds, as it is usually there by then.
 
 ### Fixed
 

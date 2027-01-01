@@ -64,7 +64,8 @@ Shared logic in `pirc_client`:
   visible, fatal close codes 4400/4401/4403/4404.
 - The `/api/hints` socket reconnects after any close code with the same backoff (the
   backoff restarts only after a socket stayed open for 10 s); only 4401 and a refused
-  401/426 upgrade stop it. The connection indicator says Connected only while it is open.
+  401/426 upgrade stop it. The connection indicator says Connected only while it is open,
+  and a missing connection is told only after 5 seconds when the app opens and after 3 in use.
 - The timeline reducer, ported from `apps/android/android/.../core/timeline/*.kt` and
   `apps/web/src/lib/state.ts`/`pi-messages.ts`, tested against `fixtures/timeline/`.
 - Commands with client-generated IDs, uncertain-outcome markers, and the rule that an

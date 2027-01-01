@@ -30,6 +30,7 @@ It follows M12. Tickets whose blockers are resolved may start earlier. Ticket 32
 - [08 Pictures can be cropped and colours chosen freely](issues/08-pictures-and-colours.md)
 - [09 The rest of the UI plan is checked and finished](issues/09-ui-gate-sweep.md)
 - [30 A picture can be edited before it is sent](issues/30-edit-images-before-sending.md)
+- [33 The app does not speak of a connection that is still being made](issues/33-connection-told-late.md)
 
 **Work: folders, trash, files**
 

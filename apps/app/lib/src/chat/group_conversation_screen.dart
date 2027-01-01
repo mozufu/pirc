@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../connection/told_connection.dart';
 import '../linked_text.dart';
 import '../reason_words.dart';
 import '../updates/held_sends.dart';
@@ -641,7 +642,11 @@ class _GroupConversationScreenState
               ? replyReason(l10n, wake.reason, code: wake.code)
               : wake.code,
         ),
-      if (!online && !_notSent && _uncertain == null) l10n.composerOffline,
+      if (!online &&
+          connectionMissingTold(ref) &&
+          !_notSent &&
+          _uncertain == null)
+        l10n.composerOffline,
     ];
     final bottom = Column(
       mainAxisSize: MainAxisSize.min,

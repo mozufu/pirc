@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../connection/told_connection.dart';
 import '../reason_words.dart';
 import '../updates/held_sends.dart';
 import '../work/composer/composer_controller.dart' show updateDrainingError;
@@ -444,7 +445,11 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
                 ? replyReason(l10n, wake.reason, code: wake.code)
                 : wake.code,
           ),
-        if (!online && !_notSent && _uncertain == null) l10n.composerOffline,
+        if (!online &&
+            connectionMissingTold(ref) &&
+            !_notSent &&
+            _uncertain == null)
+          l10n.composerOffline,
       ];
       bottom = Column(
         mainAxisSize: MainAxisSize.min,

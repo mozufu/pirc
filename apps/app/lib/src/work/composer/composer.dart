@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../../connection/told_connection.dart';
 import '../../updates/held_sends.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../installed_program.dart';
@@ -349,7 +350,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     final canSendBase = canWrite && !stopping && !sending;
     final hint = !widget.messagesAllowed
         ? widget.lockedHint ?? l10n.composerLocked
-        : !online
+        : !online && connectionMissingTold(ref)
         ? l10n.composerOffline
         : stopping
         ? l10n.stateStopping

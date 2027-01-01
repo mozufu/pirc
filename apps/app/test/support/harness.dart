@@ -8,6 +8,7 @@ import 'package:pirc_app/src/app.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart' show appHintKinds;
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/connection/told_connection.dart';
 import 'package:pirc_app/src/platform/app_icon.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/links.dart';
@@ -437,6 +438,7 @@ Future<ProviderContainer> pumpApp(
   bool web = false,
   Uri? webOrigin,
   List overrides = const [],
+  Duration openingPatience = Duration.zero,
   bool settle = true,
   bool reduceMotion = false,
   bool platformSecrets = false,
@@ -482,6 +484,11 @@ Future<ProviderContainer> pumpApp(
         webOrigin ?? Uri.parse('https://gateway.test/'),
       ),
       if (location != null) initialLocationProvider.overrideWithValue(location),
+      // Told at once at the start, unless the test is about that wait.
+      connectionPatienceProvider.overrideWithValue((
+        opening: openingPatience,
+        open: const Duration(seconds: 3),
+      )),
       ...overrides.cast(),
     ],
   );

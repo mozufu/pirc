@@ -576,12 +576,17 @@ void main() {
       final field = find.byKey(const ValueKey('thread-composer-field'));
       await tester.enterText(field, 'Hello');
       await tester.pump();
+      gateway.connectErrors['/api/hints'] = const TransportException('away');
       gateway.socket('/api/hints')!.serverClose(1006);
       await tester.pump();
-      await tester.pump();
+      // A connection that is missing is told once that has lasted.
+      await tester.pump(const Duration(seconds: 3));
       // Typing and sending stay possible: nothing is queued, the draft stays.
       expect(tester.widget<TextField>(field).enabled, isTrue);
       expect(find.text('Offline. Your draft is kept.'), findsOneWidget);
+      gateway.connectErrors.clear();
+      await tester.pump(const Duration(seconds: 25));
+      await tester.pumpAndSettle();
     });
   });
 

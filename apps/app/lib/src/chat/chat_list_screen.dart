@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show reasonText;
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../connection/told_connection.dart';
 import '../platform/network_hint.dart';
 import '../format.dart';
 import '../known_text.dart';
@@ -90,7 +91,9 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
         ref.watch(threadsProvider.select((value) => value.isLoading)) ||
         ref.watch(potsProvider.select((value) => value.isLoading));
     final connection = ref.watch(appConnectionStateProvider);
-    final (dot, status) = switch (connection) {
+    final (dot, status) = switch (ref.watch(toldConnectionProvider)) {
+      // Nothing to tell yet: the line keeps its place.
+      null => (Colors.transparent, ''),
       AppConnectionState.online => (colors['status.success'], l10n.chatOnline),
       AppConnectionState.reconnecting || AppConnectionState.connecting => (
         colors['status.warning'],

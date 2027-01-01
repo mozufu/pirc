@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show reasonText;
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../connection/told_connection.dart';
 import '../diagnostics/shown_error.dart';
 import '../platform/network_hint.dart';
 import '../me/me_screen.dart';
@@ -54,7 +55,8 @@ class AppDrawer extends ConsumerWidget {
     final account = ref.watch(
       connectionProvider.select((s) => s.connection?.account),
     );
-    final (dot, label) = switch (state) {
+    final (dot, label) = switch (ref.watch(toldConnectionProvider)) {
+      null => (Colors.transparent, ''),
       AppConnectionState.online => (
         colors['status.success'],
         l10n.gatewayConnected,
