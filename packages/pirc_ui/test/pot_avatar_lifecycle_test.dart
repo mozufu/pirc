@@ -671,14 +671,14 @@ void main() {
                       alignment: Alignment.topLeft,
                       child: PircPotAvatar(
                         name: 'Worker',
-                        statusLabel: 'working',
+                        statusLabel: 'replying',
                         color: PircPot.paletteDefault.first,
                         diameter: 48,
                         surface: PotSurface.list,
                         mode: PotMode.solid,
                         presentation: const PotPresentation(
                           mood: PotMood.idle,
-                          badge: PotBadge.working,
+                          badge: PotBadge.typing,
                         ),
                         background: background,
                         showInitial: false,
@@ -726,7 +726,7 @@ void main() {
         );
       }
 
-      final expected = PircTheme.colors(Brightness.light)['status.success']!;
+      final expected = PircTheme.colors(Brightness.light)['surface.subtle']!;
       final actual = pixel(50, 40);
       expect((actual.r - expected.r).abs() * 255, lessThanOrEqualTo(3));
       expect((actual.g - expected.g).abs() * 255, lessThanOrEqualTo(3));

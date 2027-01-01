@@ -75,6 +75,7 @@ steps. The pot being interacted with is the motion focus.
 - **Replaces E's "only two badges":** the old green working capsule and gray dot
   appear only in solid-color/image sources (or internal test surface), never as a
   second state system on top of the creature.
+- **Working badge:** a gear in a green circle, still and without dots (P101).
 - **Motion language:** breathing = running; three dots = replying in this
   conversation; float-up = new content; expand/collapse = details; push-in = next
   level; slider = switch; ring closing into check = completed successfully; short
@@ -104,7 +105,8 @@ steps. The pot being interacted with is the motion focus.
   skipped for reduced motion, off, no endpoints, or both columns visible), page
   pushes in over 300 ms, list retreats 26% with dark scrim 6% light / 30% dark;
   back 200 ms. Avatar flight 340 ms forward, 260 ms back.
-- **Reply:** three dots mean only that this pot is replying in this conversation.
+- **Reply:** three dots mean only that this pot is replying in this conversation,
+  from the moment it has the message until its answer, tool work included (P101).
   Show only after real reply state and 250 ms threshold (skip if real message
   arrives/cancelled earlier); never delay content for animation. "Stop this reply"
   in a DM, "Stop current work" in work, and "Pause pot" in management are three

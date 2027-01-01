@@ -1526,3 +1526,53 @@ async fn a_reply_says_that_the_pot_waits_for_an_answer_of_the_user() {
     assert!(!asking().await);
     assert_eq!(hinted.lock().unwrap().len(), 2);
 }
+
+/// The end of a pot's run is told even when nothing else about it changes:
+/// by the next report of its node, or by the loss of the node.
+#[tokio::test]
+async fn a_pot_stops_working_when_the_end_of_its_run_was_not_heard() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (app, _dir, fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let thread = direct(&app, &pot);
+    say(&app, &thread, "one");
+    check(&app, &pot).await;
+    let remote = remote(&app, &pot);
+    let hinted = Arc::new(AtomicUsize::new(0));
+    let counted = hinted.clone();
+    let _guard = app.hints.pots.add(
+        "alice".to_owned(),
+        Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    let works = || {
+        app.on_node_activity(
+            "chat",
+            &[pirc_protocol::SessionActivity {
+                id: remote.clone(),
+                run: Some(pirc_protocol::SessionRun::Running),
+                write_lease: None,
+            }],
+        );
+    };
+    let status = async || {
+        let (_, body) = call(&app, "GET", "/api/pots", Some("alice"), None, None).await;
+        body["pots"][0]["status"].as_str().unwrap().to_owned()
+    };
+    works();
+    fake.finish(&remote, End::Answer("Done".into()));
+    check(&app, &pot).await;
+    // The round is over and its session is still said to run.
+    assert_eq!(status().await, "working");
+    for end in ["report", "disconnect"] {
+        works();
+        hinted.store(0, Ordering::SeqCst);
+        match end {
+            "report" => app.on_node_activity("chat", &[]),
+            _ => app.on_node_disconnect("chat"),
+        }
+        assert!(hinted.load(Ordering::SeqCst) > 0, "{end}");
+        assert_eq!(status().await, "idle", "{end}");
+    }
+}

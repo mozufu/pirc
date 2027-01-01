@@ -14,7 +14,7 @@ import 'pot_state.dart';
 ///
 /// The badge is never painted for creature or history avatars. Its position
 /// follows the resolved shape's badge anchor, its size is
-/// `max(14, round(diameter * 0.34))`, and typing/working badges are capsules
+/// `max(14, round(diameter * 0.34))`, and the typing badge is a capsule
 /// 1.55 times wider. The ring is 2 logical px of the surrounding [background].
 ///
 /// Place a `CustomPaint(painter: PotBadgePainter(...))` over the painter in
@@ -70,7 +70,7 @@ class PotBadgePainter extends CustomPainter {
       PircPot.badgeMinSize,
       (diameter * PircPot.badgeSizeRatio).roundToDouble(),
     );
-    final bw = visible == PotBadge.typing || visible == PotBadge.working
+    final bw = visible == PotBadge.typing
         ? (bs * PircPot.badgePillRatio).roundToDouble()
         : bs;
     final width = bw * pxToGrid;
@@ -115,18 +115,17 @@ class PotBadgePainter extends CustomPainter {
           bs: bs,
           pxToGrid: pxToGrid,
           color: colors['text.secondary'],
-          animated: driver.isAnimated,
           rise: PircSize.typingDotRise * pxToGrid,
         );
       case PotBadge.working:
-        _paintDots(
+        _paintIcon(
           canvas,
-          anchor: anchor,
+          rect: rect,
           bs: bs,
           pxToGrid: pxToGrid,
-          color: colors['pot.badgeWorkingDot'],
-          animated: false,
-          rise: 0,
+          ratio: PircPot.badgeCrownRatio,
+          icon: _BadgeIcon.working,
+          color: colors['pot.badgeWorkingIcon'],
         );
       case PotBadge.waiting:
         // Plain solid dot; the ring separates it from the avatar.
@@ -181,7 +180,6 @@ class PotBadgePainter extends CustomPainter {
     required double bs,
     required double pxToGrid,
     required Color color,
-    required bool animated,
     required double rise,
   }) {
     final dot = bs * PircPot.badgeDotRatio * pxToGrid;
@@ -195,7 +193,7 @@ class PotBadgePainter extends CustomPainter {
       final x = anchor.dx - total / 2 + dot / 2 + i * (dot + gap);
       var y = anchor.dy;
       var opacity = 1.0;
-      if (animated) {
+      if (driver.isAnimated) {
         final local = elapsedUs - i * staggerUs;
         if (local >= 0) {
           final p = (local % periodUs) / periodUs;
@@ -271,6 +269,18 @@ class PotBadgePainter extends CustomPainter {
           ),
           fill,
         );
+      case _BadgeIcon.working:
+        // A gear: a ring with six teeth.
+        const center = Offset(12, 12);
+        canvas.drawCircle(center, 5.4, stroke..strokeWidth = 3.8);
+        final tooth = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.4;
+        for (var i = 0; i < 6; i++) {
+          final out = Offset.fromDirection(i * math.pi / 3 + math.pi / 6);
+          canvas.drawLine(center + out * 6.5, center + out * 10.6, tooth);
+        }
       case _BadgeIcon.quota:
         final arc = Path()
           ..addArc(
@@ -315,7 +325,7 @@ class PotBadgePainter extends CustomPainter {
   }
 }
 
-enum _BadgeIcon { lead, quota, off, paused }
+enum _BadgeIcon { lead, working, quota, off, paused }
 
 @visibleForTesting
 double potBadgeSize(double diameter) => math.max(
@@ -326,7 +336,7 @@ double potBadgeSize(double diameter) => math.max(
 @visibleForTesting
 double potBadgeWidth(double diameter, PotBadge badge) {
   final bs = potBadgeSize(diameter);
-  return badge == PotBadge.typing || badge == PotBadge.working
+  return badge == PotBadge.typing
       ? (bs * PircPot.badgePillRatio).roundToDouble()
       : bs;
 }

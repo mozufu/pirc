@@ -39,8 +39,8 @@ void main() {
     expect(pircDarkColors['pot.badgeLead'], const Color(0xFFE0A526));
     expect(pircLightColors['pot.badgeOnColor'], const Color(0xFFFFFFFF));
     expect(pircDarkColors['pot.badgeOnColor'], const Color(0xFFFFFFFF));
-    expect(pircLightColors['pot.badgeWorkingDot'], const Color(0xFFFFFFFF));
-    expect(pircDarkColors['pot.badgeWorkingDot'], const Color(0xFF0F2A1C));
+    expect(pircLightColors['pot.badgeWorkingIcon'], const Color(0xFFFFFFFF));
+    expect(pircDarkColors['pot.badgeWorkingIcon'], const Color(0xFF0F2A1C));
     expect(pircLightColors['scrim.push'], const Color(0x0F000000));
     expect(pircDarkColors['scrim.push'], const Color(0x4D000000));
     expect(pircLightColors['scrim'], const Color(0x520F1115));

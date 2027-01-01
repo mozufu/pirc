@@ -65,7 +65,7 @@ const pircLightColors = <String, Color>{
   'status.workingDot': Color(0xFFFFFFFF),
   'pot.badgeLead': Color(0xFFE0A526),
   'pot.badgeOnColor': Color(0xFFFFFFFF),
-  'pot.badgeWorkingDot': Color(0xFFFFFFFF),
+  'pot.badgeWorkingIcon': Color(0xFFFFFFFF),
 };
 
 const pircDarkColors = <String, Color>{
@@ -124,7 +124,7 @@ const pircDarkColors = <String, Color>{
   'status.workingDot': Color(0xFF0F2A1C),
   'pot.badgeLead': Color(0xFFE0A526),
   'pot.badgeOnColor': Color(0xFFFFFFFF),
-  'pot.badgeWorkingDot': Color(0xFF0F2A1C),
+  'pot.badgeWorkingIcon': Color(0xFF0F2A1C),
 };
 
 const pircTerminalColors = <String, Color>{

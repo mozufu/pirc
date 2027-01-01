@@ -14,7 +14,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
-- The three dots show from the moment a pot has your message until its answer is there, also while it uses tools.
+- The three dots show from the moment a pot has your message until its answer is there, also while it uses tools. A pot that works on something else has a small gear instead of dots.
 - Messages that one sender writes in a row stand close together, with one name above the first and one avatar beside the last. A pause of five minutes starts a new row.
 - A folded message fades out above a button **Show full message** in its middle, in Chat and Work alike.
 - The search in a conversation looks through the text as you see it, so it finds a phrase that is partly bold or code.
@@ -26,6 +26,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- The sign that a pot works ends with its work. It could stay until something else changed.
 - An empty message box goes back to one row when the keyboard closes or you click elsewhere. Spaces alone count as empty.
 - Closing the menu of a message no longer brings up a keyboard you had put away.
 - The agent's browser no longer refuses a page because an embedded frame is still loading.

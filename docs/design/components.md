@@ -359,10 +359,10 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 - One badge maximum, priority shut down > quota used up > waiting > typing >
   working > paused > group host.
 - Defaults all off for creature, all on for solid/image; no per-badge editor.
-- Size `max(14, round(size * 0.34))`; typing/working capsule width 1.55x; 2 px ring
+- Size `max(14, round(size * 0.34))`; typing capsule width 1.55x; 2 px ring
   in surrounding background; centered on per-shape badge anchor.
-- Content/icons: typing three dots jumping; working three white dots (dark text
-  color token in dark); waiting solid; lead gold circle (#E0A526) + white crown,
+- Content/icons: typing three dots jumping; working a white gear (dark text
+  color token in dark), still and without dots, as dots mean a reply; waiting solid; lead gold circle (#E0A526) + white crown,
   group only; quota gauge; off power; paused pause. Light/dark badge colors in
   tokens.
 - Not used as a second state layer on top of creature eyes/expressions.
@@ -406,7 +406,7 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 - Group stack: at most three 28 px avatars beside same dots, overlap 7, along
   shape outlines, then `+N`; stable join/arrival order; pop 360 ms spring; remove
   only when last round ends with 200 ms gap fill; same pot no bounce;
-  woken/refused/working-only do not join. `+N` list reuses group member row and
+  a pot joins once it has the message (P101), refused/working-only do not. `+N` list reuses group member row and
   pirc sheet (record reference/differences), focus preserved when members change;
   eight replying = three + `+5`.
 - Activity row under DM header: 12 px spinner + summary, height 0 <-> 16 standard

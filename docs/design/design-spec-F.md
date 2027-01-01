@@ -230,8 +230,8 @@ together. Never animate parts below 28 px.
   color and image all on. There is no per-badge editor in settings.
 - The group host badge is a gold circle with a white crown and appears only in a
   group.
-- Size is 34% of avatar size (minimum 14 px). Typing and working are capsules
-  1.55 times wider. Rings are 2 px in the surrounding background color. Center on
+- Size is 34% of avatar size (minimum 14 px). Typing is a capsule 1.55 times
+  wider; working is a gear without dots, as dots mean a reply. Rings are 2 px in the surrounding background color. Center on
   the shape's badge anchor.
 - This replaces E's "only two badges" rule. The old green working capsule and gray
   dot appear only in solid-color/image sources (or for an internal test surface),
@@ -276,7 +276,8 @@ selected check and shared switches.
    cancelled or invalidated within that threshold, skip the three dots. Never
    delay content for an animation. The ordinary 300 ms loading threshold is
    separate. The timer is bound to the reply ID and cleaned up on page switch and
-   end. The three dots mean only that this pot is replying in this conversation.
+   end. The three dots mean only that this pot is replying in this conversation,
+   from the moment it has the message (P101).
    "Stop this reply" (`停止這次回覆`) in a DM, "Stop current work"
    (`停止目前工作`) in work, and "Pause pot" (`暫停 pot`) in management are three
    different things.
@@ -302,7 +303,7 @@ selected check and shared switches.
 - `thread.typing`: thread within the owner's readable scope, pot, reply/run ID,
   trigger message ID, stage, increasing version and expiry. Distinguishes truly
   received, thinking, started output, ended, refused, failed and cancelled. The
-  three dots appear only once a reply starts. One round may produce several
+  three dots appear once the pot has the message (P101). One round may produce several
   messages.
 - `pot.activity`: short public summary bound to conversation and work/reply ID,
   with version and validity period. Never exposes internal reasoning or another

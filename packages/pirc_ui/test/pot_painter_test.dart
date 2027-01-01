@@ -656,29 +656,27 @@ void main() {
       expect(potBadgeSize(88), 30);
       expect(potBadgeWidth(28, PotBadge.waiting), 14);
       expect(potBadgeWidth(28, PotBadge.typing), 22);
-      expect(potBadgeWidth(28, PotBadge.working), 22);
+      expect(potBadgeWidth(28, PotBadge.working), 14);
       expect(potBadgeWidth(88, PotBadge.lead), 30);
       expect(potBadgeWidth(88, PotBadge.typing), 47);
     });
 
-    test(
-      'working badge is a green capsule with ring, white dots and fill',
-      () async {
-        final setup = _setupBadge(
-          presentation: const PotPresentation(
-            mood: PotMood.working,
-            badge: PotBadge.working,
-          ),
-          background: _ringBlue,
-        );
-        final image = await _render(setup.painter, size: 100);
-        final tokens = _tokens(Brightness.light);
-        _expectColor(image, 65, 72, tokens['status.success']);
-        _expectColor(image, 83, 83, tokens['pot.badgeWorkingDot']);
-        _expectColor(image, 83, 65, _ringBlue);
-        _expectColor(image, 83, 63, _baseGreen);
-      },
-    );
+    test('working badge is a green circle with ring and a gear', () async {
+      final setup = _setupBadge(
+        presentation: const PotPresentation(
+          mood: PotMood.working,
+          badge: PotBadge.working,
+        ),
+        background: _ringBlue,
+      );
+      final image = await _render(setup.painter, size: 100);
+      final tokens = _tokens(Brightness.light);
+      _expectColor(image, 69, 83, tokens['status.success']);
+      _expectColor(image, 83, 83, tokens['status.success']);
+      _expectColor(image, 88, 83, tokens['pot.badgeWorkingIcon']);
+      _expectColor(image, 83, 65, _ringBlue);
+      _expectColor(image, 83, 63, _baseGreen);
+    });
 
     test('typing badge animates dots only with motion', () async {
       final animated = _setupBadge(

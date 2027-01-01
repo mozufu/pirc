@@ -486,6 +486,7 @@ impl App {
         sessions.sort();
         sessions.dedup();
         let mut owners = Vec::new();
+        let mut pot_owners = Vec::new();
         let mut observed = Vec::new();
         for session_id in sessions {
             let a = before.get(session_id).copied().unwrap_or_default();
@@ -515,6 +516,12 @@ impl App {
                 .code(error.code)
                 .emit();
             }
+            // Whether a pot works is read from its session's run.
+            if let Some((owner, _)) = crate::pots::runtime::pot_of(&conn, session_id)
+                && !pot_owners.contains(&owner)
+            {
+                pot_owners.push(owner);
+            }
             if let Ok(session) = conn.get_session(session_id)
                 && let Some(owner) = session.owner_user
                 && !owners.contains(&owner)
@@ -525,6 +532,9 @@ impl App {
         for owner in owners {
             self.sessions_changed(Some(&owner));
             self.causal_roots_changed(&owner);
+        }
+        for owner in pot_owners {
+            self.pots_changed(&owner);
         }
         let occurrence = crate::util::now_ms().to_string();
         for (session_id, finished) in observed {
