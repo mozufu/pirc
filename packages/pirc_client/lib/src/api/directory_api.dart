@@ -72,6 +72,11 @@ class NodeInfo {
   final String id;
   final String? role;
 
+  /// Whether a folder on it can become a project: it accepts the mode of
+  /// projects. Of a Gateway that names no modes, every node but the chat one.
+  bool get takesProjects =>
+      modes.isEmpty ? role != 'chat' : modes.contains('directory');
+
   /// Connected now. False only for a node an offline-listing Gateway names
   /// after it disconnected; true when the Gateway does not say.
   final bool online;
@@ -132,6 +137,60 @@ class WorkspaceInfo {
   }
 }
 
+/// A folder of a host and the folders in it
+/// (`GET /api/nodes/{nodeId}/folders`, P90).
+@immutable
+class HostFolder {
+  const HostFolder({
+    required this.path,
+    required this.display,
+    this.parent,
+    this.takesProject = false,
+    this.folders = const [],
+    this.next,
+    this.cut = false,
+  });
+
+  factory HostFolder.fromJson(Object? json) => HostFolder(
+    path: str(field(json, 'path')) ?? '',
+    display: str(field(json, 'display')) ?? str(field(json, 'path')) ?? '',
+    parent: str(field(json, 'parent')),
+    takesProject: field(json, 'takesProject') == true,
+    folders: [
+      for (final folder in array(field(json, 'folders')) ?? const [])
+        ?str(field(folder, 'name')),
+    ],
+    next: str(field(json, 'next')),
+    cut: field(json, 'cut') == true,
+  );
+
+  /// The absolute path, which names the folder in the next request.
+  final String path;
+
+  /// The path to show, with `~` for the home folder.
+  final String display;
+
+  /// The folder around it; null at the home folder, the highest one shown.
+  final String? parent;
+
+  /// Whether a project can be in this folder.
+  final bool takesProject;
+
+  /// The names of the folders in it, in the host's order. Files are not
+  /// listed.
+  final List<String> folders;
+
+  /// The name after which the next page starts, when there is one.
+  final String? next;
+
+  /// The folder has more entries than the host looks through.
+  final bool cut;
+
+  /// The path of [name] in this folder.
+  String child(String name) =>
+      path.endsWith('/') ? '$path$name' : '$path/$name';
+}
+
 /// Nodes and workspaces (projects).
 class DirectoryApi {
   const DirectoryApi(this.api);
@@ -182,12 +241,47 @@ class DirectoryApi {
 
   static String _ws(String id) => '/api/workspaces/${Uri.encodeComponent(id)}';
 
+  static String _folders(String nodeId) =>
+      '/api/nodes/${Uri.encodeComponent(nodeId)}/folders';
+
+  /// The folders in [path] on a host, its home folder without one. Only for a
+  /// Gateway with `features.hostFolders` ([Capabilities.showsHostFolders]); an
+  /// older node behind it fails with `folders_unsupported`.
+  Future<HostFolder> folders(
+    String nodeId, {
+    String? path,
+    String search = '',
+    bool hidden = false,
+    String? after,
+  }) async => HostFolder.fromJson(
+    await api.get(
+      _folders(nodeId),
+      query: {
+        'path': ?path,
+        if (search.isNotEmpty) 'search': search,
+        if (hidden) 'hidden': '1',
+        'after': ?after,
+      },
+    ),
+  );
+
+  /// Makes the folder [name] in [parent] and answers it, still empty.
+  Future<HostFolder> createFolder(
+    String nodeId, {
+    required String parent,
+    required String name,
+  }) async => HostFolder.fromJson(
+    await api.post(_folders(nodeId), {'parent': parent, 'name': name}),
+  );
+
   /// Creates a project on [nodeId]: a folder at [path] (absolute or `~/…`,
-  /// which must exist), or a per-session mode without one.
+  /// which must exist), one the host makes itself ([createFolder], with
+  /// `features.hostFolders`), or a per-session mode without one.
   Future<WorkspaceInfo> createWorkspace({
     required String nodeId,
     required String displayName,
     String? path,
+    bool createFolder = false,
     String? mode,
   }) async => WorkspaceInfo.fromJson(
     field(
@@ -195,6 +289,7 @@ class DirectoryApi {
         'nodeId': nodeId,
         'displayName': displayName,
         'path': ?path,
+        if (createFolder) 'createFolder': true,
         'mode': ?mode,
       }),
       'workspace',

@@ -7,6 +7,8 @@
 //!   `GET /api/workspaces/:id/removal-check`,
 //!   `GET /api/workspaces/:id/project-config`,
 //!   `POST /api/workspaces/:id/project-trust`.
+//! - Folders to choose from: `GET`/`POST /api/host-folders`
+//!   ([`crate::host_folders`]).
 //! - Sessions: `POST /api/sessions`, `DELETE /api/sessions/:id` (chat
 //!   only, fenced, idempotent), `PATCH /api/sessions/:id` (rename),
 //!   `GET /api/sessions/:id/snapshot`, `POST /api/sessions/:id/deliver`,
@@ -59,6 +61,8 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
     let deletions = Arc::new(Deletions::default());
     let routes = vec![
         post("/api/workspaces", create_workspace),
+        get("/api/host-folders", crate::host_folders::get),
+        post("/api/host-folders", crate::host_folders::create),
         get("/api/workspaces/:id/removal-check", workspace_removal_check),
         get("/api/workspaces/:id/project-config", project_config),
         post("/api/workspaces/:id/project-trust", project_trust),
@@ -382,6 +386,8 @@ fn created(body: Value) -> ApiResult<Response> {
 struct NewWorkspace {
     mode: ModeId,
     path: Option<String>,
+    /// Without a path: the node makes a folder for the project itself.
+    create_folder: bool,
     display_name: String,
     restore_existing: bool,
 }
@@ -392,7 +398,10 @@ fn new_workspace(body: &Value, _chat_node: bool) -> ApiResult<NewWorkspace> {
         return Err(ApiError::invalid_input());
     }
     let mode = optional_string(map, "mode", false, 1, 40)?;
-    if mode.is_none() && !map.contains_key("path") {
+    let create_folder = optional_bool(map, "createFolder")?.unwrap_or(false);
+    if (mode.is_none() && !create_folder && !map.contains_key("path"))
+        || (create_folder && map.contains_key("path"))
+    {
         return Err(ApiError::invalid_input());
     }
     // A path without a mode is a directory workspace, regardless of node role.
@@ -401,6 +410,7 @@ fn new_workspace(body: &Value, _chat_node: bool) -> ApiResult<NewWorkspace> {
     Ok(NewWorkspace {
         mode,
         path: optional_string(map, "path", true, 1, 4096)?,
+        create_folder,
         display_name: string(map, "displayName", true, 1, 200)?,
         restore_existing: optional_bool(map, "restoreExisting")?.unwrap_or(false),
     })
@@ -450,11 +460,15 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     let NewWorkspace {
         mode: mode_id,
         path,
+        create_folder,
         display_name,
         restore_existing,
     } = new_workspace(request.json(), config.chat())?;
     let mode = node.mode(&mode_id)?;
     if mode.workdir == Workdir::PerSession {
+        if create_folder {
+            return Err(ApiError::invalid_input());
+        }
         let id = workspace_id();
         if let Some(entry) = node.archive.get_by_id(&id) {
             return Err(crate::archive::archived_error(entry));
@@ -479,16 +493,34 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
         };
         return created(json!({ "workspace": workspace }));
     }
+    if create_folder {
+        let folder = crate::host_folders::create_for_project(&node, &display_name, |path| {
+            // A project that is being removed counts too.
+            let registered = !matches!(node.db.lock().find_workspace_by_path(path), Ok(None));
+            Ok(registered || node.archive.contains_path(path))
+        })?;
+        let path = folder.to_string_lossy().into_owned();
+        let added = add_directory(&node, mode_id, path, display_name, false).await;
+        if added.is_err() {
+            // Only an empty folder goes.
+            let _ = std::fs::remove_dir(&folder);
+        }
+        return added;
+    }
     let path = path.ok_or_else(ApiError::invalid_input)?;
-    let home_dir = node
-        .env
-        .get("HOME")
-        .map(PathBuf::from)
-        .or_else(std::env::home_dir)
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let home = home_dir
-        .canonicalize()
-        .map_err(|error| io_failure("resolving", &home_dir, error))?;
+    add_directory(&node, mode_id, path, display_name, restore_existing).await
+}
+
+/// Register the directory `path` as a workspace.
+async fn add_directory(
+    node: &Node,
+    mode_id: ModeId,
+    path: String,
+    display_name: String,
+    restore_existing: bool,
+) -> ApiResult<Response> {
+    let config = &node.config;
+    let home = crate::host_folders::home(node)?;
     let requested = requested_path(&home, &path);
     if !requested.is_absolute() {
         return Err(ApiError::bad_request(
@@ -529,30 +561,8 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     }
     // A workspace is writable from its sessions' sandboxes: it must not
     // hold (or sit inside) the node's own state or a credential store.
-    let database_dir = config
-        .database_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let mut off: Vec<String> = [
-        &config.state_dir,
-        &config.sessions_dir,
-        &config.uploads_dir,
-        &database_dir,
-        &config.browser.profiles_dir,
-        &config.workspace_memory_dir,
-    ]
-    .iter()
-    .map(|dir| dir.to_string_lossy().into_owned())
-    .collect();
-    off.extend(
-        pirc_policy::SENSITIVE_HOME_PATHS
-            .iter()
-            .map(|item| pirc_policy::resolve_path(&home, item)),
-    );
-    let clash = off
-        .iter()
-        .map(|item| pirc_policy::real_resolve(item))
+    let clash = crate::host_folders::private_paths(node, Path::new(&home))
+        .into_iter()
         .find(|item| {
             pirc_policy::is_inside(item, &canonical) || pirc_policy::is_inside(&canonical, item)
         });
@@ -597,7 +607,7 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     };
     // Its roles, as registration reports them.
     let mut body = serde_json::to_value(&workspace).unwrap_or_default();
-    let details = crate::link::workspace_details(&node, vec![Some(canonical)]).await;
+    let details = crate::link::workspace_details(node, vec![Some(canonical)]).await;
     if let Some((roles, repo, ledger_key)) = details.into_iter().next() {
         if let Some(roles) = roles {
             body["roles"] = serde_json::to_value(roles).unwrap_or_default();

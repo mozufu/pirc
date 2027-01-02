@@ -63,6 +63,7 @@ pub mod execution_fences;
 pub mod external;
 pub mod grants;
 mod host_commands;
+pub mod host_folders;
 pub mod inference;
 mod leftovers;
 pub mod link;

@@ -249,6 +249,15 @@ class Capabilities {
     return potNoLimits.usable && version != null && version >= 1;
   }
 
+  Feature get hostFolders => features['hostFolders'] ?? const Feature();
+
+  /// Whether the Gateway shows the folders of a host and lets the host make
+  /// one for a new project (`features.hostFolders` version 1 or later, P90).
+  bool get showsHostFolders {
+    final version = hostFolders.version;
+    return hostFolders.usable && version != null && version >= 1;
+  }
+
   Feature get customColors => features['customColors'] ?? const Feature();
 
   /// Whether a pot, a group and the user may have any colour beside the given

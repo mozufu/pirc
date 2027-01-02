@@ -325,6 +325,14 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `GET`/`POST /api/nodes/{nodeId}/folders` and
+            // `createFolder` in `POST /api/workspaces` (P90). A node before
+            // it answers `folders_unsupported`.
+            "hostFolders": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `GET /api/activity?includeUpdates=1` also lists the
             // entries about finished and undone updates, of kind `update`.
             "updateActivity": {

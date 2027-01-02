@@ -480,6 +480,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/capabilities", get(crate::capabilities::get))
         .route("/api/usage", get(crate::usage::api::get))
         .route("/api/nodes", get(routes::list_nodes))
+        .route(
+            "/api/nodes/{node_id}/folders",
+            get(crate::host_folders::list).post(crate::host_folders::create),
+        )
         .route("/api/assistant/node", get(routes::assistant_node))
         .route(
             "/api/assistant/node/release",

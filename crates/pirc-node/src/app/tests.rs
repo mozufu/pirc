@@ -1555,3 +1555,74 @@ async fn a_granted_and_a_renewed_lease_say_how_long_they_last() {
     assert_eq!(renewed["lease"]["expiresInMs"], ttl, "{renewed}");
     node.close().await;
 }
+
+/// "Let pirc create it": a folder of its own in `~/pirc/projects`.
+#[tokio::test]
+async fn pirc_makes_the_folder_of_a_new_project() {
+    let (dir, node) = workspace_test_node().await;
+    let home = dir.path().canonicalize().unwrap();
+    let projects = home.join("pirc/projects");
+    let add = async |name: &str| {
+        create_workspace(
+            node.clone(),
+            request(None, json!({ "createFolder": true, "displayName": name })),
+        )
+        .await
+        .map(|response| response.body.unwrap()["workspace"].clone())
+    };
+    let first = add("My app").await.unwrap();
+    assert_eq!(first["displayName"], "My app");
+    assert_eq!(first["canonicalPath"], json!(projects.join("My-app")));
+    let second = add("My app").await.unwrap();
+    assert_eq!(second["canonicalPath"], json!(projects.join("My-app-2")));
+    // A file takes a name too, and so does a project whose folder is gone.
+    std::fs::write(projects.join("notes"), "x").unwrap();
+    assert_eq!(
+        add("notes").await.unwrap()["canonicalPath"],
+        json!(projects.join("notes-2"))
+    );
+    std::fs::remove_dir(projects.join("My-app")).unwrap();
+    assert_eq!(
+        add("My app").await.unwrap()["canonicalPath"],
+        json!(projects.join("My-app-3"))
+    );
+    assert_eq!(
+        add("我的 專案").await.unwrap()["canonicalPath"],
+        json!(projects.join("我的-專案"))
+    );
+
+    // Either a path or a new folder.
+    let both = json!({ "createFolder": true, "path": "~/x", "displayName": "P" });
+    assert_eq!(
+        create_workspace(node.clone(), request(None, both))
+            .await
+            .unwrap_err()
+            .status,
+        400
+    );
+
+    // A refused project leaves no folder behind.
+    let count = node.db.lock().list_workspaces().unwrap().len();
+    seed_workspace_rows(&node, crate::link::MAX_WORKSPACES - count);
+    assert_eq!(add("late").await.unwrap_err().code, "limit_reached");
+    assert!(!projects.join("late").exists());
+    node.close().await;
+}
+
+/// `~/pirc` may be a link of the user's, but not to outside the home folder.
+#[tokio::test]
+async fn pirc_makes_no_project_folder_outside_the_home_folder() {
+    let (dir, node) = workspace_test_node().await;
+    let home = dir.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir_in("/tmp").unwrap();
+    std::os::unix::fs::symlink(outside.path(), home.join("pirc")).unwrap();
+    let error = create_workspace(
+        node.clone(),
+        request(None, json!({ "createFolder": true, "displayName": "P" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, "folder_outside_home");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    node.close().await;
+}

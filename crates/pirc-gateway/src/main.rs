@@ -26,6 +26,7 @@ mod events;
 mod external;
 mod features;
 mod hints;
+mod host_folders;
 mod http;
 mod images;
 mod interaction_answers;

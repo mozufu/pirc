@@ -466,6 +466,9 @@ struct CreateWorkspace {
     mode: Option<pirc_protocol::mode::ModeId>,
     #[serde(default, deserialize_with = "present")]
     path: Option<String>,
+    /// Instead of a path: the node makes a folder for the project (P90).
+    #[serde(default)]
+    create_folder: bool,
     display_name: String,
 }
 
@@ -488,7 +491,12 @@ pub async fn create_workspace(
     {
         return Err(ApiError::invalid_input().into());
     }
-    if input.mode.is_none() && input.kind.is_none() && input.path.is_none() {
+    if (input.mode.is_none()
+        && input.kind.is_none()
+        && input.path.is_none()
+        && !input.create_folder)
+        || (input.create_folder && input.path.is_some())
+    {
         return Err(ApiError::invalid_input().into());
     }
     // Legacy path-only creation remains a directory request on either role.
@@ -507,8 +515,14 @@ pub async fn create_workspace(
         )
     })?;
     let payload = match mode.workdir {
+        pirc_protocol::mode::Workdir::PerSession if input.create_folder => {
+            return Err(ApiError::invalid_input().into());
+        }
         pirc_protocol::mode::Workdir::PerSession => {
             json!({"mode":mode_id, "displayName":display_name})
+        }
+        _ if input.create_folder => {
+            json!({"mode":mode_id, "displayName":display_name, "createFolder":true})
         }
         _ => {
             json!({"mode":mode_id, "path":trimmed(input.path.as_deref().ok_or_else(ApiError::invalid_input)?,4096)?, "displayName":display_name, "restoreExisting":true})
