@@ -49,6 +49,7 @@ mod run_checks;
 mod schedules;
 mod slots;
 mod sockets;
+mod standalone_work;
 mod sweeps;
 #[cfg(test)]
 mod test_support;

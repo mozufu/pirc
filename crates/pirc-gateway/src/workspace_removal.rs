@@ -60,6 +60,9 @@ pub fn restore(conn: &Connection, id: &str, user: &str) -> ApiResult<()> {
 }
 
 fn removable(app: &App, workspace: &Workspace) -> ApiResult<()> {
+    if crate::standalone_work::is(workspace) {
+        return Err(crate::standalone_work::stays());
+    }
     if workspace.local_id().is_none()
         || app
             .mode(&workspace.mode)

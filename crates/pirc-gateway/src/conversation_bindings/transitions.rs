@@ -79,6 +79,11 @@ fn snapshot(db: &Connection, user: &str, session: &str, target: &str) -> ApiResu
         {
             return Err(ApiError::not_found("Workspace not found"));
         }
+        if crate::standalone_work::is(&workspace)
+            || crate::standalone_work::is(&db.get_workspace(&session.workspace_id)?)
+        {
+            return Err(crate::standalone_work::stays());
+        }
         let mode: Option<(i64, Option<String>)> = db
             .query_row(
                 "SELECT revision,mode_json FROM current_mode_policies WHERE mode_id=?",

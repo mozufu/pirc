@@ -32,6 +32,17 @@ expression: t.into_value()
       },
       "workspaces": [
         {
+          "displayName": "Standalone",
+          "id": "standalone-work",
+          "mode": "directory",
+          "roles": [
+            {
+              "description": "General-purpose agent with the default model and all tools.",
+              "name": "general"
+            }
+          ]
+        },
+        {
           "displayName": "Test",
           "id": "test",
           "ledgerKey": "<ledger-key>",

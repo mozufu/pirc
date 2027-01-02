@@ -610,3 +610,36 @@ async fn folder_grant_routes_reach_the_node_with_the_remote_session() {
     assert_eq!(seen[2].1, "/api/sessions/Private/grants/grant-9/revoke");
     assert!(seen.iter().all(|r| r.3 == "alice"));
 }
+
+#[test]
+fn work_without_a_project_is_not_moved_and_nothing_moves_into_it() {
+    let db = Db::memory();
+    let db = db.lock();
+    let id = seed(&db);
+    db.sync_remote_workspaces(
+        "node",
+        &["repo", "target", "third", "standalone-work"]
+            .map(|id| (id.into(), id.into(), ModeId::new("directory").unwrap())),
+    )
+    .unwrap();
+    policies::install_catalog(&db, &crate::app::test_modes()).unwrap();
+    let into = Input {
+        target_workspace_id: "node:standalone-work".into(),
+        ..input(&db, &id)
+    };
+    let error = reserve(&db, "alice", &id, &into).unwrap_err();
+    assert_eq!(error.code, "standalone_work_stays");
+    let standalone = db
+        .create_session(
+            "node:standalone-work",
+            "node://node/standalone",
+            "node",
+            "Standalone",
+            "alice",
+        )
+        .unwrap()
+        .id;
+    let error = reserve(&db, "alice", &standalone, &input(&db, &standalone)).unwrap_err();
+    assert_eq!(error.code, "standalone_work_stays");
+    assert_eq!(count(&db), 0);
+}

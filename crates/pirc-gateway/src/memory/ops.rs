@@ -230,6 +230,7 @@ fn workspaces(app: &AppState) -> ApiResult<Value> {
             app.mode(&workspace.mode)
                 .is_some_and(|mode| mode.repository)
                 && workspace.id.contains(':')
+                && !crate::standalone_work::is(workspace)
         })
         .map(|workspace| {
             let mut item = Map::new();

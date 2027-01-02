@@ -264,6 +264,9 @@ fn public_workspace(app: &AppState, workspace: &crate::db::Workspace) -> Value {
             _ => "directory",
         });
     }
+    if crate::standalone_work::is(workspace) {
+        value["standalone"] = json!(true);
+    }
     value
 }
 
@@ -1929,6 +1932,7 @@ fn relayed_post(rest: &str) -> bool {
     let segment = |text: &str| !text.is_empty() && !text.contains(['/', '?']);
     rest == "terminals"
         || rest == "grants"
+        || rest == "work-folder"
         || rest
             .strip_prefix("grants/")
             .and_then(|rest| rest.strip_suffix("/revoke"))

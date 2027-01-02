@@ -446,6 +446,7 @@ pub fn resolve_directory_workspace(app: &App, reference: &str) -> ApiResult<Work
             app.mode(&workspace.mode)
                 .is_some_and(|mode| mode.repository)
                 && workspace.id.contains(':')
+                && !crate::standalone_work::is(workspace)
         })
         .collect();
     if let Some(exact) = all.iter().find(|workspace| workspace.id == reference) {

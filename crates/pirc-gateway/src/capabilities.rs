@@ -333,6 +333,16 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a workspace with `standalone: true` per node, whose
+            // conversations each have a folder of their own; `GET`/`PUT
+            // /api/nodes/{nodeId}/standalone-work` and `POST
+            // /api/sessions/{id}/work-folder` (P90). A node before it has no
+            // such workspace.
+            "standaloneWork": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `GET /api/activity?includeUpdates=1` also lists the
             // entries about finished and undone updates, of kind `update`.
             "updateActivity": {

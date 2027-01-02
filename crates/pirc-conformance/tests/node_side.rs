@@ -128,6 +128,11 @@ async fn node_side_link() {
     let mut register = link.recv().await;
     // The memory ledger key hashes the workspace's temporary path.
     for workspace in register["workspaces"].as_array_mut().unwrap() {
+        // Work without a project has no memory of a repository.
+        if workspace["id"] == "standalone-work" {
+            assert!(workspace.get("ledgerKey").is_none(), "{workspace}");
+            continue;
+        }
         let key = workspace["ledgerKey"].as_str().unwrap_or_default();
         assert!(
             key.len() == 16

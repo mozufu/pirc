@@ -484,6 +484,10 @@ pub fn router(app: AppState) -> Router {
             "/api/nodes/{node_id}/folders",
             get(crate::host_folders::list).post(crate::host_folders::create),
         )
+        .route(
+            "/api/nodes/{node_id}/standalone-work",
+            get(crate::standalone_work::place).put(crate::standalone_work::set_place),
+        )
         .route("/api/assistant/node", get(routes::assistant_node))
         .route(
             "/api/assistant/node/release",
@@ -571,6 +575,7 @@ pub fn router(app: AppState) -> Router {
             "/api/sessions/{id}/grants",
             get(routes::relay_get).post(routes::relay_post),
         )
+        .route("/api/sessions/{id}/work-folder", post(routes::relay_post))
         .route(
             "/api/sessions/{id}/grants/{grant_id}/revoke",
             post(routes::relay_post),
@@ -691,6 +696,7 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sessions/{id}/panel/background/{task_id}/stop"),
     ("GET", "/api/sessions/{id}/grants"),
     ("POST", "/api/sessions/{id}/grants"),
+    ("POST", "/api/sessions/{id}/work-folder"),
     ("POST", "/api/sessions/{id}/grants/{grant_id}/revoke"),
     ("GET", "/api/sessions/{id}/browser/recording"),
     ("GET", "/api/native-management/requests/{id}"),

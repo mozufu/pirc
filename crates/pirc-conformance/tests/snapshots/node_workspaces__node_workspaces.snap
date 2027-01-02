@@ -9,6 +9,16 @@ expression: t.into_value()
         {
           "available": true,
           "defaults": {},
+          "displayName": "Standalone",
+          "hostId": "test",
+          "id": "test:standalone-work",
+          "kind": "directory",
+          "mode": "directory",
+          "standalone": true
+        },
+        {
+          "available": true,
+          "defaults": {},
           "displayName": "Test",
           "hostId": "test",
           "id": "test:test",
@@ -328,6 +338,16 @@ expression: t.into_value()
         {
           "available": true,
           "defaults": {},
+          "displayName": "Standalone",
+          "hostId": "test",
+          "id": "test:standalone-work",
+          "kind": "directory",
+          "mode": "directory",
+          "standalone": true
+        },
+        {
+          "available": true,
+          "defaults": {},
           "displayName": "Test",
           "hostId": "test",
           "id": "test:test",
@@ -346,6 +366,18 @@ expression: t.into_value()
   },
   {
     "observed": [
+      {
+        "available": true,
+        "displayName": "Standalone",
+        "id": "standalone-work",
+        "mode": "directory",
+        "roles": [
+          {
+            "description": "General-purpose agent with the default model and all tools.",
+            "name": "general"
+          }
+        ]
+      },
       {
         "available": true,
         "displayName": "Test",

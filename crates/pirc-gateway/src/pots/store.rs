@@ -514,8 +514,12 @@ fn validate_references(
     }
     for location in &input.permissions.work_locations {
         let owned: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)",
-            [&location.workspace_id],
+            // Work without a project is not one to send a pot to.
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND id!=host_id||':'||?2)",
+            [
+                location.workspace_id.as_str(),
+                pirc_config::STANDALONE_WORKSPACE_ID,
+            ],
             |r| r.get(0),
         )?;
         // One the pot already has and that was deleted since may stay.

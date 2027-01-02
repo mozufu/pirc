@@ -252,6 +252,9 @@ fn response(remote: NodeHttpResponse, stage: &str) -> ApiResult<Value> {
         .field("status", remote.status)
         .code(code)
         .emit();
+        if let Some(refusal) = crate::standalone_work::refusal(remote.status, code) {
+            return Err(refusal);
+        }
         return Err(ApiError::new(
             if remote.status == 404 {
                 409

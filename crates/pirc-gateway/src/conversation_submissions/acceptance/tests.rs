@@ -496,6 +496,35 @@ async fn deletion_during_node_allocation_fences_late_publication() {
         Phase::Cancelled
     );
 }
+/// The person can do something about these; other refusals stay general.
+#[tokio::test]
+async fn a_folder_the_node_could_not_make_is_told() {
+    for (status, code, told) in [
+        (507, "host_disk_full", "host_disk_full"),
+        (409, "work_place_missing", "work_place_missing"),
+        (503, "work_folder_unavailable", "work_folder_unavailable"),
+        (503, "private_detail", "node_submission_unavailable"),
+    ] {
+        let (app, _dir) = app();
+        model(&app);
+        register(&app);
+        prepared(&app, false);
+        accept_intent(&app, &identity(), "draft-1").await.unwrap();
+        app.nodes.set_test_node(connected(), move |r| {
+            if r.url != "/api/session-creations" {
+                return Ok(fake(&r));
+            }
+            Ok(NodeHttpResponse {
+                status,
+                body: Some(json!({"error":{"code":code,"message":"/private/path"}})),
+            })
+        });
+        let error = advance(&app, &identity(), "draft-1").await.unwrap_err();
+        assert_eq!((error.status, error.code), (status, told));
+        assert!(!error.message.contains("/private"));
+    }
+}
+
 #[tokio::test]
 async fn malformed_node_receipts_never_bind_an_unrelated_session() {
     for field in ["operationId", "workspaceId", "state", "sessionId"] {
