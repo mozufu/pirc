@@ -314,6 +314,17 @@ async fn reads_images_as_images() {
     );
 }
 
+#[tokio::test]
+async fn says_how_to_read_a_pdf() {
+    let f = Fixture::new();
+    fs::write(format!("{}/report", f.ws()), b"%PDF-1.7\n\xff\xfe").unwrap();
+    let error = f
+        .call("read", json!({ "path": "report" }))
+        .await
+        .unwrap_err();
+    assert!(error.contains("pdftotext -layout"), "{error}");
+}
+
 /// The fixture's `zeta` next to its `Zeta`, unless the file system folds
 /// case (macOS's default APFS: the second write reused `Zeta`).
 fn lower_zeta(f: &Fixture) -> &'static str {

@@ -427,18 +427,18 @@ fn claim(node: &Node, request: &Request) -> ApiResult<SessionRow> {
 }
 
 fn local(node: &Node, request: &Request) -> ApiResult<Local> {
+    local_of(node, request.param("id").unwrap_or_default(), &request.user)
+}
+
+fn local_of(node: &Node, session: &str, user: &str) -> ApiResult<Local> {
     let db = node.db.lock();
-    let session = db.claim_session(
-        request.param("id").unwrap_or_default(),
-        &request.user,
-        false,
-    )?;
+    let session = db.claim_session(session, user, false)?;
     crate::execution_fences::require_open(&db, &session.id)?;
     let workspace = db.session_workspace(&session)?;
     let mode = node.workspace_mode(&workspace)?;
     let access = access::Access::new(
         node.clone(),
-        request.user.clone(),
+        user.to_owned(),
         session.clone(),
         workspace.clone(),
         mode.clone(),

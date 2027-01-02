@@ -317,6 +317,7 @@ const TOOLS: &[ToolEntry] = &[
     tool("sandbox_allow_domains", IrreversibleOrOutbound),
     // A run's result is an agent's answer to whatever it read.
     gateway(external("schedule", IrreversibleOrOutbound)),
+    gateway(tool("send_file", ReversibleEffect)),
     gateway(tool("set_autonomy", Internal)),
     gateway(tool("set_thinking", Internal)),
     tool("subagent", ReversibleEffect),
@@ -482,6 +483,7 @@ pub fn raw_page_tool(name: &str) -> bool {
 pub const POT_OPS: &[(&str, &str, EffectClass)] = &[
     ("pot.context", "", Read),
     ("pot.message.send", "message_send", ReversibleEffect),
+    ("pot.file.send", "send_file", ReversibleEffect),
     ("pot.work.open", "work_open", ReversibleEffect),
     ("pot.work.send", "work_send", ReversibleEffect),
     ("pot.work.status", "work_status", Read),

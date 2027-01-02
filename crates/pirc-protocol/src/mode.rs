@@ -163,6 +163,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "sandbox_add_folder",
     "sandbox_allow_domains",
     "schedule",
+    "send_file",
     "set_autonomy",
     "set_thinking",
     "subagent",

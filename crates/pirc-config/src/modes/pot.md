@@ -28,6 +28,7 @@ tools:
   - sandbox_allow_domains
   - unsandboxed_bash
   - message_send
+  - send_file
   - work_open
   - work_send
   - work_status

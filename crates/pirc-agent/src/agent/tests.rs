@@ -93,7 +93,7 @@ fn mode_features_hide_default_off_tools_but_keep_management_commands() {
 #[test]
 fn mode_tool_registry_matches_actual_registered_operation_names() {
     use crate::features::{
-        assistant, browser, calendar, pot, sandbox, schedules, web_read, web_search,
+        assistant, browser, calendar, pot, sandbox, schedules, send_file, web_read, web_search,
     };
     let dir = tempfile::tempdir().unwrap();
     let agent = mode_agent(
@@ -110,6 +110,7 @@ fn mode_tool_registry_matches_actual_registered_operation_names() {
     names.extend(browser::registered_tool_names());
     names.extend(sandbox::registered_tool_names());
     names.extend(schedules::registered_tool_names());
+    names.extend(send_file::registered_tool_names());
     names.extend(calendar::registered_tool_names());
     names.extend(web_search::registered_tool_names());
     names.extend(web_read::registered_tool_names());

@@ -1267,6 +1267,8 @@ fn delivery(body: &Value) -> ApiResult<Delivery> {
     ]
     .contains(&delivery.custom_type.as_str())
         && (1..=100_000).contains(&length(&delivery.content))
+        && delivery.upload_ids.len() <= 16
+        && (delivery.upload_ids.is_empty() || delivery.custom_type == "pot-wake")
         && role_ok
         && delivery
             .model
@@ -1925,7 +1927,7 @@ async fn answer_interaction(
 }
 
 /// The image type of `bytes` by its signature (`sniffImage`).
-fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
         Some("image/png")
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {

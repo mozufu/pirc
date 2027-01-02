@@ -308,10 +308,21 @@ impl NodeGateway {
         args: Map<String, Value>,
         signal: Option<&AbortSignal>,
     ) -> PendingRequest<Value> {
+        self.request_for(op, args, signal, self.lost_reply)
+    }
+
+    /// As [`Self::request`], for one that may take as long as `wait`.
+    pub fn request_for(
+        &self,
+        op: &str,
+        args: Map<String, Value>,
+        signal: Option<&AbortSignal>,
+        wait: Duration,
+    ) -> PendingRequest<Value> {
         let options = RequestOptions {
             abort_error: || ChannelError::Plain("Aborted".to_owned()),
             cancel: None,
-            timeout: Some((self.lost_reply, || {
+            timeout: Some((wait, || {
                 ChannelError::coded("gateway_timeout", "The gateway did not answer")
             })),
         };

@@ -77,6 +77,7 @@ mod command_gate;
 mod deliveries;
 #[cfg(test)]
 mod drain_tests;
+mod files;
 pub mod framing;
 pub(crate) mod host;
 mod process;
@@ -205,6 +206,9 @@ pub struct Delivery {
     pub model: Option<DeliveryModel>,
     #[serde(default)]
     pub thinking: Option<String>,
+    /// Files of the message, sent here before (incoming.rs).
+    #[serde(default)]
+    pub upload_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -1641,11 +1645,28 @@ impl RunnerManager {
         if !check()? {
             return Ok(false);
         }
+        let mut content = delivery.content.clone();
+        let mut details = delivery.details.clone();
+        if !delivery.upload_ids.is_empty() {
+            let user = session.owner_user.as_deref().unwrap_or_default();
+            let brought = delivered_files(&node, &delivery.upload_ids, user, session_id).map_err(
+                |failure| match failure {
+                    Failure::Api(error) => error,
+                    Failure::Other(message) => ApiError::runner_unavailable(message),
+                },
+            )?;
+            content = with_files(&content, &brought.paths);
+            if !brought.pictures.is_empty() {
+                details
+                    .get_or_insert_default()
+                    .insert("images".into(), Value::Array(brought.pictures));
+            }
+        }
         let mut message = Map::new();
         message.insert("customType".into(), json!(delivery.custom_type));
-        message.insert("content".into(), json!(delivery.content));
-        if let Some(details) = &delivery.details {
-            message.insert("details".into(), Value::Object(details.clone()));
+        message.insert("content".into(), json!(content));
+        if let Some(details) = details {
+            message.insert("details".into(), Value::Object(details));
         }
         let mut deliver = Map::new();
         deliver.insert("type".into(), json!("deliver"));
@@ -2135,15 +2156,7 @@ fn build_rpc(
             upload_ids,
         } => {
             let ids = upload_ids.as_deref().unwrap_or_default();
-            let message = if files.is_empty() {
-                message.clone()
-            } else {
-                let list: Vec<String> = files.iter().map(|path| format!("- {path}")).collect();
-                format!(
-                    "{message}\n\nAttached file(s) available to read from the workspace:\n{}",
-                    list.join("\n")
-                )
-            };
+            let message = with_files(message, files);
             rpc.insert("type".into(), json!(kind));
             rpc.insert("message".into(), json!(message));
             if let Some(images) = image_contents(node, ids, user, session_id)? {
@@ -2229,6 +2242,63 @@ fn uploads(
         .collect()
 }
 
+/// The message with the paths of its files.
+fn with_files(message: &str, files: &[String]) -> String {
+    if files.is_empty() {
+        return message.to_owned();
+    }
+    let list: Vec<String> = files.iter().map(|path| format!("- {path}")).collect();
+    format!(
+        "{message}\n\nAttached file(s) available to read from the workspace:\n{}",
+        list.join("\n")
+    )
+}
+
+/// What one delivered message may carry of pictures themselves: its record
+/// has to fit what an agent saves at once (6 MiB, `remote_record_fits` in
+/// pirc-agent), with the text.
+const PICTURES_MAX_BYTES: i64 = 4 * 1024 * 1024;
+
+struct Brought {
+    pictures: Vec<Value>,
+    /// The other files, and the pictures there was no room for.
+    paths: Vec<String>,
+}
+
+/// The files of a delivered message, as [`image_contents`] and
+/// [`file_attachments`] give those of a prompt.
+fn delivered_files(
+    node: &Node,
+    ids: &[String],
+    user: &str,
+    session_id: &str,
+) -> Result<Brought, Failure> {
+    let mut room = PICTURES_MAX_BYTES;
+    let (pictures, files): (Vec<_>, Vec<_>) = uploads(node, ids, user, session_id)?
+        .into_iter()
+        .partition(|upload| {
+            let fits = upload.kind == UploadKind::Image && upload.byte_size <= room;
+            if fits {
+                room -= upload.byte_size;
+            }
+            fits
+        });
+    Ok(Brought {
+        pictures: pictures
+            .iter()
+            .map(|upload| image_block(node, upload))
+            .collect::<Result<_, _>>()?,
+        paths: into_folder(node, files, session_id)?,
+    })
+}
+
+fn image_block(node: &Node, upload: &crate::store::UploadRow) -> Result<Value, Failure> {
+    use base64::Engine;
+    let bytes = crate::upload_origins::read_verified(&node.config.uploads_dir, upload)?;
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(json!({ "type": "image", "data": data, "mimeType": upload.mime_type }))
+}
+
 /// `imageContents`: image uploads as the agent's image blocks.
 fn image_contents(
     node: &Node,
@@ -2244,10 +2314,7 @@ fn image_contents(
         if upload.kind != UploadKind::Image {
             continue;
         }
-        let bytes = crate::upload_origins::read_verified(&node.config.uploads_dir, &upload)?;
-        use base64::Engine;
-        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-        images.push(json!({ "type": "image", "data": data, "mimeType": upload.mime_type }));
+        images.push(image_block(node, &upload)?);
     }
     Ok((!images.is_empty()).then_some(images))
 }
@@ -2268,6 +2335,15 @@ fn file_attachments(
         .into_iter()
         .filter(|upload| upload.kind == UploadKind::File)
         .collect();
+    into_folder(node, files, session_id)
+}
+
+/// Copy the uploads into the session's folder: their paths.
+fn into_folder(
+    node: &Node,
+    files: Vec<crate::store::UploadRow>,
+    session_id: &str,
+) -> Result<Vec<String>, Failure> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
@@ -2295,12 +2371,8 @@ fn file_attachments(
         .map_err(|error| Failure::Other(format!("{}: {error}", dest.display())))?;
     let mut notes = Vec::new();
     for upload in files {
-        let name = upload
-            .filename
-            .as_deref()
-            .filter(|name| !name.is_empty())
-            .unwrap_or(&upload.id);
-        let dest_name = format!("{}-{}", upload.id, basename(name));
+        let name = crate::upload_origins::shown_name(&upload);
+        let dest_name = format!("{}-{}", upload.id, basename(&name));
         let uploads = &node.config.uploads_dir;
         // An existing entry (copied for an earlier prompt) is kept.
         match crate::private_dir::create_new(&dest_dir, &dest_name) {

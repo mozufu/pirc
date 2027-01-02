@@ -3,7 +3,7 @@
 //! and `models.ts`.
 //!
 //! These are shapes only, apart from a few checks every side shares
-//! ([`address`], [`reader`]). Size and length limits (`.max()` in the zod
+//! ([`address`], [`picture`], [`reader`]). Size and length limits (`.max()` in the zod
 //! schemas) are the receiving endpoint's to enforce. Payloads the TS schemas
 //! keep opaque (`z.unknown()`) stay [`serde_json::Value`] here, and an opaque
 //! field that is present but `null` stays distinct from an absent one.
@@ -21,6 +21,7 @@ mod inference;
 mod link;
 pub mod mode;
 mod models;
+pub mod picture;
 pub mod pot_result;
 pub mod reader;
 mod repo;

@@ -2,6 +2,7 @@ use super::*;
 use crate::router::Body;
 use crate::session_creation::uploads::tests::node;
 use crate::store::Store as _;
+use crate::store::UploadKind;
 use pirc_protocol::HttpMethod;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 

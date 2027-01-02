@@ -48,7 +48,7 @@ fn result_schema(tool: &str) -> Option<Value> {
 /// What the pot is told when the Gateway did not run its call because the user
 /// is asked first: the call did not happen, and the pot is woken with the
 /// answer (the words of a node tool waiting for approval).
-fn not_run_yet(tool: &str, waiting: &pirc_protocol::pot_result::Awaiting) -> String {
+pub(super) fn not_run_yet(tool: &str, waiting: &pirc_protocol::pot_result::Awaiting) -> String {
     let what = match (&waiting.message, waiting.model_approval) {
         (Some(message), _) => message.clone(),
         (None, true) => "That model needs the user's approval. You are told the answer: if it is \"allow once\", call the tool again with the same arguments and this approvalId."

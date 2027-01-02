@@ -19,6 +19,7 @@ pub mod role;
 pub mod run_checks;
 pub mod sandbox;
 pub mod schedules;
+pub mod send_file;
 pub mod skills;
 pub mod team;
 pub mod title;
@@ -64,6 +65,8 @@ pub fn builtin_features() -> Vec<Rc<dyn Feature>> {
         pot::feature(),
         skills::feature(),
         recap::feature(),
+        // Node agents with a gateway channel only; the node copies the file.
+        send_file::feature(),
         // Node agents with a browser only (PIRC_BROWSER=1).
         browser::feature(),
         // Node agents with a gateway only; the gateway holds the search key.
@@ -158,6 +161,7 @@ mod tests {
                 "pot",
                 "skills",
                 "recap",
+                "send-file",
                 "browser",
                 "web-search",
                 "schedules",

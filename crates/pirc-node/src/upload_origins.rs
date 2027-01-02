@@ -138,6 +138,23 @@ pub async fn get_reference(
     Ok(crate::router::Response::json(json!({"reference":value})))
 }
 
+/// The name a person sees: a picture's own name is not kept.
+pub fn shown_name(upload: &UploadRow) -> String {
+    use crate::store::UploadKind;
+    upload
+        .filename
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| {
+            let extension = match (upload.kind, upload.mime_type.strip_prefix("image/")) {
+                (UploadKind::Image, Some("jpeg")) => ".jpg".to_owned(),
+                (UploadKind::Image, Some(kind)) => format!(".{kind}"),
+                _ => String::new(),
+            };
+            format!("file{extension}")
+        })
+}
+
 /// Opens a saved object through the storage directory, never a live workspace
 /// path. A replaced file or symlink cannot impersonate it.
 pub fn open(root: &Path, upload: &UploadRow) -> ApiResult<File> {

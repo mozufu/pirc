@@ -1346,11 +1346,86 @@ async fn delivery_lines(f: &Fixture, delivery: Delivery) -> Vec<Value> {
     seen
 }
 
+/// A file that was sent to the fixture's conversation before.
+fn sent_file(f: &Fixture, name: Option<&str>, mime_type: &str, content: &[u8]) -> String {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let db = f.node.db.lock();
+    let session = db.get_session(&f.current).unwrap();
+    let upload = crate::store::UploadRow {
+        id: crate::util::prefix_uuid("upload"),
+        owner_user: session.owner_user.clone().unwrap(),
+        mime_type: mime_type.into(),
+        byte_size: content.len() as i64,
+        storage_name: format!(
+            "{}.bin",
+            crate::util::hex(&crate::util::random_bytes::<24>())
+        ),
+        sha256: crate::util::sha256_hex(content),
+        kind: if name.is_some() {
+            crate::store::UploadKind::File
+        } else {
+            crate::store::UploadKind::Image
+        },
+        filename: name.map(str::to_owned),
+        workspace_id: Some(session.workspace_id.clone()),
+        session_id: Some(session.id.clone()),
+    };
+    db.create_upload(&upload).unwrap();
+    let uploads = &f.node.config.uploads_dir;
+    std::fs::create_dir_all(uploads).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(uploads.join(&upload.storage_name))
+        .unwrap();
+    std::io::Write::write_all(&mut file, content).unwrap();
+    upload.id
+}
+
+#[tokio::test]
+async fn the_files_of_a_wake_go_into_the_folder_and_its_pictures_to_the_model() {
+    let f = Fixture::new().await;
+    let report = sent_file(&f, Some("report.pdf"), "application/pdf", b"%PDF-1.7");
+    let small = sent_file(&f, None, "image/png", b"small");
+    // No record an agent saves at once holds this one as a picture.
+    let large = sent_file(&f, None, "image/jpeg", &vec![1; 5 * 1024 * 1024]);
+    let mut wake = settings_delivery("pot-wake");
+    (wake.role, wake.model, wake.thinking) = (None, None, None);
+    wake.upload_ids = vec![report.clone(), small, large.clone()];
+    let lines = delivery_lines(&f, wake).await;
+    let message = &lines.last().unwrap()["message"];
+    let images = message["details"]["images"].as_array().unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0]["mimeType"], "image/png");
+    let content = message["content"].as_str().unwrap();
+    let paths: Vec<&str> = content
+        .lines()
+        .filter_map(|line| line.strip_prefix("- "))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            format!(".pirc/uploads/{report}-report.pdf"),
+            format!(".pirc/uploads/{large}-file.jpg"),
+        ]
+    );
+    let workspace = {
+        let db = f.node.db.lock();
+        let session = db.get_session(&f.current).unwrap();
+        db.session_workspace(&session).unwrap()
+    };
+    let root = crate::chat::session_root(&workspace, &f.current, &f.mode).unwrap();
+    assert_eq!(std::fs::read(root.join(paths[0])).unwrap(), b"%PDF-1.7");
+    f.node.close().await;
+}
+
 fn settings_delivery(custom_type: &str) -> Delivery {
     Delivery {
         custom_type: custom_type.into(),
         content: "Do it".into(),
         details: json!({ "instructionId": "instr_1" }).as_object().cloned(),
+        upload_ids: Vec::new(),
         role: Some("reviewer".into()),
         model: Some(DeliveryModel {
             provider: "fake".into(),

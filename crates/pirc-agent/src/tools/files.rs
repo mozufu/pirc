@@ -315,6 +315,11 @@ impl ReadTool {
         }
         let stop = stop_flag(&ctx.signal);
         let raw = blocking(move || read_all(&file, &stop)).await?;
+        if raw.starts_with(b"%PDF-") {
+            return Err(format!(
+                "{requested} is a PDF, not text. `pdftotext -layout <file> -` in bash prints its text, and `pdftoppm -png -r 80 <file> <name>` makes pictures of its pages; both come with poppler"
+            ));
+        }
         let raw = String::from_utf8_lossy(&raw);
         let lines: Vec<&str> = raw.split('\n').collect();
         let offset = optional_number(&args, "offset")?

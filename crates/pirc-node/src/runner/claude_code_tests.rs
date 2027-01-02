@@ -90,6 +90,7 @@ async fn nothing_is_delivered_to_it_and_it_is_not_branched() {
         role: None,
         model: None,
         thinking: None,
+        upload_ids: Vec::new(),
     };
     let error = f.node.runners.deliver(&id, &delivery).await.unwrap_err();
     assert_eq!(error.code, "claude_code_unsupported");

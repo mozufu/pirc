@@ -39,7 +39,6 @@ use crate::error::{ApiError, ApiResult};
 use crate::incoming::{require_room, written};
 use crate::router::{Request, Response};
 use crate::services::Node;
-use crate::store::UploadKind;
 use crate::util::{prefix_uuid, sha256_hex};
 
 const KEPT: Duration = Duration::from_secs(60 * 60);
@@ -163,6 +162,21 @@ pub(super) async fn file(node: Node, request: Request) -> ApiResult<Response> {
     })
 }
 
+/// The file `path` of the session's folder, and its name.
+pub(crate) fn open_for(
+    node: &Node,
+    session: &str,
+    user: &str,
+    path: &str,
+) -> ApiResult<(File, String)> {
+    let local = super::local_of(node, session, user)?;
+    local.access.run(|| {
+        let real = inspect::resolve_inside(&local.root, path)?;
+        let file = File::from(open_resolved(&local.root, &real)?);
+        Ok((file, file_name(&real)))
+    })
+}
+
 pub(super) async fn upload(node: Node, request: Request) -> ApiResult<Response> {
     let wanted = wanted(&request)?;
     let upload = crate::upload_origins::authorize(
@@ -172,15 +186,7 @@ pub(super) async fn upload(node: Node, request: Request) -> ApiResult<Response> 
         request.param("upload").unwrap_or_default(),
     )?;
     let file = crate::upload_origins::open(&node.config.uploads_dir, &upload)?;
-    let name = upload.filename.clone().unwrap_or_else(|| {
-        let extension = match (upload.kind, upload.mime_type.strip_prefix("image/")) {
-            (UploadKind::Image, Some("jpeg")) => ".jpg".to_owned(),
-            (UploadKind::Image, Some(kind)) => format!(".{kind}"),
-            _ => String::new(),
-        };
-        format!("file{extension}")
-    });
-    piece(file, &name, &wanted)
+    piece(file, &crate::upload_origins::shown_name(&upload), &wanted)
 }
 
 // ---------------------------------------------------------------------------

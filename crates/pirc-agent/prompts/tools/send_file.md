@@ -1,0 +1,1 @@
+Give a file from your folder to the user: they see it as a card, can open and save it, and keep the file as it is now, even if you change or delete yours later. Use it for what they asked you to make (a document, a picture, an archive) and for long material, instead of pasting it into a message. Write the file first, then send it. One file per call; put several into an archive.

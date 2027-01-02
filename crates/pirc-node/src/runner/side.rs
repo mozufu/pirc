@@ -295,6 +295,18 @@ impl Runner {
             // Local-only: historical evidence never passes through the
             // gateway transport. The runner binds identity; the caller
             // cannot supply a workspace or source path.
+            if op == "file.send" {
+                match runner.send_file(args).await {
+                    Ok(value) => runner.gateway_reply(&id, json!({"ok":true,"result":value})),
+                    Err(answer) => {
+                        let mut error = answer.body["error"].clone();
+                        error["status"] = json!(answer.status);
+                        runner.gateway_reply(&id, json!({ "ok": false, "error": error }));
+                    }
+                }
+                runner.lock().gateway_requests -= 1;
+                return;
+            }
             if op == "recap.collect" {
                 let collected = match runner.node() {
                     Some(node) => {

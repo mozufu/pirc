@@ -2278,6 +2278,8 @@ impl Agent {
     /// `appendMessage`: written, then announced.
     pub fn append_message(&self, message: Message) -> Result<String, String> {
         let id = self.append(EntryData::Message(message.clone()))?;
+        // Clients have the pictures of a delivered message already.
+        let message = crate::messages::without_pictures(message);
         let mut value = serde_json::to_value(&message).unwrap_or_default();
         // Custom messages can share a millisecond: clients tell them apart by
         // their record, as the history does.
@@ -3090,10 +3092,11 @@ impl Agent {
             entries[..end].iter().map(|(_, message)| message.as_ref()),
         );
         let history: Vec<&Message> = marked.iter().map(AsRef::as_ref).collect();
-        pirc_agent_loop::history::project_borrowed(&history, now_ms())
-            .into_iter()
-            .map(std::borrow::Cow::into_owned)
-            .collect()
+        let mut out = Vec::with_capacity(history.len());
+        for message in pirc_agent_loop::history::project_borrowed(&history, now_ms()) {
+            crate::messages::with_pictures(message.into_owned(), &mut out);
+        }
+        out
     }
 
     /// `stream`: one model call with retries and role fallbacks; emits

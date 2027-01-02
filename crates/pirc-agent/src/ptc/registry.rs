@@ -126,6 +126,7 @@ pub fn capability_meta(name: &str) -> Meta {
             "always-confirm",
             &["approval"],
         ),
+        "send_file" => meta("files", &["external"], "exclusive-write", "none", &[]),
         "sandbox_add_folder" | "sandbox_allow_domains" => meta(
             "sandbox",
             &["external"],
