@@ -316,7 +316,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       AppTab.chat => ChatListScreen(openId: open),
       AppTab.work => WorkListScreen(
         openId: open,
-        onNew: () => context.go('/work?open=$newConversationKey'),
+        onNew: () => openNewConversation(context, ref),
       ),
       AppTab.calendar => const CalendarScreen(),
       AppTab.activity => ActivityListScreen(location: here),
@@ -474,6 +474,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       AppTab.work when open == newConversationKey => NewConversationScreen(
         key: const ValueKey(newConversationKey),
         showBack: !desktop,
+        from: params['from'],
       ),
       AppTab.work => WorkConversation(
         key: ValueKey(open),

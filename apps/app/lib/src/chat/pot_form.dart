@@ -1441,7 +1441,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
         l10n.potObserveWorkspaces,
         [
           for (final w in workspaces)
-            if (w.kind != 'chat' && !chosen('workspace', w.id))
+            if (w.kind != 'chat' && !w.standalone && !chosen('workspace', w.id))
               (
                 ObserveScope(kind: 'workspace', ref: w.id),
                 w.displayName,
@@ -1512,7 +1512,9 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     final workspaces = [
       for (final w
           in ref.read(workspacesProvider).value ?? const <WorkspaceInfo>[])
-        if (!_draft.workLocations.any((l) => l.workspaceId == w.id)) w,
+        if (!w.standalone &&
+            !_draft.workLocations.any((l) => l.workspaceId == w.id))
+          w,
     ];
     final picked = await _sheet<WorkspaceInfo>(
       context,

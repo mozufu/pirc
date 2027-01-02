@@ -15,6 +15,7 @@ import 'composer/takeover.dart';
 import 'conversation_screen.dart';
 import 'environment/environment_controller.dart';
 import 'environment/environment_ui.dart';
+import 'new_conversation/standalone.dart';
 import 'first_message_card.dart';
 import 'panels/panel_container.dart';
 import 'pot_bar.dart';
@@ -83,6 +84,14 @@ class WorkConversation extends ConsumerWidget {
         ),
       );
     }
+    final workspaceId = ref.watch(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => view.state?.session.workspaceId),
+    );
+    final standalone = ref
+        .watch(standaloneChoicesProvider)
+        .any((choice) => choice.workspace.id == workspaceId);
     // A question checked from a notification opens its answer sheet here.
     return NotificationAnswerOpener(
       sessionId: sessionId,
@@ -98,8 +107,17 @@ class WorkConversation extends ConsumerWidget {
               if (offered) EnvironmentBanner(sessionId: sessionId),
             ],
           ),
-          header: (context, view) => _programNotice(context, view.state),
-          onTitleTap: switching
+          header: (context, view) {
+            final notices = [
+              ?_programNotice(context, view.state),
+              if (standalone) OwnFolderNote(sessionId: sessionId),
+            ];
+            return notices.isEmpty
+                ? null
+                : Column(mainAxisSize: MainAxisSize.min, children: notices);
+          },
+          // Folders are added there, also where no host can be switched to.
+          onTitleTap: switching || standalone
               ? () => showWorkspaceSheet(context, ref, sessionId)
               : null,
           messageBuilder: (context, message) =>

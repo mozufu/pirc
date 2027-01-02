@@ -14,6 +14,7 @@ class SessionSnapshot {
     required this.watermark,
     this.partialOutputLost = false,
     this.transcriptMissing,
+    this.workFolderMissing,
     required this.raw,
   });
 
@@ -22,6 +23,10 @@ class SessionSnapshot {
     watermark: Cursor.fromJson(field(json, 'watermark')) ?? const Cursor(0, 0),
     partialOutputLost: field(json, 'partialOutputLost') == true,
     transcriptMissing: switch (field(json, 'transcriptMissing')) {
+      final String path => path,
+      _ => null,
+    },
+    workFolderMissing: switch (field(json, 'workFolderMissing')) {
       final String path => path,
       _ => null,
     },
@@ -37,5 +42,9 @@ class SessionSnapshot {
   /// The path of the conversation's transcript on its host when it is gone:
   /// nothing runs until `POST /api/sessions/{id}/transcript`.
   final String? transcriptMissing;
+
+  /// The folder of Work without a project when it is gone from its host:
+  /// nothing runs until `POST /api/sessions/{id}/work-folder`.
+  final String? workFolderMissing;
   final Map<String, Object?> raw;
 }

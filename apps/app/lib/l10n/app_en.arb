@@ -2153,6 +2153,41 @@
     }
   },
   "projectNew": "New project",
+  "workStandalone": "Standalone",
+  "workOwnFolder": "Only its own folder",
+  "workOwnFolderAnd": "{count, plural, one{Its own folder and 1 more} other{Its own folder and {count} more}}",
+  "@workOwnFolderAnd": {"placeholders": {"count": {"type": "int"}}},
+  "workOwnFolderNote": "It reads and changes files only in a folder of its own. Add a folder here when it needs more.",
+  "workStandaloneEmpty": "No project needed. It gets a folder of its own with the first message.",
+  "workFolderMissing": "The folder of this conversation is no longer on its host: {path}. Nothing runs until it is there again.",
+  "@workFolderMissing": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "workFolderRestore": "Make it again, empty",
+  "workPlaceTitle": "Folders of standalone Work",
+  "workPlaceNote": "Each standalone Work gets a folder of its own in here. A change is for new ones; folders that exist stay where they are.",
+  "workPlaceMissing": "This folder is not there. New standalone Work starts again when it is back or another one is chosen.",
+  "workPlaceFolder": "Folder on {host}",
+  "@workPlaceFolder": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "workPlaceUsual": "Back to {path}",
+  "@workPlaceUsual": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "workPlaceOffline": "Shown when the host is online",
   "projectHost": "Host",
   "projectName": "Name",
   "projectPath": "Folder on the host",

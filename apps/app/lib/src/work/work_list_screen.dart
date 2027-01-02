@@ -281,7 +281,8 @@ class _GroupHeader extends StatelessWidget {
       header: true,
       // Default G: a tap on a project header opens the project page.
       child: InkWell(
-        onTap: id == null
+        // Standalone Work has no page of its own.
+        onTap: id == null || group.standalone
             ? null
             : () => context.go(
                 Uri(
@@ -300,14 +301,16 @@ class _GroupHeader extends StatelessWidget {
             builder: (context, constraints) => Row(
               children: [
                 Icon(
-                  LucideIcons.folder,
+                  group.standalone ? LucideIcons.folderDot : LucideIcons.folder,
                   size: PircSize.iconInline,
                   color: colors['text.muted'],
                 ),
                 const SizedBox(width: PircSpacing.stackSm),
                 Expanded(
                   child: Text(
-                    group.name ?? l10n.noProject,
+                    group.standalone
+                        ? l10n.workStandalone
+                        : group.name ?? l10n.noProject,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.labelMedium,

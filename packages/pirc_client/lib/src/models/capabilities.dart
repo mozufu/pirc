@@ -258,6 +258,15 @@ class Capabilities {
     return hostFolders.usable && version != null && version >= 1;
   }
 
+  Feature get standaloneWork => features['standaloneWork'] ?? const Feature();
+
+  /// Whether the Gateway knows Work without a project
+  /// (`features.standaloneWork` version 1 or later, P90).
+  bool get hasStandaloneWork {
+    final version = standaloneWork.version;
+    return standaloneWork.usable && version != null && version >= 1;
+  }
+
   Feature get customColors => features['customColors'] ?? const Feature();
 
   /// Whether a pot, a group and the user may have any colour beside the given

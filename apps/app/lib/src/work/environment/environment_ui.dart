@@ -263,6 +263,40 @@ final _grantsProvider = FutureProvider.autoDispose
       (ref, sessionId) => EnvironmentApi(requireApi(ref), sessionId).grants(),
     );
 
+/// What standalone Work may open: its own folder, and the ones that were
+/// added. A tap leads to where one is added.
+class OwnFolderNote extends ConsumerWidget {
+  const OwnFolderNote({super.key, required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final access = ref
+        .watch(_grantsProvider(sessionId))
+        .value?['effectiveAccess'];
+    final added = [
+      for (final grant
+          in ((access as Map?)?['grants'] as List? ?? const []).cast<Map>())
+        if (grant['effective'] != 'deny') grant,
+    ].length;
+    return Center(
+      child: TextButton.icon(
+        key: const ValueKey('own-folder-note'),
+        onPressed: () => showWorkspaceSheet(context, ref, sessionId),
+        style: TextButton.styleFrom(
+          foregroundColor: PircColorTokens.of(context)['text.muted'],
+        ),
+        icon: const Icon(LucideIcons.folderDot, size: PircSize.iconInline),
+        label: Text(
+          added == 0 ? l10n.workOwnFolder : l10n.workOwnFolderAnd(added),
+        ),
+      ),
+    );
+  }
+}
+
 class _WorkspaceSheet extends ConsumerWidget {
   const _WorkspaceSheet({required this.sessionId});
   final String sessionId;
@@ -272,9 +306,16 @@ class _WorkspaceSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final env = ref.watch(environmentProvider(sessionId));
     final binding = (env.environment?['binding'] as Map?)?['execution'] as Map?;
-    final workspaceId = binding?['workspaceId'] as String?;
+    final workspaceId =
+        binding?['workspaceId'] as String? ??
+        ref.watch(
+          sessionControllerProvider(
+            sessionId,
+          ).select((view) => view.state?.session.workspaceId),
+        );
     final workspaces = ref.watch(workspacesProvider).value ?? const [];
     final current = workspaces.where((w) => w.id == workspaceId).firstOrNull;
+    final standalone = current?.standalone ?? false;
     final grants = ref.watch(_grantsProvider(sessionId));
     final controls = ref.watch(
       sessionControllerProvider(
@@ -288,10 +329,17 @@ class _WorkspaceSheet extends ConsumerWidget {
         ListTile(
           leading: const Icon(LucideIcons.server),
           title: Text(current?.nodeId ?? binding?['nodeId'] as String? ?? '—'),
-          subtitle: Text(current?.displayName ?? workspaceId ?? ''),
+          subtitle: Text(
+            standalone
+                ? l10n.workStandalone
+                : current?.displayName ?? workspaceId ?? '',
+          ),
         ),
         if (env.transitioning) ListTile(title: Text(l10n.transitionTitle)),
-        ListTile(title: Text(l10n.envFolders)),
+        ListTile(
+          title: Text(l10n.envFolders),
+          subtitle: standalone ? Text(l10n.workOwnFolderNote) : null,
+        ),
         ...switch (grants) {
           AsyncValue(:final value?) => [
             for (final g
@@ -356,37 +404,40 @@ class _WorkspaceSheet extends ConsumerWidget {
             const Center(child: PircProgress(size: PircProgressSize.block)),
           ],
         },
-        const Divider(),
-        ListTile(
-          leading: const Icon(LucideIcons.arrowLeftRight),
-          title: Text(l10n.envSwitch),
-          enabled: controls && !env.transitioning,
-          onTap: () async {
-            final target = await showPircDialog<WorkspaceInfo>(
-              context: context,
-              builder: (dialog) => SimpleDialog(
-                title: Text(l10n.envSwitchTo),
-                children: [
-                  for (final w in workspaces)
-                    if (w.id != workspaceId)
-                      SimpleDialogOption(
-                        onPressed: () => Navigator.pop(dialog, w),
-                        child: Text('${w.displayName} · ${w.nodeId}'),
-                      ),
-                ],
-              ),
-            );
-            if (target == null || !context.mounted) return;
-            await showPircSheet<void>(
-              context,
-              useRootNavigator: true,
-              title: l10n.envPreviewTitle(target.displayName),
-              builder: (_) =>
-                  _PreviewDialog(sessionId: sessionId, target: target),
-            );
-            if (context.mounted) Navigator.pop(context);
-          },
-        ),
+        // Standalone Work stays on its host, where its folder is.
+        if (!standalone) ...[
+          const Divider(),
+          ListTile(
+            leading: const Icon(LucideIcons.arrowLeftRight),
+            title: Text(l10n.envSwitch),
+            enabled: controls && !env.transitioning,
+            onTap: () async {
+              final target = await showPircDialog<WorkspaceInfo>(
+                context: context,
+                builder: (dialog) => SimpleDialog(
+                  title: Text(l10n.envSwitchTo),
+                  children: [
+                    for (final w in workspaces)
+                      if (w.id != workspaceId && !w.standalone)
+                        SimpleDialogOption(
+                          onPressed: () => Navigator.pop(dialog, w),
+                          child: Text('${w.displayName} · ${w.nodeId}'),
+                        ),
+                  ],
+                ),
+              );
+              if (target == null || !context.mounted) return;
+              await showPircSheet<void>(
+                context,
+                useRootNavigator: true,
+                title: l10n.envPreviewTitle(target.displayName),
+                builder: (_) =>
+                    _PreviewDialog(sessionId: sessionId, target: target),
+              );
+              if (context.mounted) Navigator.pop(context);
+            },
+          ),
+        ],
       ],
     );
   }

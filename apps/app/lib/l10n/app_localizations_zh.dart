@@ -3988,6 +3988,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectNew => '新專案';
 
   @override
+  String get workStandalone => '獨立工作';
+
+  @override
+  String get workOwnFolder => '只看得到自己的資料夾';
+
+  @override
+  String workOwnFolderAnd(int count) {
+    return '自己的資料夾，以及另外 $count 個';
+  }
+
+  @override
+  String get workOwnFolderNote => '它只能讀取和修改自己的資料夾。需要更多時，在這裡加入資料夾。';
+
+  @override
+  String get workStandaloneEmpty => '不需要專案。送出第一則訊息時，會建立它自己的資料夾。';
+
+  @override
+  String workFolderMissing(String path) {
+    return '這段對話的資料夾已經不在主機上：$path。資料夾回來之前不會執行任何內容。';
+  }
+
+  @override
+  String get workFolderRestore => '重新建立空的資料夾';
+
+  @override
+  String get workPlaceTitle => '獨立工作的資料夾';
+
+  @override
+  String get workPlaceNote => '每個獨立工作都會在這裡有自己的資料夾。變更只影響新的工作，現有的資料夾留在原處。';
+
+  @override
+  String get workPlaceMissing => '這個資料夾不在了。等它回來或選擇另一個之後，才能開始新的獨立工作。';
+
+  @override
+  String workPlaceFolder(String host) {
+    return '$host 上的資料夾';
+  }
+
+  @override
+  String workPlaceUsual(String path) {
+    return '改回 $path';
+  }
+
+  @override
+  String get workPlaceOffline => '主機上線後才會顯示';
+
+  @override
   String get projectHost => '主機';
 
   @override
@@ -9318,6 +9365,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'folder_outside_grant_roots': '這個資料夾不在可授權的範圍內',
       'folder_outside_home': '只能選 Node 使用者的家目錄裡的資料夾',
       'folder_private': '這個資料夾是私人資料夾，不能授權',
+      'folder_too_wide': '這個資料夾的範圍太大，請選擇裡面的資料夾',
       'folder_unreadable': 'Node 沒有權限打開這個資料夾',
       'folders_unsupported': '這個 Node 的版本太舊，無法列出資料夾',
       'forbidden': '沒有權限執行這個操作',
@@ -9328,6 +9376,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'grant_not_found': '找不到這項授權',
       'held_changed': 'pot 持有的項目變了，請重新檢查清單',
       'host_admission_busy': 'agent 正在更新狀態，完成後再重試主機指令',
+      'host_disk_full': '主機的磁碟已滿，無法建立這個工作的資料夾',
       'host_management_approval_required': '主機管理需要 Node 針對這個指令和環境發出的核准',
       'host_stop_unconfirmed': '尚未確認主機指令已停止，請重新確認',
       'host_terminal_review_required': '主機管理需要你在 Node 上明確確認這個終端機和環境',
@@ -9424,6 +9473,8 @@ class AppLocalizationsZh extends AppLocalizations {
       'stale_reply': '回覆已經改變，請重新讀取',
       'stale_resource_preflight': '檢視過的資源或活動變了，請重新整理',
       'stale_transition_target': '切換目標已經改變',
+      'standalone_work_stays': '獨立工作不能移除，也不能移進或移出專案',
+      'standalone_work_unsupported': '這個 Node 的版本太舊，還不支援獨立工作',
       'stop_unsupported': '只有和 pot 的直接對話可以停止回覆',
       'submission_accepted': '這則訊息已被接受，請使用對話的控制項',
       'submission_cancelled': '這次送出已取消',
@@ -9474,6 +9525,9 @@ class AppLocalizationsZh extends AppLocalizations {
       'user_in_control': '瀏覽器還在你手上，交還控制後才能繼續',
       'wake_depth': '這串訊息已達深度上限',
       'wake_fanout': '這串訊息已達同時喚醒的上限',
+      'work_folder_missing': '這段對話的資料夾已經不在主機上',
+      'work_folder_unavailable': '無法在主機上建立這個工作的資料夾',
+      'work_place_missing': '新的獨立工作要放的資料夾不在了。請接上它的磁碟，或到設定選擇另一個資料夾',
       'work_terminal_request_conflict': '這個要求屬於另一個終端機，請查詢原本的結果',
       'work_terminal_request_required': '隔離工作終端機需要固定的要求識別碼',
       'workspace_archived':

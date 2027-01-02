@@ -1,6 +1,6 @@
 # 11 Work without a project
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 10, [m12 05](../../m12/issues/05-first-message.md)
 
@@ -45,3 +45,22 @@ list.
 
 - Private Work, moving a standalone Work into a project and several main folders:
   0.11.1.
+
+## Comments
+
+- No step on the Gateway's database was needed: a conversation without a project is in
+  the one workspace `standalone-work` of its node. The node has schema 2106, with the
+  folder of each conversation and the place for new ones.
+- "+" on the Work page opens it on the host of the newest standalone Work, when that is
+  connected, else on the first host that has it. Once shown, the host changes only when
+  the user changes it.
+- A host with 200 projects offers standalone Work only after one is archived: the
+  connection to the Gateway carries at most 200 workspaces.
+- The folder stays when the conversation is deleted. [13](13-trash.md) asks about it.
+- A conversation in it has no checkpoints, cannot switch host and cannot move into a
+  project. Scheduled tasks and the places a pot may work in do not offer it; pots are
+  ticket 22.
+- The sandbox keeps an empty, write-protected `.pirc` in the folder.
+- On macOS `git clone` into a folder below the workspace is refused, as in projects: the
+  sandbox protects `.git/hooks` and `.git/config` of nested repositories. `git init` in
+  the folder itself works.

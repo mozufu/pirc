@@ -4220,6 +4220,63 @@ class AppLocalizationsEn extends AppLocalizations {
   String get projectNew => 'New project';
 
   @override
+  String get workStandalone => 'Standalone';
+
+  @override
+  String get workOwnFolder => 'Only its own folder';
+
+  @override
+  String workOwnFolderAnd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Its own folder and $count more',
+      one: 'Its own folder and 1 more',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get workOwnFolderNote =>
+      'It reads and changes files only in a folder of its own. Add a folder here when it needs more.';
+
+  @override
+  String get workStandaloneEmpty =>
+      'No project needed. It gets a folder of its own with the first message.';
+
+  @override
+  String workFolderMissing(String path) {
+    return 'The folder of this conversation is no longer on its host: $path. Nothing runs until it is there again.';
+  }
+
+  @override
+  String get workFolderRestore => 'Make it again, empty';
+
+  @override
+  String get workPlaceTitle => 'Folders of standalone Work';
+
+  @override
+  String get workPlaceNote =>
+      'Each standalone Work gets a folder of its own in here. A change is for new ones; folders that exist stay where they are.';
+
+  @override
+  String get workPlaceMissing =>
+      'This folder is not there. New standalone Work starts again when it is back or another one is chosen.';
+
+  @override
+  String workPlaceFolder(String host) {
+    return 'Folder on $host';
+  }
+
+  @override
+  String workPlaceUsual(String path) {
+    return 'Back to $path';
+  }
+
+  @override
+  String get workPlaceOffline => 'Shown when the host is online';
+
+  @override
   String get projectHost => 'Host';
 
   @override

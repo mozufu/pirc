@@ -192,12 +192,16 @@ class WorkGroup {
     required this.workspaceId,
     required this.name,
     required this.items,
+    this.standalone = false,
   });
 
   /// Null for "No project".
   final String? workspaceId;
   final String? name;
   final List<WorkItem> items;
+
+  /// Work without a project, of every host (P90).
+  final bool standalone;
 }
 
 @immutable
@@ -211,6 +215,9 @@ class WorkList {
 
   bool get isEmpty => groups.isEmpty;
 }
+
+/// The `workspaceId` of the group of standalone Work.
+const standaloneGroup = 'standalone';
 
 /// Builds the rows of [filter] matching [query], grouped by workspace.
 /// Pinned rows first, then the newest; settled rows last. Groups are
@@ -230,6 +237,10 @@ WorkList buildWorkList({
   final workBySession = {for (final work in works) work.sessionId: work};
   final workspaceNames = {
     for (final workspace in workspaces) workspace.id: workspace.displayName,
+  };
+  final standalone = {
+    for (final workspace in workspaces)
+      if (workspace.standalone) workspace.id,
   };
   final proposing = {
     for (final proposal in proposals)
@@ -281,7 +292,10 @@ WorkList buildWorkList({
 
   final byWorkspace = <String?, List<WorkItem>>{};
   for (final item in items.where(keep).where(matches)) {
-    final id = workspaceNames.containsKey(item.workspaceId)
+    // Standalone Work of every host is one group.
+    final id = standalone.contains(item.workspaceId)
+        ? standaloneGroup
+        : workspaceNames.containsKey(item.workspaceId)
         ? item.workspaceId
         : null;
     byWorkspace.putIfAbsent(id, () => []).add(item);
@@ -296,6 +310,7 @@ WorkList buildWorkList({
       WorkGroup(
         workspaceId: id,
         name: id == null ? null : workspaceNames[id],
+        standalone: id == standaloneGroup,
         items: rows
           ..sort((a, b) {
             final byRank = rank(a).compareTo(rank(b));
@@ -306,6 +321,8 @@ WorkList buildWorkList({
   int newest(WorkGroup group) =>
       group.items.map((item) => item.time).fold(0, (a, b) => a > b ? a : b);
   groups.sort((a, b) {
+    // Standalone Work is above the projects (P90).
+    if (a.standalone != b.standalone) return a.standalone ? -1 : 1;
     // "No project" goes last.
     if ((a.workspaceId == null) != (b.workspaceId == null)) {
       return a.workspaceId == null ? 1 : -1;

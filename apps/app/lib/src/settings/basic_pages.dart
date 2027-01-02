@@ -18,6 +18,7 @@ import 'question_language_group.dart';
 import 'settings_widgets.dart';
 import 'shared_computer.dart';
 import 'traditional_chinese_label.dart';
+import 'work_place_section.dart';
 
 /// General: language, appearance, the app icon (Android and macOS), text size, time zone and the tab the app
 /// opens on.
@@ -348,6 +349,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
           ],
         ),
         GroupNote(l10n.approvalShieldNote),
+        const WorkPlaceSection(),
       ],
     );
   }

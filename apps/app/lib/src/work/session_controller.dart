@@ -72,6 +72,7 @@ class SessionView {
     this.events = EventConnectionState.idle,
     this.partialOutputLost = false,
     this.transcriptMissing,
+    this.workFolderMissing,
     this.stale = false,
     this.deleted = false,
     this.panels = const {},
@@ -90,6 +91,10 @@ class SessionView {
 
   /// Where the missing transcript was; null when the history is there.
   final String? transcriptMissing;
+
+  /// The folder of Work without a project, when it is gone from its host
+  /// (`SessionSnapshot.workFolderMissing`).
+  final String? workFolderMissing;
 
   /// The last read of an open page failed: what it shows may be behind the
   /// Gateway. It is read again until a read succeeds.
@@ -116,6 +121,8 @@ class SessionView {
     EventConnectionState? events,
     bool? partialOutputLost,
     String? transcriptMissing,
+    String? workFolderMissing,
+    bool clearWorkFolderMissing = false,
     bool clearTranscriptMissing = false,
     bool? stale,
     bool? deleted,
@@ -132,6 +139,9 @@ class SessionView {
     transcriptMissing: clearTranscriptMissing
         ? null
         : transcriptMissing ?? this.transcriptMissing,
+    workFolderMissing: clearWorkFolderMissing
+        ? null
+        : workFolderMissing ?? this.workFolderMissing,
     stale: stale ?? this.stale,
     deleted: deleted ?? this.deleted,
     panels: panels ?? this.panels,
@@ -351,6 +361,8 @@ class SessionController extends Notifier<SessionView> {
         partialOutputLost: snapshot.partialOutputLost,
         transcriptMissing: snapshot.transcriptMissing,
         clearTranscriptMissing: snapshot.transcriptMissing == null,
+        workFolderMissing: snapshot.workFolderMissing,
+        clearWorkFolderMissing: snapshot.workFolderMissing == null,
         stale: false,
       );
       return snapshot;
@@ -424,6 +436,24 @@ class SessionController extends Notifier<SessionView> {
     }
     await reload();
     return true;
+  }
+
+  /// Makes the folder of this Work again, empty
+  /// ([SessionView.workFolderMissing]); null when it is there, else why not.
+  Future<PircException?> restoreWorkFolder() async {
+    final connection = _connection;
+    if (connection == null) return const TransportException('offline');
+    try {
+      await connection.api.post(
+        '/api/sessions/${Uri.encodeComponent(sessionId)}/work-folder',
+        const <String, Object?>{},
+      );
+    } on PircException catch (error) {
+      ref.read(connectionProvider.notifier).report(error);
+      return error;
+    }
+    await reload();
+    return null;
   }
 
   /// A hint or verification event only prompts a read of an already open

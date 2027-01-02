@@ -94,6 +94,35 @@ class NodeInfo {
   final bool duplicateRefused;
 }
 
+/// Where a host makes the folders of Work without a project.
+@immutable
+class WorkPlace {
+  const WorkPlace({
+    required this.display,
+    required this.usualDisplay,
+    this.usual = true,
+    this.missing = false,
+  });
+
+  factory WorkPlace.fromJson(Object? json) => WorkPlace(
+    display: str(field(json, 'display')) ?? '',
+    usualDisplay: str(field(json, 'usualDisplay')) ?? '',
+    usual: field(json, 'usual') != false,
+    missing: field(json, 'missing') == true,
+  );
+
+  /// The folder, with `~` for the home folder.
+  final String display;
+
+  /// The one it is in when nobody chose another.
+  final String usualDisplay;
+  final bool usual;
+
+  /// The chosen folder is not there, a disk that is not connected say: no
+  /// new conversation starts until it is.
+  final bool missing;
+}
+
 /// A workspace (project) the user can see (`GET /api/workspaces`).
 @immutable
 class WorkspaceInfo {
@@ -105,6 +134,7 @@ class WorkspaceInfo {
     this.kind,
     this.available = true,
     this.deleting = false,
+    this.standalone = false,
   });
 
   factory WorkspaceInfo.fromJson(Object? json) => WorkspaceInfo(
@@ -115,6 +145,7 @@ class WorkspaceInfo {
     kind: str(field(json, 'kind')),
     available: field(json, 'available') != false,
     deleting: field(json, 'deleting') == true,
+    standalone: field(json, 'standalone') == true,
   );
 
   /// `<nodeId>:<local id>`.
@@ -129,6 +160,10 @@ class WorkspaceInfo {
 
   /// Its deletion has not finished; only its owner sees it.
   final bool deleting;
+
+  /// Work without a project on its node (`features.standaloneWork`, P90):
+  /// each conversation in it has a folder of its own.
+  final bool standalone;
 
   /// The node that hosts it: the part before the first `:`.
   String get nodeId {
@@ -273,6 +308,20 @@ class DirectoryApi {
   }) async => HostFolder.fromJson(
     await api.post(_folders(nodeId), {'parent': parent, 'name': name}),
   );
+
+  static String _place(String nodeId) =>
+      '/api/nodes/${Uri.encodeComponent(nodeId)}/standalone-work';
+
+  /// Where [nodeId] makes the folders of Work without a project. Only for a
+  /// Gateway with `features.standaloneWork`; an older node behind it fails
+  /// with `standalone_work_unsupported`.
+  Future<WorkPlace> workPlace(String nodeId) async =>
+      WorkPlace.fromJson(await api.get(_place(nodeId)));
+
+  /// Makes new ones in [path], or in the usual place with null. Folders that
+  /// exist stay where they are.
+  Future<WorkPlace> setWorkPlace(String nodeId, String? path) async =>
+      WorkPlace.fromJson(await api.put(_place(nodeId), {'path': path}));
 
   /// Creates a project on [nodeId]: a folder at [path] (absolute or `~/…`,
   /// which must exist), one the host makes itself ([createFolder], with

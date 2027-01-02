@@ -159,6 +159,8 @@ class ConversationScreen extends ConsumerWidget {
           ?banner,
           if (view.transcriptMissing case final path?)
             _TranscriptMissingNotice(sessionId: sessionId, path: path),
+          if (view.workFolderMissing case final path?)
+            _WorkFolderMissingNotice(sessionId: sessionId, path: path),
           if (view.stale && !view.deleted) _Line(text: l10n.conversationStale),
           if (view.partialOutputLost) _Line(text: l10n.partialOutputLost),
           Expanded(child: body),
@@ -183,6 +185,7 @@ Object _conversationChrome(SessionView view) {
     view.events,
     view.partialOutputLost,
     view.transcriptMissing,
+    view.workFolderMissing,
     view.stale,
     view.deleted,
     view.panels,
@@ -293,8 +296,7 @@ class _Title extends ConsumerWidget {
         .watch(workspacesProvider)
         .value
         ?.where((w) => w.id == session.workspaceId)
-        .firstOrNull
-        ?.displayName;
+        .firstOrNull;
     final hostOnline =
         session.nodeId != null &&
         (ref
@@ -302,7 +304,13 @@ class _Title extends ConsumerWidget {
                 .value
                 ?.any((n) => n.id == session.nodeId && n.online) ??
             true);
-    final line = [?project, ?session.nodeId].join(' · ');
+    final l10n = AppLocalizations.of(context);
+    final line = [
+      ?(project?.standalone ?? false)
+          ? l10n.workStandalone
+          : project?.displayName,
+      ?session.nodeId,
+    ].join(' · ');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: centered
@@ -310,7 +318,7 @@ class _Title extends ConsumerWidget {
           : CrossAxisAlignment.start,
       children: [
         Text(
-          sessionTitle(AppLocalizations.of(context), session.name),
+          sessionTitle(l10n, session.name),
           style: text.titleSmall,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -381,6 +389,51 @@ class _TranscriptMissingNotice extends ConsumerWidget {
                 child: Text(l10n.transcriptContinue),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The folder of this standalone Work is gone. It is made again only when
+/// the user says so: the work in it is lost, and the disk may come back.
+class _WorkFolderMissingNotice extends ConsumerWidget {
+  const _WorkFolderMissingNotice({required this.sessionId, required this.path});
+  final String sessionId;
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    return Material(
+      key: const ValueKey('work-folder-missing'),
+      color: colors['surface.subtle'],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.gutterPhone,
+          vertical: PircSpacing.stackSm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.workFolderMissing(path),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: PircSpacing.stackSm),
+            OutlinedButton(
+              onPressed: () async {
+                final refused = await ref
+                    .read(sessionControllerProvider(sessionId).notifier)
+                    .restoreWorkFolder();
+                if (refused != null && context.mounted) {
+                  showPircToast(context, l10n.actionFailed(refused.message));
+                }
+              },
+              child: Text(l10n.workFolderRestore),
+            ),
           ],
         ),
       ),

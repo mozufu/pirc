@@ -25,50 +25,24 @@ import '../composer/attachment_input.dart';
 import '../composer/attachments.dart';
 import '../composer/model_sheet.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
+import '../project_screen.dart' show projectIdOf;
+import '../work_side.dart';
 import 'first_send_controller.dart';
+import 'standalone.dart';
 
 export 'first_send_controller.dart' show newConversationKey;
+export 'standalone.dart' show openNewConversation, workspaceChoicesProvider;
 
-/// A workspace the sheet offers, with why it cannot be picked.
-class WorkspaceChoice {
-  const WorkspaceChoice(this.workspace, {this.offline = false});
-  final WorkspaceInfo workspace;
-
-  /// Its host is not connected.
-  final bool offline;
-  bool get pickable => !offline && workspace.available && !workspace.deleting;
-}
-
-/// Workspaces grouped by host; offline hosts are listed but not pickable.
-final workspaceChoicesProvider =
-    Provider<AsyncValue<Map<String, List<WorkspaceChoice>>>>((ref) {
-      final workspaces = ref.watch(workspacesProvider);
-      final nodes = ref.watch(nodesProvider).value ?? const <NodeInfo>[];
-      final online = {
-        for (final node in nodes)
-          if (node.online) node.id,
-      };
-      return workspaces.whenData((list) {
-        final byHost = <String, List<WorkspaceChoice>>{};
-        for (final workspace in list) {
-          byHost
-              .putIfAbsent(workspace.nodeId, () => [])
-              .add(
-                WorkspaceChoice(
-                  workspace,
-                  offline: !online.contains(workspace.nodeId),
-                ),
-              );
-        }
-        return byHost;
-      });
-    });
-
-/// D2/D3: a draft with a workspace sheet. The first Send runs the first-send
+/// D2/D3: a draft with a workspace sheet, standalone where a host has such
+/// Work (P90). The first Send runs the first-send
 /// flow; the conversation is not in the Work list until it is accepted.
 class NewConversationScreen extends ConsumerStatefulWidget {
-  const NewConversationScreen({super.key, this.showBack = true});
+  const NewConversationScreen({super.key, this.showBack = true, this.from});
   final bool showBack;
+
+  /// The Work item it was opened from. A project's page makes this one a
+  /// conversation of that project.
+  final String? from;
 
   @override
   ConsumerState<NewConversationScreen> createState() =>
@@ -93,6 +67,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   TextDirection? _measureDirection;
   String _lastText = '';
   bool _modelSheetOpen = false;
+
+  /// Where it goes: picked, given by "+", or what [_settle] found.
   WorkspaceInfo? _workspace;
   ModelInfo? _model;
   String? _thinking;
@@ -196,7 +172,15 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   void _onDraftsCleared() {
     // A receipt for another conversation also notifies this listener.
-    if (!mounted || _draftEpoch == _drafts.epoch) return;
+    if (!mounted) return;
+    if (_draftEpoch == _drafts.epoch) {
+      // "+" in the list beside this page decides again where it goes.
+      final chosen = _drafts.extra(newConversationKey, 'workspace');
+      if (chosen is WorkspaceInfo && !identical(chosen, _workspace)) {
+        setState(() => _workspace = chosen);
+      }
+      return;
+    }
     _draftEpoch = _drafts.epoch;
     _text.value = TextEditingValue.empty;
     setState(() {
@@ -337,6 +321,22 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _drafts.setExtra(newConversationKey, name, value);
   }
 
+  /// Where a page that was opened by its address goes, once the lists are
+  /// read: the project it names, else standalone. It then stays, so that a
+  /// host going offline never moves a typed message to another one.
+  void _settle() {
+    if (_workspace != null) return;
+    final project = projectIdOf(widget.from);
+    if (project == null) {
+      _workspace = ref.watch(standaloneDefaultProvider);
+      return;
+    }
+    final workspaces = ref.watch(workspacesProvider).value;
+    _workspace =
+        workspaces?.where((w) => w.id == project).firstOrNull ??
+        (workspaces == null ? null : ref.watch(standaloneDefaultProvider));
+  }
+
   Future<void> _pickWorkspace() async {
     final picked = await showPircSheet<WorkspaceInfo>(
       context,
@@ -457,15 +457,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final first = ref.watch(firstSendProvider);
+    _settle();
     ref.listen(firstSendProvider, (_, next) {
       if (next.phase == FirstSendPhase.done && next.sessionId != null) {
         ref.read(firstSendProvider.notifier).reset();
-        context.go(
-          Uri(
-            path: '/work',
-            queryParameters: {'open': next.sessionId},
-          ).toString(),
-        );
+        context.go(workLocation(next.sessionId!, from: widget.from));
       }
     });
     final files = ref.watch(filesPlatformProvider);
@@ -481,17 +477,20 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         !busy &&
         !open &&
         (_text.text.trim().isNotEmpty || attachments.isNotEmpty);
-    final workspaceName =
-        _workspace?.displayName ??
-        ref
-            .watch(workspacesProvider)
-            .value
-            ?.where((w) => w.id == first.workspaceId)
-            .firstOrNull
-            ?.displayName;
+    // A message on its way stays with the workspace it was sent to.
+    final sentTo = busy || open || _workspace == null
+        ? ref
+              .watch(workspacesProvider)
+              .value
+              ?.where((w) => w.id == first.workspaceId)
+              .firstOrNull
+        : null;
+    final shown = sentTo ?? _workspace;
+    final standalone = shown?.standalone ?? false;
     final compactHeight = composerAvailableHeight(context) < 320;
     final status = _Status(
       state: first,
+      standalone: standalone,
       onEdit: _editRefused,
       onDiscard: _discardRefused,
       onSetAside: _setAside,
@@ -512,7 +511,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               ? IconButton(
                   tooltip: l10n.back,
                   icon: const Icon(LucideIcons.chevronLeft),
-                  onPressed: () => context.go('/work'),
+                  onPressed: () => context.go(workBackLocation(context)),
                 )
               : null,
           title: l10n.newConversation,
@@ -530,11 +529,22 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 : null,
             minVerticalPadding: compactHeight ? 0 : null,
             minTileHeight: compactHeight ? PircSize.touchTargetMin : null,
-            leading: const Icon(LucideIcons.folder),
-            title: Text(workspaceName ?? l10n.pickWorkspace),
-            subtitle: compactHeight || _workspace == null
+            leading: Icon(
+              standalone ? LucideIcons.folderDot : LucideIcons.folder,
+            ),
+            title: Text(
+              shown == null
+                  ? l10n.pickWorkspace
+                  : !standalone
+                  ? shown.displayName
+                  // Its host is all there is to tell it by.
+                  : compactHeight
+                  ? '${l10n.workStandalone} · ${shown.nodeId}'
+                  : l10n.workStandalone,
+            ),
+            subtitle: compactHeight || shown == null
                 ? null
-                : Text(_workspace!.nodeId),
+                : Text(shown.nodeId),
             trailing: const Icon(LucideIcons.chevronDown),
             enabled: !busy && !open,
             onTap: _pickWorkspace,
@@ -797,11 +807,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 class _Status extends ConsumerWidget {
   const _Status({
     required this.state,
+    required this.standalone,
     required this.onEdit,
     required this.onDiscard,
     required this.onSetAside,
   });
   final FirstSendState state;
+  final bool standalone;
   final VoidCallback onEdit;
   final VoidCallback onDiscard;
   final VoidCallback onSetAside;
@@ -853,7 +865,11 @@ class _Status extends ConsumerWidget {
       FirstSendPhase.notSent => (l10n.firstNotSent, null),
     };
     if (title == null) {
-      return Text(l10n.newConversationEmpty, style: text.bodySmall);
+      return Text(
+        standalone ? l10n.workStandaloneEmpty : l10n.newConversationEmpty,
+        style: text.bodySmall,
+        textAlign: TextAlign.center,
+      );
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -924,6 +940,26 @@ class _WorkspaceSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final choices = ref.watch(workspaceChoicesProvider);
+    final standalone = ref.watch(standaloneChoicesProvider);
+    Widget label(String value) => Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+      child: Text(value, style: text.labelMedium),
+    );
+    Widget row(WorkspaceChoice choice, {required bool byHost}) => ListTile(
+      enabled: choice.pickable,
+      leading: Icon(byHost ? LucideIcons.folderDot : LucideIcons.folder),
+      title: Text(
+        byHost ? choice.workspace.nodeId : choice.workspace.displayName,
+      ),
+      subtitle: choice.pickable
+          ? null
+          : Text(
+              choice.offline
+                  ? l10n.workspaceHostOffline
+                  : l10n.workspaceUnavailable,
+            ),
+      onTap: () => Navigator.pop(context, choice.workspace),
+    );
     return SizedBox(
       key: const ValueKey<String>('workspace-sheet'),
       width: double.infinity,
@@ -936,29 +972,16 @@ class _WorkspaceSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final MapEntry(key: host, value: list) in value.entries) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-                child: Text(
-                  list.first.offline ? l10n.hostOffline(host) : host,
-                  style: text.labelMedium,
-                ),
-              ),
-              for (final choice in list)
-                ListTile(
-                  enabled: choice.pickable,
-                  leading: const Icon(LucideIcons.folder),
-                  title: Text(choice.workspace.displayName),
-                  subtitle: choice.pickable
-                      ? null
-                      : Text(
-                          choice.offline
-                              ? l10n.workspaceHostOffline
-                              : l10n.workspaceUnavailable,
-                        ),
-                  onTap: () => Navigator.pop(context, choice.workspace),
-                ),
+            if (standalone.isNotEmpty) ...[
+              label(l10n.workStandalone),
+              for (final choice in standalone) row(choice, byHost: true),
             ],
+            for (final MapEntry(key: host, value: list) in value.entries)
+              if (list.any((choice) => !choice.workspace.standalone)) ...[
+                label(list.first.offline ? l10n.hostOffline(host) : host),
+                for (final choice in list)
+                  if (!choice.workspace.standalone) row(choice, byHost: false),
+              ],
           ],
         ),
         AsyncValue(:final error?) when error is! NotConnected => Padding(

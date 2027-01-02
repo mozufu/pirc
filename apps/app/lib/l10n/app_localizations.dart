@@ -7112,6 +7112,84 @@ abstract class AppLocalizations {
   /// **'New project'**
   String get projectNew;
 
+  /// No description provided for @workStandalone.
+  ///
+  /// In en, this message translates to:
+  /// **'Standalone'**
+  String get workStandalone;
+
+  /// No description provided for @workOwnFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Only its own folder'**
+  String get workOwnFolder;
+
+  /// No description provided for @workOwnFolderAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Its own folder and 1 more} other{Its own folder and {count} more}}'**
+  String workOwnFolderAnd(int count);
+
+  /// No description provided for @workOwnFolderNote.
+  ///
+  /// In en, this message translates to:
+  /// **'It reads and changes files only in a folder of its own. Add a folder here when it needs more.'**
+  String get workOwnFolderNote;
+
+  /// No description provided for @workStandaloneEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No project needed. It gets a folder of its own with the first message.'**
+  String get workStandaloneEmpty;
+
+  /// No description provided for @workFolderMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder of this conversation is no longer on its host: {path}. Nothing runs until it is there again.'**
+  String workFolderMissing(String path);
+
+  /// No description provided for @workFolderRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Make it again, empty'**
+  String get workFolderRestore;
+
+  /// No description provided for @workPlaceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders of standalone Work'**
+  String get workPlaceTitle;
+
+  /// No description provided for @workPlaceNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Each standalone Work gets a folder of its own in here. A change is for new ones; folders that exist stay where they are.'**
+  String get workPlaceNote;
+
+  /// No description provided for @workPlaceMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This folder is not there. New standalone Work starts again when it is back or another one is chosen.'**
+  String get workPlaceMissing;
+
+  /// No description provided for @workPlaceFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder on {host}'**
+  String workPlaceFolder(String host);
+
+  /// No description provided for @workPlaceUsual.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to {path}'**
+  String workPlaceUsual(String path);
+
+  /// No description provided for @workPlaceOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown when the host is online'**
+  String get workPlaceOffline;
+
   /// No description provided for @projectHost.
   ///
   /// In en, this message translates to:

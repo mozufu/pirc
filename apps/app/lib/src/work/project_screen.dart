@@ -14,12 +14,18 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import 'host_folders.dart';
+import 'new_conversation/standalone.dart';
 import 'work_data.dart';
 import 'work_list_screen.dart';
 import 'project_checks.dart';
 
 /// The `open` value of the Work tab for a project page.
 String projectOpen(String workspaceId) => 'project:$workspaceId';
+
+/// The project whose page [open] is, or null when it is something else.
+String? projectIdOf(String? open) => open != null && open.startsWith('project:')
+    ? open.substring('project:'.length)
+    : null;
 
 final _modesProvider = FutureProvider<List<Map<String, Object?>>>(
   (ref) => ModesApi(requireApi(ref)).list(),
@@ -143,6 +149,18 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           subtitle: workspace?.nodeId ?? '',
           textScaler: MediaQuery.textScalerOf(context),
           actions: [
+            if (workspace != null)
+              IconButton(
+                key: const ValueKey('project-new-conversation'),
+                tooltip: l10n.newConversation,
+                icon: const Icon(LucideIcons.squarePen),
+                onPressed: () => openNewConversation(
+                  context,
+                  ref,
+                  project: workspace,
+                  from: projectOpen(workspace.id),
+                ),
+              ),
             PircActionMenu<String>(
               tooltip: l10n.moreActions,
               enabled: !_removeLocked,

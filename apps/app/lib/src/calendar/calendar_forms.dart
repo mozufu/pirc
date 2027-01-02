@@ -636,10 +636,11 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
               semanticLabel: l10n.taskPickTarget,
               options: [
                 for (final w in workspaces)
-                  PircSelectOption(
-                    value: w.id,
-                    label: '${w.displayName} · ${w.nodeId}',
-                  ),
+                  if (!w.standalone || w.id == _workspace)
+                    PircSelectOption(
+                      value: w.id,
+                      label: '${w.displayName} · ${w.nodeId}',
+                    ),
               ],
               onChanged: (v) => setState(() => _workspace = v),
             ),
