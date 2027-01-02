@@ -7644,6 +7644,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filePickerFailed => 'The file picker could not open.';
 
   @override
+  String get fileDeleted => 'File deleted';
+
+  @override
   String filesTooLarge(String names) {
     return 'Not added, too large: $names.';
   }

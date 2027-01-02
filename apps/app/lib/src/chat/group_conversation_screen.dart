@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,8 @@ import '../work/composer/composer_controller.dart' show updateDrainingError;
 import '../updates/update_plan.dart';
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_drafts.dart';
+import '../work/composer/attachments.dart';
+import 'chat_files.dart';
 import '../composer/composer_input.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -165,8 +168,12 @@ class _GroupConversationScreenState
     return _drafts.epoch == uncertain.version.epoch &&
         _drafts.textVersion(_draftKey) == uncertain.version &&
         (text?.text.trim() ?? '') == uncertain.body &&
+        listEquals(_drafts.attachmentIds(_draftKey), uncertain.files) &&
         _sameUncertainTargets(_storedTargets(), uncertain);
   }
+
+  ChatFilesController get _files =>
+      ref.read(chatFilesProvider(_draftKey).notifier);
 
   PendingSend? _currentPending() {
     final stored = _drafts.extra(_draftKey, sendPendingKey);
@@ -176,6 +183,7 @@ class _GroupConversationScreenState
     return _drafts.epoch == stored.version.epoch &&
             _drafts.textVersion(_draftKey) == stored.version &&
             (text?.text.trim() ?? '') == stored.body &&
+            listEquals(_drafts.attachmentIds(_draftKey), stored.files) &&
             _sameTargetValues(targets, stored.mentions, stored.all)
         ? stored
         : null;
@@ -283,7 +291,7 @@ class _GroupConversationScreenState
     if (_posting) return;
     final controller = _draft;
     final body = controller.text.trim();
-    if (body.isEmpty) return;
+    if (body.isEmpty && _drafts.attachmentIds(_draftKey).isEmpty) return;
     final version = _draftVersion;
     final epoch = _drafts.epoch;
     if (await _send(body, retry: true) &&
@@ -353,10 +361,16 @@ class _GroupConversationScreenState
     final textVersion = _drafts.textVersion(_draftKey);
     final targetsVersion = _drafts.extraVersion(_draftKey, 'targets');
     final token = randomId();
+    final files = _drafts.attachments(_draftKey) ?? const <PendingAttachment>[];
+    final fileIds = [for (final file in files) file.id];
+    final uploads = _files;
+    // Nothing was posted while the files are on their way.
+    var uploading = files.isNotEmpty;
     final pending = PendingSend(
       token: token,
       version: textVersion,
       body: body,
+      files: fileIds,
       mentions: List.unmodifiable(targets.mentions),
       all: targets.all,
     );
@@ -377,8 +391,16 @@ class _GroupConversationScreenState
         body,
         mentions: targets.all ? const [] : targets.mentions,
         all: targets.all,
+        files: files.isEmpty
+            ? null
+            : (api, threadId) async {
+                final ids = await uploads.send(api, threadId, files);
+                uploading = false;
+                return ids;
+              },
       );
       _drafts.clearTextIfVersion(_draftKey, textVersion);
+      uploads.sent(fileIds);
       final targetsCleared = _drafts.clearExtraIfVersion(
         _draftKey,
         'targets',
@@ -400,11 +422,14 @@ class _GroupConversationScreenState
           _drafts.textVersion(_draftKey) == textVersion &&
           _drafts.extraVersion(_draftKey, 'targets') == targetsVersion) {
         _holdForUpdate(body, targets, textVersion, targetsVersion);
-      } else if (sendOutcomeUnknown(error)) {
+      } else if (uploading && error is TransportException) {
+        if (mounted) setState(() => _notSent = true);
+      } else if (!uploading && sendOutcomeUnknown(error)) {
         _recordUncertain(
           UncertainDraft(
             version: textVersion,
             body: body,
+            files: fileIds,
             mentions: List.unmodifiable(targets.mentions),
             all: targets.all,
           ),
@@ -412,6 +437,9 @@ class _GroupConversationScreenState
       } else if (mounted) {
         setState(() => _postError = ShownError.of(error));
       }
+      return false;
+    } on TransferCancelled {
+      // Nothing was sent: the message and its files stay.
       return false;
     } on NotConnected {
       if (mounted && _drafts.epoch == textVersion.epoch) {
@@ -434,6 +462,9 @@ class _GroupConversationScreenState
   ) {
     final drafts = _drafts;
     final key = _draftKey;
+    final uploads = _files;
+    final files = drafts.attachments(key) ?? const <PendingAttachment>[];
+    final fileIds = drafts.attachmentIds(key);
     final threadId = widget.threadId;
     ref
         .read(heldSendsProvider.notifier)
@@ -441,6 +472,7 @@ class _GroupConversationScreenState
           key,
           valid: () =>
               drafts.textVersion(key) == version &&
+              listEquals(drafts.attachmentIds(key), fileIds) &&
               drafts.extraVersion(key, 'targets') == targetsVersion,
           send: (api) async {
             try {
@@ -451,6 +483,8 @@ class _GroupConversationScreenState
                 threadId: threadId,
                 body: body,
                 version: version,
+                uploads: uploads,
+                files: files,
                 mentions: targets.all ? const [] : targets.mentions,
                 all: targets.all,
                 targetsVersion: targetsVersion,
@@ -513,6 +547,11 @@ class _GroupConversationScreenState
     );
     // Keep the device's network hint current for known-offline sends.
     ref.watch(deviceOnlineProvider);
+    // The files are part of the message an answer was lost for.
+    ref.listen(
+      chatFilesProvider(_draftKey).select((s) => s.files),
+      (_, _) => _syncUncertainFromDrafts(),
+    );
     final view = ref.watch(threadControllerProvider(widget.threadId));
     final thread = view.thread;
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
@@ -684,7 +723,8 @@ class _GroupConversationScreenState
             onCancel: () =>
                 ref.read(heldSendsProvider.notifier).cancel(_draftKey),
           ),
-        ThreadComposer(
+        ChatComposer(
+          draftKey: _draftKey,
           hint: hint,
           controller: _draft,
           // Typing and sending stay possible while offline: a send that
@@ -803,7 +843,7 @@ Object mentionText(
     for (final id in message.mentions)
       if (nameOf(id).isNotEmpty) nameOf(id),
   ];
-  final body = linkedText(context, message.body);
+  final body = linkedText(context, message.words);
   if (names.isEmpty) return body;
   return TextSpan(
     children: [
@@ -811,7 +851,7 @@ Object mentionText(
         Bubble.mention(context, '@$name'),
         const TextSpan(text: ' '),
       ],
-      body is InlineSpan ? body : TextSpan(text: message.body),
+      body is InlineSpan ? body : TextSpan(text: message.words),
     ],
   );
 }

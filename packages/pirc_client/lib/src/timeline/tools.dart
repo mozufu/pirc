@@ -20,6 +20,7 @@ ToolCall mergeTool(ToolCall? existing, ToolUpdate update) {
     startedAt: update.startedAt,
     endedAt: update.endedAt,
     recording: update.recording,
+    file: update.file,
   );
   final appended = update.appended;
   final shown = appended == null
@@ -68,6 +69,7 @@ ToolUpdate asUpdate(ToolCall tool) => ToolUpdate(
   startedAt: tool.startedAt,
   endedAt: tool.endedAt,
   recording: tool.recording,
+  file: tool.file,
 );
 
 /// Merge a `ptc` operation into its `ptc` call among [tools]; null when that

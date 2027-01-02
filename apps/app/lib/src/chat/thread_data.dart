@@ -384,25 +384,29 @@ class ThreadController extends Notifier<ThreadView> {
   /// Posts [body] as the user and adds the message at once (the pot's
   /// reply arrives with `threads_changed`). In a group, [mentions] (pot
   /// IDs) wake only those members and [all] every member; without either
-  /// the host wakes. Throws when it fails.
+  /// the host wakes. [files] brings the files of the message to the Gateway
+  /// first and returns their IDs. Throws when it fails.
   Future<PostedMessage> post(
     String body, {
     List<String> mentions = const [],
     bool all = false,
+    Future<List<String>> Function(ApiClient api, String threadId)? files,
   }) async {
     final thread = state.thread;
     final api = ref.read(apiProvider);
     if (thread == null || api == null) throw const NotConnected();
     ref.read(draftStorageProvider).flush();
+    // The screen, and this with it, may be closed while files are sent.
+    final fileIds = await files?.call(api, thread.id) ?? const [];
     final posted = await ThreadsApi(
       api,
-    ).post(thread.id, body, mentions: mentions, all: all);
+    ).post(thread.id, body, mentions: mentions, all: all, fileIds: fileIds);
     final message = posted.message;
     if (message.seq <= 0 ||
         message.id.isEmpty ||
         message.threadId != thread.id ||
         message.authorKind != 'user' ||
-        message.body != body.trim()) {
+        message.words != body.trim()) {
       // A 2xx with an empty or unreadable message is not proof that the
       // Gateway saved it: leave delivery unknown.
       throw const TransportException(

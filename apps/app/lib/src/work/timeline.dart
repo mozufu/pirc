@@ -964,37 +964,33 @@ class UserMessage extends StatelessWidget {
               messageId: message.id,
               source: text,
               borderRadius: BorderRadius.circular(PircRadius.xl),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PircSpacing.stackLg,
-                  vertical: PircSpacing.stackMd,
-                ),
-                decoration: BoxDecoration(
-                  color: colors['surface.bubble'],
-                  borderRadius: BorderRadius.circular(PircRadius.xl),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (message.images.isNotEmpty)
-                      InlineImages(images: message.images),
-                    if (files.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          bottom: text.trim().isEmpty ? 0 : PircSpacing.stackSm,
-                        ),
-                        child: SentFiles(files: files),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                spacing: PircSpacing.stackXs,
+                children: [
+                  if (text.trim().isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: PircSpacing.stackLg,
+                        vertical: PircSpacing.stackMd,
                       ),
-                    if (text.trim().isNotEmpty)
-                      FoldableMessageBody(
+                      decoration: BoxDecoration(
+                        color: colors['surface.bubble'],
+                        borderRadius: BorderRadius.circular(PircRadius.xl),
+                      ),
+                      child: FoldableMessageBody(
                         messageId: message.id,
                         source: text,
                         lineHeight: 24 / 16,
                         crossAxisAlignment: CrossAxisAlignment.end,
                       ),
-                  ],
-                ),
+                    ),
+                  // What came with it stands on its own, below the text.
+                  if (message.images.isNotEmpty)
+                    InlineImages(images: message.images),
+                  if (files.isNotEmpty) SentFiles(files: files),
+                ],
               ),
             ),
           ),
@@ -1049,6 +1045,9 @@ class AssistantMessage extends StatelessWidget {
         if (message.tools.isNotEmpty) ...[
           const SizedBox(height: PircSpacing.stackSm),
           RunCard(tools: message.tools),
+          // What an agent handed over stays in sight while the steps are
+          // folded.
+          HandedFiles(tools: message.tools),
         ],
         if (failed || message.stopReason == 'aborted')
           Padding(

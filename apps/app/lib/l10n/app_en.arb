@@ -4235,6 +4235,7 @@
     }
   },
   "filePickerFailed": "The file picker could not open.",
+  "fileDeleted": "File deleted",
   "filesTooLarge": "Not added, too large: {names}.",
   "@filesTooLarge": {
     "placeholders": {

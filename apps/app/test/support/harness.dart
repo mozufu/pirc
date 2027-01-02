@@ -78,6 +78,9 @@ Map<String, Object?> capabilitiesJson({
   /// version 1), up to this many bytes. Null leaves the feature out.
   int? largeFiles,
 
+  /// Messages of Chat carry files (`features.chatFiles`, version 1).
+  bool chatFiles = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -139,6 +142,15 @@ Map<String, Object?> capabilitiesJson({
         'maxBytes': largeFiles,
         'pieceBytes': 1024 * 1024,
         'folderMaxBytes': 1024 * 1024 * 1024,
+      },
+    if (chatFiles)
+      'chatFiles': {
+        'supported': true,
+        'enabled': true,
+        'version': 1,
+        'maxBytes': 100 * 1024 * 1024,
+        'pieceBytes': 1024 * 1024,
+        'maxFiles': 16,
       },
     if (agentPreferences || compactionPercent)
       'agentPreferences': {

@@ -19,6 +19,7 @@ import '../format.dart';
 import '../known_text.dart';
 import '../linked_text.dart';
 import '../me/me_screen.dart';
+import '../chat/message_files.dart';
 import '../message_pictures.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
@@ -451,7 +452,7 @@ class PovThreadScreen extends ConsumerWidget {
         bubbleOf: (message, footer) {
           if (message.fromPot && message.authorId == potId) {
             return Bubble.document(
-              parts: potMessageParts(messageId: message.id, body: message.body),
+              parts: messageParts(message),
               avatar: MessageAvatar(message: message, deletedName: name),
               name: l10n.povMe(name),
               rightSide: true,
@@ -463,7 +464,7 @@ class PovThreadScreen extends ConsumerWidget {
           }
           if (message.fromPot) {
             return Bubble.document(
-              parts: potMessageParts(messageId: message.id, body: message.body),
+              parts: messageParts(message),
               avatar: MessageAvatar(message: message, deletedName: ''),
               name: message.authorDeleted
                   ? message.authorName
@@ -473,7 +474,8 @@ class PovThreadScreen extends ConsumerWidget {
             );
           }
           return Bubble(
-            text: linkedText(context, message.body),
+            attached: messageFileParts(message),
+            text: linkedText(context, message.words),
             avatar: const MeAvatar(size: AvatarSize.sm),
             name: l10n.chatAuthorYou,
             footer: footer,

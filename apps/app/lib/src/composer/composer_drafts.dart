@@ -64,6 +64,19 @@ class ComposerDrafts extends ChangeNotifier {
   final _extraRevision = <String, int>{};
   int _epoch = 0;
   int _revision = 0;
+  bool _ended = false;
+
+  @override
+  void dispose() {
+    _ended = true;
+    super.dispose();
+  }
+
+  /// A file on its way ends after the app has: nobody listens then.
+  @override
+  void notifyListeners() {
+    if (!_ended) super.notifyListeners();
+  }
 
   /// Bumped whenever the account scope ends and all drafts are dropped.
   int get epoch => _epoch;
@@ -119,6 +132,12 @@ class ComposerDrafts extends ChangeNotifier {
     final value = _attachments[key];
     return value == null ? null : List.unmodifiable(value);
   }
+
+  /// The IDs of the files of a draft, which are part of what it says.
+  List<String> attachmentIds(String key) => [
+    for (final file in _attachments[key] ?? const <PendingAttachment>[])
+      file.id,
+  ];
 
   /// The attachments of every draft.
   Iterable<PendingAttachment> get allAttachments =>

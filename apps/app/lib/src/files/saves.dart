@@ -22,6 +22,7 @@ class SaveItem {
     : key = 'file:$sessionId:$path',
       name = path.split('/').last,
       upload = null,
+      thread = null,
       bytes = null,
       folder = false;
 
@@ -31,6 +32,7 @@ class SaveItem {
     : key = 'folder:$sessionId:$path',
       name = '${name ?? path.split('/').last}.zip',
       upload = null,
+      thread = null,
       bytes = null,
       folder = true;
 
@@ -40,6 +42,18 @@ class SaveItem {
     String this.upload, {
     required this.name,
   }) : key = 'sent:$sessionId:$upload',
+       path = null,
+       thread = null,
+       bytes = null,
+       folder = false;
+
+  /// A file of a conversation of Chat.
+  const SaveItem.chat(
+    String this.thread,
+    String this.upload, {
+    required this.name,
+  }) : key = 'chat:$thread:$upload',
+       sessionId = null,
        path = null,
        bytes = null,
        folder = false;
@@ -52,6 +66,7 @@ class SaveItem {
   }) : sessionId = null,
        path = null,
        upload = null,
+       thread = null,
        folder = false;
 
   final String key;
@@ -59,6 +74,7 @@ class SaveItem {
   final String? sessionId;
   final String? path;
   final String? upload;
+  final String? thread;
   final Uint8List? bytes;
   final bool folder;
 
@@ -190,6 +206,9 @@ class SavesController extends Notifier<Map<String, SaveJob>> {
     SaveItem item,
     TransferCancel cancel,
   ) async {
+    if (item.thread case final thread?) {
+      return (TransfersApi.threadFile(thread, item.upload!), null);
+    }
     final session = item.sessionId!;
     if (item.upload case final upload?) {
       return (TransfersApi.sentFile(session, upload), null);

@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/files/desktop_destination_io.dart';
 import 'package:pirc_app/src/files/file_destinations.dart';
 import 'package:pirc_app/src/files/saves.dart';
+import 'package:pirc_app/src/files/shared_files.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/web_page.dart';
 import 'package:pirc_app/src/work/sent_files.dart';
@@ -16,6 +17,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import 'support/file_host.dart';
 import 'support/harness.dart';
+import 'support/pictures.dart';
 import 'support/session_fixture.dart';
 
 const _upload = 'upload_0a1b2c3d-0000-4000-8000-00000000abcd';
@@ -346,5 +348,75 @@ void main() {
     expect(files.saveFiles.last.name, 'image.png');
     expect(files.saveFiles.last.bytes.toBytes(), base64Decode(_png));
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  appTest('what an agent hands over stands below its steps, with Save', (
+    tester,
+  ) async {
+    final files = FakeFilesPlatform();
+    Map<String, Object?> call(String id) => {
+      'type': 'toolCall',
+      'id': id,
+      'name': 'send_file',
+      'arguments': {'path': 'out/$id'},
+    };
+    Map<String, Object?> result(
+      String id,
+      Map<String, Object?>? file, {
+      bool failed = false,
+    }) => {
+      'role': 'toolResult',
+      'toolCallId': id,
+      'toolName': 'send_file',
+      'content': [
+        {'type': 'text', 'text': failed ? 'No such file' : 'Sent'},
+      ],
+      'details': {'file': ?file},
+      'isError': failed,
+      'timestamp': 1700,
+    };
+    final (_, host, _) = await _open(
+      tester,
+      files: files,
+      panel: false,
+      change: (s) => s.snapshot['history'] = [
+        {
+          'role': 'assistant',
+          'content': [
+            {'type': 'text', 'text': 'Here they are'},
+            call('report'),
+            call('photo'),
+            call('missing'),
+          ],
+          'timestamp': 1600,
+          'stopReason': 'toolUse',
+        },
+        result('report', {
+          'uploadId': _upload,
+          'name': 'report.pdf',
+          'mimeType': 'application/pdf',
+          'byteSize': _bytes.length,
+        }),
+        result('photo', {
+          'uploadId': 'upload_photo',
+          'name': 'photo.png',
+          'mimeType': 'image/png',
+          'byteSize': 70,
+          'width': 90,
+          'height': 60,
+        }),
+        result('missing', null, failed: true),
+      ],
+    );
+    host.sent['upload_photo'] = pngBytes(90, 60);
+    await decodePictures(tester);
+    expect(find.byType(FileCard), findsOneWidget);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('shared-picture')), findsOneWidget);
+    await _choose(tester, 'report.pdf', 'Save to Downloads');
+    await tester.pumpAndSettle();
+    expect(files.saveFiles.single.bytes.toBytes(), _bytes);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 }

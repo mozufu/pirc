@@ -10,6 +10,8 @@ import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show reasonText;
 import '../connection/hints.dart';
 import '../platform/network_hint.dart';
+import '../work/composer/attachments.dart';
+import 'chat_files.dart';
 
 /// Whether the app believes before sending that it is offline: the Gateway is
 /// not being heard, or the device reports no network. These are hints, so a
@@ -85,6 +87,7 @@ class PendingSend {
     required this.token,
     required this.version,
     required this.body,
+    this.files = const [],
     this.mentions = const [],
     this.all = false,
   });
@@ -92,6 +95,9 @@ class PendingSend {
   final String token;
   final ComposerDraftVersion version;
   final String body;
+
+  /// The IDs of its files.
+  final List<String> files;
   final List<String> mentions;
   final bool all;
 }
@@ -104,12 +110,16 @@ class UncertainDraft {
   const UncertainDraft({
     required this.version,
     required this.body,
+    this.files = const [],
     this.mentions = const [],
     this.all = false,
   });
 
   final ComposerDraftVersion version;
   final String body;
+
+  /// The IDs of its files.
+  final List<String> files;
   final List<String> mentions;
   final bool all;
 }
@@ -170,9 +180,14 @@ Future<PostedMessage?> postHeld(
   List<String> mentions = const [],
   bool all = false,
   ComposerDraftVersion? targetsVersion,
+  ChatFilesController? uploads,
+  List<PendingAttachment> files = const [],
 }) async {
   if (drafts.textVersion(key) != version) return null;
   final token = randomId();
+  final fileIds = [for (final file in files) file.id];
+  // Nothing was posted while the files are on their way.
+  var posting = false;
   drafts.setExtra(
     key,
     sendPendingKey,
@@ -180,27 +195,36 @@ Future<PostedMessage?> postHeld(
       token: token,
       version: version,
       body: body,
+      files: fileIds,
       mentions: mentions,
       all: all,
     ),
   );
   try {
+    await uploads?.send(api, threadId, files);
+    posting = true;
     final posted = await ThreadsApi(
       api,
-    ).post(threadId, body, mentions: mentions, all: all);
+    ).post(threadId, body, mentions: mentions, all: all, fileIds: fileIds);
     drafts.clearTextIfVersion(key, version);
+    uploads?.sent(fileIds);
     if (targetsVersion != null) {
       drafts.clearExtraIfVersion(key, 'targets', targetsVersion);
     }
     return posted;
+  } on TransferCancelled {
+    return null;
   } on PircException catch (error) {
-    if (sendOutcomeUnknown(error) && drafts.textVersion(key) == version) {
+    if (posting &&
+        sendOutcomeUnknown(error) &&
+        drafts.textVersion(key) == version) {
       drafts.setExtra(
         key,
         sendUncertainKey,
         UncertainDraft(
           version: version,
           body: body,
+          files: fileIds,
           mentions: mentions,
           all: all,
         ),

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:meta/meta.dart' show immutable;
 
 import '../api/sessions_api.dart';
+import '../api/threads_api.dart';
 import '../../pirc_client.dart' show clientHeaderValue;
 import '../api_client.dart';
 import '../errors.dart';
@@ -217,15 +218,17 @@ class FolderArchive {
   final int leftOut;
 }
 
-/// Files of a Work conversation, to and from its host.
+/// Files of a conversation: of Work to and from its host, of Chat to and from
+/// the Gateway.
 class TransfersApi {
   const TransfersApi(this.api, {this.waits = transferWaits});
 
   final ApiClient api;
   final List<Duration> waits;
 
-  /// Sends a file under [id], which names it after a break and in a later
-  /// try too; returns the upload ID for a command's `uploadIds`.
+  /// Sends a file to the host of a Work conversation under [id], which names
+  /// it after a break and in a later try too; returns the upload ID for a
+  /// command's `uploadIds`.
   Future<String> send(
     String sessionId, {
     required String id,
@@ -235,33 +238,80 @@ class TransfersApi {
     required SendSource source,
     UploadProgress? onProgress,
     TransferCancel? cancel,
+  }) => _send(
+    '${SessionsApi.path(sessionId)}/transfers',
+    field: 'transfer',
+    idField: 'transferId',
+    done: (transfer) => text(field(field(transfer, 'upload'), 'id')),
+    id: id,
+    name: name,
+    mimeType: mimeType,
+    sha256: sha256,
+    source: source,
+    onProgress: onProgress,
+    cancel: cancel,
+  );
+
+  /// Sends a file into the conversation [threadId] of Chat, in the same way;
+  /// returns [id], for a message's `fileIds`.
+  Future<String> sendToThread(
+    String threadId, {
+    required String id,
+    required String name,
+    required String mimeType,
+    required String sha256,
+    required SendSource source,
+    UploadProgress? onProgress,
+    TransferCancel? cancel,
+  }) => _send(
+    '${ThreadsApi.path(threadId)}/files',
+    field: 'file',
+    idField: 'fileId',
+    done: (file) => field(file, 'ready') == true ? id : null,
+    id: id,
+    name: name,
+    mimeType: mimeType,
+    sha256: sha256,
+    source: source,
+    onProgress: onProgress,
+    cancel: cancel,
+  );
+
+  Future<String> _send(
+    String base, {
+    required String field,
+    required String idField,
+    required String? Function(Object? transfer) done,
+    required String id,
+    required String name,
+    required String mimeType,
+    required String sha256,
+    required SendSource source,
+    required UploadProgress? onProgress,
+    required TransferCancel? cancel,
   }) async {
-    final base = '${SessionsApi.path(sessionId)}/transfers';
     final path = '$base/${Uri.encodeComponent(id)}';
-    String? upload(Object? transfer) =>
-        text(field(field(transfer, 'upload'), 'id'));
     try {
       final asked = api.post(base, {
-        'transferId': id,
+        idField: id,
         'name': name,
         'mimeType': mimeType,
         'byteSize': source.length,
         'sha256': sha256,
       });
-      final transfer = field(
+      final transfer = object(
         await (cancel?.orCancelled(asked) ?? asked),
-        'transfer',
-      );
-      if (upload(transfer) case final known?) return known;
+      )?[field];
+      if (done(transfer) case final known?) return known;
       return await sendPieces<String>(
         source: source,
-        pieceBytes: number(field(transfer, 'pieceBytes')) ?? 1024 * 1024,
-        from: number(field(transfer, 'received')) ?? 0,
+        pieceBytes: number(object(transfer)?['pieceBytes']) ?? 1024 * 1024,
+        from: number(object(transfer)?['received']) ?? 0,
         onProgress: onProgress,
         cancel: cancel,
         waits: waits,
         put: (offset, bytes, onProgress) async {
-          final answer = field(
+          final answer = object(
             await api.json(
               ApiRequest(
                 'PUT',
@@ -272,9 +322,8 @@ class TransfersApi {
                 onProgress: onProgress,
               ),
             ),
-            'transfer',
-          );
-          return (number(field(answer, 'received')) ?? 0, upload(answer));
+          )?[field];
+          return (number(object(answer)?['received']) ?? 0, done(answer));
         },
       );
     } on TransferCancelled {
@@ -296,6 +345,15 @@ class TransfersApi {
   ) => (
     '${SessionsApi.path(sessionId)}/uploads/'
         '${Uri.encodeComponent(upload)}/content',
+    const {},
+  );
+
+  /// Where a file of Chat is read from.
+  static (String, Map<String, String>) threadFile(
+    String threadId,
+    String file,
+  ) => (
+    '${ThreadsApi.path(threadId)}/files/${Uri.encodeComponent(file)}/content',
     const {},
   );
 

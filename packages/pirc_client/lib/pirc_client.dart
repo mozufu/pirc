@@ -53,6 +53,7 @@ export 'src/models/event_message.dart';
 export 'src/models/preparation.dart';
 export 'src/models/run_checks.dart';
 export 'src/models/session.dart';
+export 'src/models/shared_file.dart';
 export 'src/models/snapshot.dart';
 export 'src/observer.dart';
 export 'src/release_info/index.dart'

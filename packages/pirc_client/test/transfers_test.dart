@@ -111,6 +111,55 @@ void main() {
     expect(seen, [1000, 2000, 2500, 2500]);
   });
 
+  test('a file for Chat goes the same way, to the Gateway', () async {
+    final bytes = _content(2500);
+    final kept = BytesBuilder();
+    final asked = <String>[];
+    ApiResponse state() => _json(200, {
+      'file': {
+        'id': 'file-1',
+        'byteSize': 2500,
+        'received': kept.length,
+        'pieceBytes': _piece,
+        'ready': kept.length == 2500,
+      },
+    });
+    final api = TransfersApi(
+      ApiClient(
+        FakeTransport(
+          onSend: (request) async {
+            asked.add('${request.method} ${request.path}');
+            if (request.method == 'POST') {
+              expect((request.json! as Map)['fileId'], 'file-1');
+            } else {
+              kept.add(request.bytes!);
+            }
+            return state();
+          },
+        ),
+      ),
+      waits: _now,
+    );
+    Future<String> send() => api.sendToThread(
+      't 1',
+      id: 'file-1',
+      name: 'plan.pdf',
+      mimeType: 'application/pdf',
+      sha256: 'a' * 64,
+      source: BytesSource(bytes),
+    );
+    expect(await send(), 'file-1');
+    expect(kept.toBytes(), bytes);
+    expect(asked, [
+      'POST /api/threads/t%201/files',
+      for (var i = 0; i < 3; i++) 'PUT /api/threads/t%201/files/file-1',
+    ]);
+    // It is there: nothing is sent again.
+    asked.clear();
+    await send();
+    expect(asked, hasLength(1));
+  });
+
   test('it goes on where the host is after a break', () async {
     final bytes = _content(3000);
     final host = _Host(3000)..next.addAll([null, 'lost', 'answer lost']);

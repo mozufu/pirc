@@ -75,6 +75,41 @@ void _golden({
             },
           ],
         },
+        // What the agent hands over, folded steps above it.
+        {
+          'role': 'assistant',
+          'content': [
+            {
+              'type': 'text',
+              'text': chinese ? '整理好了。' : 'Here is the summary.',
+            },
+            {
+              'type': 'toolCall',
+              'id': 'handed',
+              'name': 'send_file',
+              'arguments': {'path': 'summary.pdf'},
+            },
+          ],
+          'stopReason': 'toolUse',
+          'timestamp': 1600,
+        },
+        {
+          'role': 'toolResult',
+          'toolCallId': 'handed',
+          'toolName': 'send_file',
+          'content': [
+            {'type': 'text', 'text': 'Sent summary.pdf'},
+          ],
+          'details': {
+            'file': {
+              'uploadId': 'upload_handed',
+              'name': chinese ? '登入失敗摘要.pdf' : 'sign-in-summary.pdf',
+              'mimeType': 'application/pdf',
+              'byteSize': 482133,
+            },
+          },
+          'timestamp': 1700,
+        },
       ];
     final gateway = session.install();
     gateway.capabilities = capabilitiesJson(largeFiles: 100 * 1024 * 1024);

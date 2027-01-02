@@ -7165,6 +7165,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filePickerFailed => '無法開啟檔案選擇器。';
 
   @override
+  String get fileDeleted => '檔案已刪除';
+
+  @override
   String filesTooLarge(String names) {
     return '檔案太大，未加入：$names。';
   }
@@ -9612,17 +9615,21 @@ class AppLocalizationsZh extends AppLocalizations {
       'in_trash': '這個對話在垃圾桶裡，請先還原',
       'project_removed': '它的專案已經移除。請先把專案加回來',
       'work_folder_kept': '主機無法刪除這個對話的資料夾',
-      'file_too_large': '檔案超過這台主機的大小上限',
+      'file_deleted': '檔案已刪除',
+      'file_exists': '這個檔案已經送出過了，請先看看對話裡有沒有這則訊息',
+      'file_not_ready': '訊息裡有檔案已經不在了，請重新加入再送出',
+      'file_too_large': '檔案超過大小上限',
       'no_space': '這台主機的磁碟空間不足，放不下這個檔案',
       'gateway_no_space': 'Gateway 的磁碟空間不足，放不下這個檔案',
       'transfer_offset': '檔案傳到一半接不上，請再試一次',
       'transfer_damaged': '檔案傳輸後和原本的不一致，請再傳一次',
       'transfer_unknown': '這個檔案的傳輸已經結束，請再傳一次',
       'large_files_unsupported': '這台主機的 pirc 版本較舊，還不能這樣傳送或儲存檔案',
+      'invalid_node_response': '主機的回應不正確，請再試一次',
+      'no_thread': '找不到這個對話',
       'file_changed': '檔案在儲存途中被改過，請再儲存一次',
       'folder_too_large': '資料夾超過一次能儲存的大小',
       'archive_gone': '這個資料夾的壓縮檔已經不在，請再儲存一次',
-      'invalid_node_response': '主機的回應不正確，請再試一次',
       'picked_file_changed': '這台裝置上的檔案已經改過或不在了，請重新加入',
       'other': '$message',
     });

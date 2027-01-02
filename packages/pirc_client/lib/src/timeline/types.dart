@@ -7,6 +7,7 @@ library;
 import '../known_text.dart';
 import '../models/run_checks.dart';
 import '../models/session.dart';
+import '../models/shared_file.dart';
 
 /// An image inline in a message or tool result; [base64] is the raw data.
 class InlineImage {
@@ -29,6 +30,7 @@ class ToolCall {
     this.startedAt,
     this.endedAt,
     this.recording,
+    this.file,
     this.operations = const [],
   });
 
@@ -56,6 +58,9 @@ class ToolCall {
   /// A saved browser recording, relative to the session's workspace.
   final String? recording;
 
+  /// The file `send_file` handed over.
+  final SharedFile? file;
+
   /// The operations a `ptc` call ran, in start order.
   final List<ToolCall> operations;
 
@@ -73,6 +78,7 @@ class ToolCall {
     int? startedAt,
     int? endedAt,
     String? recording,
+    SharedFile? file,
     List<ToolCall>? operations,
   }) => ToolCall(
     id: id ?? this.id,
@@ -87,6 +93,7 @@ class ToolCall {
     startedAt: startedAt ?? this.startedAt,
     endedAt: endedAt ?? this.endedAt,
     recording: recording ?? this.recording,
+    file: file ?? this.file,
     operations: operations ?? this.operations,
   );
 }
@@ -105,6 +112,7 @@ class ToolUpdate {
     this.startedAt,
     this.endedAt,
     this.recording,
+    this.file,
     this.parentId,
     this.appended,
     this.appendedFrom = 0,
@@ -121,6 +129,7 @@ class ToolUpdate {
   final int? startedAt;
   final int? endedAt;
   final String? recording;
+  final SharedFile? file;
 
   /// A `ptc` operation: the `ptc` call it ran in, to nest it there.
   final String? parentId;
@@ -149,6 +158,7 @@ class ToolUpdate {
     startedAt: startedAt ?? this.startedAt,
     endedAt: endedAt ?? this.endedAt,
     recording: recording,
+    file: file,
     parentId: parentId ?? this.parentId,
     appended: appended,
     appendedFrom: appendedFrom,
@@ -167,6 +177,7 @@ class ToolUpdate {
     startedAt: startedAt,
     endedAt: endedAt,
     recording: recording,
+    file: file,
     appended: appended,
     appendedFrom: appendedFrom,
   );

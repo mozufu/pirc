@@ -32,3 +32,24 @@ file is copied, so later changes do not reach it.
 **Want.** Cards of sent files stay in the conversation and open on every device.
 
 **Done when.** A widget test from a second device.
+
+## Comments
+
+- The Gateway keeps the files of Chat in its state directory, with a row for each in the
+  new table `chat_files` (schema 1154). A file that was not sent is removed after a day.
+  A message that is taken back gives its files back to the message box.
+- All files of a message together are at most 16. Pictures over 4 MiB in total go to the
+  pot's folder as files, as pictures travel in the message itself.
+- What was ever known as external content stays that when the user sends it on, also under
+  another name: the content decides (P29).
+- A chat node before this version gets the message with a note that names the files.
+- The new tool is `send_file`. An approval of it is bound to the content of the file. Pots
+  deliver through it into the conversation they answer in.
+- The Gateway and the host say how large a picture is shown, so that the conversation does
+  not jump while it loads. Pictures over 10 MiB or of another type show as cards.
+- Files and pictures stand below the words, outside the bubble, in Chat and Work (the
+  owner's request of 2027-01-02).
+- `read` used to answer a PDF with unreadable bytes. It now names `pdftotext`, which the
+  image of the chat node has; `smoke.sh` reads a page with it. The conformance test uses a
+  page that is not compressed, as its host may not have the program.
+- An older app shows the names of the files as the message.

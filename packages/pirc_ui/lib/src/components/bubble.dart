@@ -152,6 +152,7 @@ class Bubble extends StatefulWidget {
     this.rightSide = false,
     this.tint,
     this.tintColor,
+    this.attached = const [],
   }) : mine = false,
        parts = null;
 
@@ -170,12 +171,14 @@ class Bubble extends StatefulWidget {
     this.tint,
     this.tintColor,
   }) : mine = false,
+       attached = const [],
        text = '';
 
   /// The user's own message.
   const Bubble.mine({
     super.key,
     required this.text,
+    this.attached = const [],
     this.meta,
     this.footer,
     this.footerGap = 4,
@@ -190,6 +193,10 @@ class Bubble extends StatefulWidget {
 
   /// The message; a [String] or an [InlineSpan] (mentions in `e-at`).
   final Object text;
+
+  /// What came with the message, below [text]; each draws its own shape
+  /// ([BubbleCorners]). With it an empty [text] has no bubble.
+  final List<Widget> attached;
 
   /// The body in place of [text], drawn by the app.
   final List<BubblePart>? parts;
@@ -348,8 +355,19 @@ class _BubbleState extends State<Bubble> {
       );
     }
 
+    final attached = widget.attached;
+    final showsText =
+        attached.isEmpty ||
+        switch (text) {
+          InlineSpan() => text.toPlainText().trim().isNotEmpty,
+          _ => '$text'.trim().isNotEmpty,
+        };
     if (mine) {
-      final mineRadius = corners(above: above, below: below, right: true);
+      final mineRadius = corners(
+        above: above,
+        below: below || attached.isNotEmpty,
+        right: true,
+      );
       Widget bubble = Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
@@ -359,11 +377,39 @@ class _BubbleState extends State<Bubble> {
         child: content(),
       );
       if (reading != null) {
-        bubble = _withMenu(
-          reading,
-          _PircMessageHighlight(borderRadius: mineRadius, child: bubble),
+        bubble = _PircMessageHighlight(borderRadius: mineRadius, child: bubble);
+      }
+      if (attached.isNotEmpty) {
+        bubble = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: BubbleRun.gap,
+          children: [
+            if (showsText) bubble,
+            for (final (index, part) in attached.indexed)
+              () {
+                final radius = corners(
+                  above: above || showsText || index > 0,
+                  below: below || index < attached.length - 1,
+                  right: true,
+                );
+                return BubbleCorners._(
+                  radius: radius,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 282),
+                    child: reading == null
+                        ? part
+                        : _PircMessageHighlight(
+                            borderRadius: radius,
+                            child: part,
+                          ),
+                  ),
+                );
+              }(),
+          ],
         );
       }
+      bubble = _withMenu(reading, bubble, selectable: showsText);
       return Align(
         alignment: Alignment.centerRight,
         child: FractionallySizedBox(
@@ -395,7 +441,16 @@ class _BubbleState extends State<Bubble> {
             widget.tintColor ?? colors[avatarColorToken(tint)],
             0.18,
           )!;
-    final parts = widget.parts;
+    final parts =
+        widget.parts ??
+        (attached.isEmpty
+            ? null
+            : [
+                if (showsText) BubblePart.framed(content()),
+                for (final part in attached) BubblePart.bare(part),
+              ]);
+    // The text brings its own.
+    final metaBelow = widget.parts != null;
     final count = parts?.length ?? 1;
     BorderRadius cornersOf(int index) => corners(
       above: above || index > 0,
@@ -424,7 +479,10 @@ class _BubbleState extends State<Bubble> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
-                    children: [part.child, if (index == lastText) ?metaLine()],
+                    children: [
+                      part.child,
+                      if (metaBelow && index == lastText) ?metaLine(),
+                    ],
                   ),
                   index,
                 )
@@ -438,7 +496,7 @@ class _BubbleState extends State<Bubble> {
                           child: part.child,
                         ),
                 ),
-            if (lastText < 0) ?metaLine(),
+            if (metaBelow && lastText < 0) ?metaLine(),
           ];
     final column = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 282),

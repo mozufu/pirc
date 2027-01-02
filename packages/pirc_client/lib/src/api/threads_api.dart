@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../api_client.dart';
 import '../errors.dart';
 import '../json.dart';
+import '../models/shared_file.dart';
 import '../timeline/snapshot_state.dart' show interactionFromJson;
 import '../timeline/types.dart' show Interaction;
 import 'pots_api.dart';
@@ -364,6 +365,8 @@ class ThreadMessage {
     this.senderTrust,
     this.wakeId,
     this.handovers = const [],
+    this.files = const [],
+    this.onlyFiles = false,
   });
 
   factory ThreadMessage.fromJson(Object? json) => ThreadMessage(
@@ -388,6 +391,11 @@ class ThreadMessage {
       for (final handover in array(field(json, 'handovers')) ?? const [])
         MessageHandover.fromJson(handover),
     ],
+    files: [
+      for (final file in array(field(json, 'files')) ?? const [])
+        ?SharedFile.fromJson(file),
+    ],
+    onlyFiles: field(json, 'onlyFiles') == true,
   );
 
   final String id;
@@ -434,6 +442,16 @@ class ThreadMessage {
   /// `features.messageHandovers`. Only a handover that recorded this message
   /// as its source is listed: the app never gives one to the latest message.
   final List<MessageHandover> handovers;
+
+  /// The files that came with the message, in their order.
+  final List<SharedFile> files;
+
+  /// The message is its [files] alone: [body] names them, for an app that
+  /// shows none.
+  final bool onlyFiles;
+
+  /// What the author wrote.
+  String get words => onlyFiles && files.isNotEmpty ? '' : body;
 
   bool get fromUser => authorKind == 'user';
   bool get fromPot => authorKind == 'pot';
@@ -856,11 +874,13 @@ class ThreadsApi {
     String body, {
     List<String> mentions = const [],
     bool all = false,
+    List<String> fileIds = const [],
   }) async => PostedMessage.fromJson(
     await api.post('${path(id)}/messages', {
       'body': body,
       if (mentions.isNotEmpty) 'mentions': mentions,
       if (all) 'all': true,
+      if (fileIds.isNotEmpty) 'fileIds': fileIds,
     }),
   );
 }

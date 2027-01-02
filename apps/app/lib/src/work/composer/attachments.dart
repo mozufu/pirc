@@ -73,6 +73,9 @@ class _Digest implements Sink<Digest> {
   void close() {}
 }
 
+/// For a file whose content is somewhere else.
+final emptyBytes = Uint8List(0);
+
 /// A file the user picked, not uploaded yet.
 @immutable
 class PendingAttachment {

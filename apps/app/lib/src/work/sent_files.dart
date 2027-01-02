@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
-import '../cache/snapshot_reads.dart';
-import '../composer/attachment_strip.dart';
-import '../files/save_button.dart';
-import '../files/saves.dart';
+import '../files/shared_files.dart';
 import 'composer/attachments.dart';
 
 /// A file that went with a message.
@@ -65,70 +62,79 @@ class WorkSessionScope extends InheritedWidget {
 }
 
 /// The files of a message, each with Save.
-class SentFiles extends ConsumerWidget {
+class SentFiles extends StatelessWidget {
   const SentFiles({super.key, required this.files});
 
   final List<SentFile> files;
 
-  static const _width = 280.0;
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = PircColorTokens.of(context);
+  Widget build(BuildContext context) {
     final session = WorkSessionScope.maybeOf(context);
-    final saves = ref.watch(
-      knownCapabilitiesProvider.select((c) => c?.takesLargeFiles ?? false),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       spacing: PircSpacing.stackXs,
       children: [
-        for (final (index, file) in files.indexed)
-          Container(
-            key: ValueKey('sent-file-$index'),
-            constraints: const BoxConstraints(
-              maxWidth: _width,
-              minHeight: PircSize.touchTargetPreferred,
-            ),
-            padding: const EdgeInsets.only(left: PircSpacing.stackMd),
-            decoration: BoxDecoration(
-              color: colors['surface.layer'],
-              borderRadius: BorderRadius.circular(PircRadius.md),
-              border: Border.all(color: colors['line.default']),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  fileTypeIcon(mimeTypeOf(file.name)),
-                  size: PircSize.iconBar,
-                  color: colors['text.secondary'],
-                ),
-                const SizedBox(width: PircSpacing.stackSm),
-                Expanded(
-                  child: Semantics(
-                    label: file.name,
-                    child: ExcludeSemantics(
-                      child: MiddleEllipsis(
-                        file.name,
-                        maxLines: 1,
-                        style:
-                            (Theme.of(context).textTheme.bodySmall ??
-                                    const TextStyle())
-                                .copyWith(color: colors['text.primary']),
-                      ),
-                    ),
-                  ),
-                ),
-                if (session != null && saves)
-                  SaveButton(
-                    item: SaveItem.sent(session, file.upload, name: file.name),
-                  )
-                else
-                  const SizedBox(width: PircSpacing.stackMd),
-              ],
-            ),
-          ),
+        for (final (index, sent) in files.indexed)
+          () {
+            final file = SharedFile(
+              id: sent.upload,
+              name: sent.name,
+              mimeType: mimeTypeOf(sent.name),
+            );
+            return FileCard(
+              key: ValueKey('sent-file-$index'),
+              file: file,
+              placed: session == null ? null : PlacedFile.work(session, file),
+            );
+          }(),
       ],
+    );
+  }
+}
+
+/// The files an agent handed over with `send_file`: the pictures as one
+/// album, then a card for each other file.
+class HandedFiles extends StatelessWidget {
+  const HandedFiles({super.key, required this.tools});
+
+  final List<ToolCall> tools;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = WorkSessionScope.maybeOf(context);
+    final files = [
+      for (final tool in tools)
+        for (final call in [tool, ...tool.operations])
+          if (call.status == 'succeeded') ?call.file,
+    ];
+    if (files.isEmpty) return const SizedBox.shrink();
+    final pictures = [
+      if (session != null)
+        for (final file in files)
+          if (file.isPicture) PlacedFile.work(session, file),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: PircSpacing.stackSm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: PircSpacing.stackXs,
+        children: [
+          if (pictures.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: SharedPictures(
+                files: pictures,
+                borderRadius: BorderRadius.circular(PircRadius.md),
+              ),
+            ),
+          for (final file in files)
+            if (session == null || !file.isPicture)
+              FileCard(
+                file: file,
+                placed: session == null ? null : PlacedFile.work(session, file),
+              ),
+        ],
+      ),
     );
   }
 }

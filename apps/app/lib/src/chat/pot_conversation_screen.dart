@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +16,8 @@ import '../updates/update_plan.dart';
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_drafts.dart';
+import '../work/composer/attachments.dart';
+import 'chat_files.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -124,8 +127,12 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final text = _drafts.text(_draftKey);
     return _drafts.epoch == uncertain.version.epoch &&
         _drafts.textVersion(_draftKey) == uncertain.version &&
-        (text?.text.trim() ?? '') == uncertain.body;
+        (text?.text.trim() ?? '') == uncertain.body &&
+        listEquals(_drafts.attachmentIds(_draftKey), uncertain.files);
   }
+
+  ChatFilesController get _files =>
+      ref.read(chatFilesProvider(_draftKey).notifier);
 
   PendingSend? _currentPending() {
     final stored = _drafts.extra(_draftKey, sendPendingKey);
@@ -133,7 +140,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final text = _drafts.text(_draftKey);
     return _drafts.epoch == stored.version.epoch &&
             _drafts.textVersion(_draftKey) == stored.version &&
-            (text?.text.trim() ?? '') == stored.body
+            (text?.text.trim() ?? '') == stored.body &&
+            listEquals(_drafts.attachmentIds(_draftKey), stored.files)
         ? stored
         : null;
   }
@@ -201,10 +209,13 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   /// behind what is there, also when this screen was closed meanwhile.
   Future<void> _putBack(ThreadMessage message) async {
     final epoch = _drafts.epoch;
+    final files = _files;
     await _controller.takeBack(message.id);
     if (_drafts.epoch != epoch) return;
+    files.putBack(message.files);
+    if (message.words.isEmpty) return;
     final draft = (_drafts.text(_draftKey)?.text ?? '').trim();
-    final text = [if (draft.isNotEmpty) draft, message.body].join('\n\n');
+    final text = [if (draft.isNotEmpty) draft, message.words].join('\n\n');
     final value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -222,7 +233,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     if (_posting) return;
     final controller = _draft;
     final body = controller.text.trim();
-    if (body.isEmpty) return;
+    if (body.isEmpty && _drafts.attachmentIds(_draftKey).isEmpty) return;
     final version = _draftVersion;
     final epoch = _drafts.epoch;
     if (await _send(body, retry: true) &&
@@ -288,7 +299,17 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     _posting = true;
     final textVersion = _drafts.textVersion(_draftKey);
     final token = randomId();
-    final pending = PendingSend(token: token, version: textVersion, body: body);
+    final files = _drafts.attachments(_draftKey) ?? const <PendingAttachment>[];
+    final fileIds = [for (final file in files) file.id];
+    final uploads = _files;
+    // Nothing was posted while the files are on their way.
+    var uploading = files.isNotEmpty;
+    final pending = PendingSend(
+      token: token,
+      version: textVersion,
+      body: body,
+      files: fileIds,
+    );
     _drafts.setExtra(_draftKey, sendUncertainKey, null);
     _drafts.setExtra(_draftKey, sendPendingKey, pending);
     if (mounted) {
@@ -300,8 +321,18 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       });
     }
     try {
-      final posted = await _controller.post(body);
+      final posted = await _controller.post(
+        body,
+        files: files.isEmpty
+            ? null
+            : (api, threadId) async {
+                final ids = await uploads.send(api, threadId, files);
+                uploading = false;
+                return ids;
+              },
+      );
       _drafts.clearTextIfVersion(_draftKey, textVersion);
+      uploads.sent(fileIds);
       if (mounted && _drafts.epoch == textVersion.epoch) {
         setState(() => _refused = posted.refused);
       }
@@ -314,11 +345,18 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
           ref.read(updatePlanFeatureProvider) &&
           _drafts.textVersion(_draftKey) == textVersion) {
         _holdForUpdate(body, textVersion);
-      } else if (sendOutcomeUnknown(error)) {
-        _recordUncertain(UncertainDraft(version: textVersion, body: body));
+      } else if (uploading && error is TransportException) {
+        if (mounted) setState(() => _notSent = true);
+      } else if (!uploading && sendOutcomeUnknown(error)) {
+        _recordUncertain(
+          UncertainDraft(version: textVersion, body: body, files: fileIds),
+        );
       } else if (mounted) {
         setState(() => _postError = ShownError.of(error));
       }
+      return false;
+    } on TransferCancelled {
+      // Nothing was sent: the message and its files stay.
       return false;
     } on NotConnected {
       if (mounted && _drafts.epoch == textVersion.epoch) {
@@ -336,6 +374,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   void _holdForUpdate(String body, ComposerDraftVersion version) {
     final drafts = _drafts;
     final key = _draftKey;
+    final uploads = _files;
+    final files = drafts.attachments(key) ?? const <PendingAttachment>[];
+    final fileIds = drafts.attachmentIds(key);
     final threadId = ref
         .read(threadControllerProvider(widget.chatKey))
         .thread
@@ -345,7 +386,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         .read(heldSendsProvider.notifier)
         .hold(
           key,
-          valid: () => drafts.textVersion(key) == version,
+          valid: () =>
+              drafts.textVersion(key) == version &&
+              listEquals(drafts.attachmentIds(key), fileIds),
           send: (api) async {
             try {
               final posted = await postHeld(
@@ -355,6 +398,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
                 threadId: threadId,
                 body: body,
                 version: version,
+                uploads: uploads,
+                files: files,
               );
               if (posted == null || !mounted) return;
               setState(() => _refused = posted.refused);
@@ -390,6 +435,11 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final colors = PircColorTokens.of(context);
     // Keep the device's network hint current for known-offline sends.
     ref.watch(deviceOnlineProvider);
+    // The files are part of the message an answer was lost for.
+    ref.listen(
+      chatFilesProvider(_draftKey).select((s) => s.files),
+      (_, _) => _syncUncertainFromDrafts(),
+    );
     final view = ref.watch(threadControllerProvider(widget.chatKey));
     final thread = view.thread;
     if (thread != null && !thread.isDirect && widget.otherThread != null) {
@@ -508,7 +558,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
               onCancel: () =>
                   ref.read(heldSendsProvider.notifier).cancel(_draftKey),
             ),
-          ThreadComposer(
+          ChatComposer(
+            draftKey: _draftKey,
             hint: l10n.threadComposerHint(name),
             controller: _draft,
             // Typing and sending stay possible while offline: a send that

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import '../json.dart';
+import '../models/shared_file.dart';
 import 'tools.dart';
 import 'types.dart';
 
@@ -102,6 +103,9 @@ ToolUpdate toolResultFields(Object? result, String id) {
     diff: _nonEmpty(str(field(details, 'diff'))),
     images: found.isEmpty ? null : found,
     recording: recording,
+    file: field(field(details, 'file'), 'uploadId') == null
+        ? null
+        : SharedFile.fromJson(field(details, 'file')),
   );
 }
 
@@ -194,6 +198,7 @@ Message? piMessage(Object? json, {String? id, Now now = systemNow}) {
             diff: result.diff,
             images: result.images ?? const [],
             recording: result.recording,
+            file: result.file,
           ),
         ],
       );

@@ -17,7 +17,6 @@ import '../format.dart';
 import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../linked_text.dart';
-import '../message_pictures.dart';
 import '../message_search.dart';
 import '../message_share.dart';
 import 'cut_message.dart';
@@ -29,6 +28,10 @@ import 'thread_data.dart';
 import 'thread_reading.dart';
 import '../window_resize.dart';
 import '../copy.dart';
+import '../platform/files.dart';
+import '../work/composer/attachment_input.dart';
+import '../work/composer/attachments.dart';
+import 'message_files.dart';
 
 /// The messages of a pot conversation or a group (`e-thread`), newest at
 /// the bottom: the user's bubbles on the right without an avatar, the
@@ -1007,6 +1010,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       }
       return '$value';
     }
+    // A message of files alone is copied as their names.
     return message.body;
   }
 
@@ -1090,9 +1094,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         context,
         message,
         Bubble.mine(
+          attached: messageFileParts(message),
           text:
               widget.mineTextOf?.call(message) ??
-              linkedText(context, message.body),
+              linkedText(context, message.words),
           footer: _footer(message),
           footerGap: 0,
         ),
@@ -1106,7 +1111,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         context,
         message,
         Bubble.document(
-          parts: potMessageParts(messageId: message.id, body: message.body),
+          parts: messageParts(message),
           avatar: widget.avatarOf(message),
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),
@@ -1249,10 +1254,28 @@ class ThreadComposer extends StatefulWidget {
     this.controller,
     this.onStop,
     this.stopping = false,
+    this.attachments = const [],
+    this.files,
+    this.onAttach,
+    this.onTake,
+    this.onRemoveAttachment,
+    this.onReplaceAttachment,
   });
 
   final String hint;
   final Future<bool> Function(String body) onSend;
+
+  /// The files of the message; they make a message on their own too.
+  final List<PendingAttachment> attachments;
+
+  /// Where dropped and pasted pictures come from, if the device gives any.
+  final FilesPlatform? files;
+
+  /// Opens the file picker; null when the chat takes no files.
+  final VoidCallback? onAttach;
+  final void Function(FilePick pick)? onTake;
+  final ValueChanged<String>? onRemoveAttachment;
+  final void Function(String id, PendingAttachment next)? onReplaceAttachment;
 
   /// Buttons at the left of the tools row (a group's @).
   final List<Widget> tools;
@@ -1419,7 +1442,9 @@ class _ThreadComposerState extends State<ThreadComposer>
   }
 
   bool get _showsStop =>
-      (widget.stopping || widget.onStop != null) && _text.text.trim().isEmpty;
+      (widget.stopping || widget.onStop != null) &&
+      _text.text.trim().isEmpty &&
+      widget.attachments.isEmpty;
 
   void _setPressed(bool pressed) {
     if (!_policy.moves || _policy.isOff) {
@@ -1550,7 +1575,7 @@ class _ThreadComposerState extends State<ThreadComposer>
     final controller = _text;
     final submitted = controller.text;
     final body = controller.text.trim();
-    if (body.isEmpty || _sending) return;
+    if ((body.isEmpty && widget.attachments.isEmpty) || _sending) return;
     setState(() => _sending = true);
     _sentText = submitted;
     final sent = await widget.onSend(body);
@@ -1620,7 +1645,11 @@ class _ThreadComposerState extends State<ThreadComposer>
     final showStop = _showsStop;
     final isStopping = widget.stopping;
     final sendMode = !showStop;
-    final canSend = sendMode && widget.enabled && !_sending && _hasText;
+    final canSend =
+        sendMode &&
+        widget.enabled &&
+        !_sending &&
+        (_hasText || widget.attachments.isNotEmpty);
     final canStop =
         showStop && !isStopping && widget.enabled && widget.onStop != null;
     final onPressed = sendMode
@@ -1691,16 +1720,36 @@ class _ThreadComposerState extends State<ThreadComposer>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final expanded =
-                _focus.hasFocus || _hasContent || widget.above != null;
+                _focus.hasFocus ||
+                _hasContent ||
+                widget.attachments.isNotEmpty ||
+                widget.above != null;
             final compactHeight = composerAvailableHeight(context) < 320;
             final singleRow = !expanded || compactHeight;
             final toolsWidth = widget.tools.length * PircSize.composerButton;
+            final attach = widget.onAttach == null
+                ? null
+                : SizedBox.square(
+                    dimension: PircSize.composerButton,
+                    child: IconButton(
+                      key: const ValueKey('thread-attach'),
+                      tooltip: l10n.attach,
+                      padding: EdgeInsets.zero,
+                      color: colors['text.secondary'],
+                      onPressed: widget.enabled ? widget.onAttach : null,
+                      icon: const Icon(LucideIcons.plus),
+                    ),
+                  );
+            // In the one-line row the field starts after the paper clip.
+            final leftPadding = singleRow && attach != null
+                ? 8.0 + PircSize.composerButton
+                : 20.0;
             final singleRowRightPadding =
                 56.0 + toolsWidth + (_hasContent ? PircSize.composerButton : 0);
             final fieldTextWidth = singleRow
                 ? math.max(
                     0.0,
-                    constraints.maxWidth - 20 - singleRowRightPadding,
+                    constraints.maxWidth - leftPadding - singleRowRightPadding,
                   )
                 : math.max(0.0, constraints.maxWidth - 40);
             final direction = Directionality.of(context);
@@ -1719,39 +1768,55 @@ class _ThreadComposerState extends State<ThreadComposer>
               context,
               visible: _showsExpand,
             );
-            final field = ComposerField(
-              fieldKey: const ValueKey('thread-composer-field'),
-              controller: _text,
-              focusNode: _focus,
-              enabled: widget.enabled,
-              onEditingComplete: showStop ? () {} : null,
-              onSubmit: () {
-                if (canSend) _send();
-              },
-              style: fieldStyle,
-              decoration: InputDecoration(
-                hintText: widget.hint,
-                hintMaxLines: 1,
-                hintStyle: TextStyle(
-                  fontSize: PircType.composer.size,
-                  height: 24 / PircType.composer.size,
-                  color: colors['text.faint'],
+            final platform = widget.enabled ? widget.files : null;
+            void take(FilePick pick) => widget.onTake?.call(pick);
+            final field = Actions(
+              actions: pasteActions(files: platform, onPick: take),
+              child: ComposerField(
+                hasAttachments: widget.attachments.isNotEmpty,
+                contentInsertionConfiguration: keyboardImages(
+                  files: platform,
+                  onPick: take,
                 ),
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                isCollapsed: true,
-                contentPadding: EdgeInsets.fromLTRB(
-                  20,
-                  14,
-                  singleRow ? singleRowRightPadding : 20,
-                  14,
+                contextMenuBuilder: (context, editable) => composerContextMenu(
+                  context,
+                  editable,
+                  files: platform,
+                  onPick: take,
+                ),
+                fieldKey: const ValueKey('thread-composer-field'),
+                controller: _text,
+                focusNode: _focus,
+                enabled: widget.enabled,
+                onEditingComplete: showStop ? () {} : null,
+                onSubmit: () {
+                  if (canSend) _send();
+                },
+                style: fieldStyle,
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  hintMaxLines: 1,
+                  hintStyle: TextStyle(
+                    fontSize: PircType.composer.size,
+                    height: 24 / PircType.composer.size,
+                    color: colors['text.faint'],
+                  ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isCollapsed: true,
+                  contentPadding: EdgeInsets.fromLTRB(
+                    leftPadding,
+                    14,
+                    singleRow ? singleRowRightPadding : 20,
+                    14,
+                  ),
                 ),
               ),
             );
-            return DecoratedBox(
+            final shell = DecoratedBox(
               key: const ValueKey('thread-composer-shell'),
               decoration: composerSurface(context),
               child: Column(
@@ -1759,6 +1824,12 @@ class _ThreadComposerState extends State<ThreadComposer>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ?widget.above,
+                  ComposerAttachmentRow(
+                    attachments: widget.attachments,
+                    onDeleted: (id) => widget.onRemoveAttachment?.call(id),
+                    onReplaced: (id, next) =>
+                        widget.onReplaceAttachment?.call(id, next),
+                  ),
                   Stack(
                     key: const ValueKey('thread-composer-main'),
                     alignment: Alignment.bottomRight,
@@ -1778,6 +1849,8 @@ class _ThreadComposerState extends State<ThreadComposer>
                               ? MainAxisSize.min
                               : MainAxisSize.max,
                           children: [
+                            if (!singleRow && attach != null)
+                              const SizedBox(width: PircSize.composerButton),
                             ...widget.tools,
                             if (!singleRow) const Spacer(),
                             expandButton,
@@ -1785,11 +1858,27 @@ class _ThreadComposerState extends State<ThreadComposer>
                           ],
                         ),
                       ),
+                      // It stays where it is when the row grows.
+                      if (attach != null)
+                        Positioned(
+                          left: singleRow ? 4 : 8,
+                          bottom: 6,
+                          child: attach,
+                        ),
                     ],
                   ),
                 ],
               ),
             );
+            final files = widget.files;
+            return files == null
+                ? shell
+                : ComposerDropTarget(
+                    files: files,
+                    enabled: widget.enabled,
+                    onPick: take,
+                    child: shell,
+                  );
           },
         ),
       ),

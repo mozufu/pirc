@@ -12464,6 +12464,12 @@ abstract class AppLocalizations {
   /// **'The file picker could not open.'**
   String get filePickerFailed;
 
+  /// No description provided for @fileDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'File deleted'**
+  String get fileDeleted;
+
   /// No description provided for @filesTooLarge.
   ///
   /// In en, this message translates to:

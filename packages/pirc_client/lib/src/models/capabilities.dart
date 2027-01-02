@@ -284,6 +284,22 @@ class Capabilities {
   int get filePieceBytes =>
       (largeFiles.extra['pieceBytes'] as num?)?.toInt() ?? 1024 * 1024;
 
+  Feature get chatFiles => features['chatFiles'] ?? const Feature();
+
+  /// Whether messages of Chat carry files (`features.chatFiles` version 1 or
+  /// later, P91).
+  bool get takesChatFiles {
+    final version = chatFiles.version;
+    return chatFiles.usable && version != null && version >= 1;
+  }
+
+  /// The largest file of Chat.
+  int get maxChatFileBytes =>
+      (chatFiles.extra['maxBytes'] as num?)?.toInt() ?? 100 * 1024 * 1024;
+
+  /// How many files a message of Chat has at most.
+  int get maxChatFiles => (chatFiles.extra['maxFiles'] as num?)?.toInt() ?? 16;
+
   Feature get trash => features['trash'] ?? const Feature();
 
   /// Whether what is deleted stays in the trash for a time and can be brought
