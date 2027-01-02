@@ -137,6 +137,7 @@ pub(crate) fn unobserved(node: &Node, db: &Connection, session: &str) -> ApiResu
 /// them for the owner. A live observer, or a kernel scope that can still be
 /// observed, keeps the fence blocked.
 pub(super) fn only_unobserved(node: &Node, session: &str, code: &str) -> bool {
+    let running = super::install::running(node, session);
     let db = node.db.lock();
     let check = || -> ApiResult<bool> {
         let remaining = |sql: &str| -> ApiResult<bool> {
@@ -145,7 +146,7 @@ pub(super) fn only_unobserved(node: &Node, session: &str, code: &str) -> bool {
         Ok(match code {
             "host_stop_unconfirmed" => {
                 let live = node.host_commands.active_runs();
-                !node.runners.get(session).is_some_and(|r| r.alive())
+                !running
                     && db
                         .prepare("SELECT id FROM host_command_runs WHERE session_id=?1")?
                         .query_map([session], |r| r.get::<_, String>(0))?

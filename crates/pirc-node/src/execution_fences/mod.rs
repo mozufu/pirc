@@ -388,8 +388,11 @@ pub(crate) async fn drain(node: &Node, owner: &str, session: &str, op: &str) -> 
             ) {
                 // A settled source with a pending cancellation completes it here.
                 if saved.state == "supervisor_drained" && saved.cancellation.is_some() {
+                    let running = install::running(node, session);
                     let db = node.db.lock();
-                    if let Some(reason) = install::try_release(node, &db, owner, session, op)? {
+                    if let Some(reason) =
+                        install::try_release(node, &db, running, owner, session, op)?
+                    {
                         db.execute("UPDATE execution_fences SET cancel_reason=?3 WHERE owner_user=?1 AND operation_id=?2",params![owner,op,reason])?;
                     }
                     return receipt(&db, owner, session, op)?.ok_or_else(ApiError::internal);
@@ -433,12 +436,13 @@ pub(crate) async fn drain(node: &Node, owner: &str, session: &str, op: &str) -> 
                         }),
                     ),
                 };
+                let running = install::running(&node, &session);
                 let db = node.db.lock();
                 let staged = stage(&db, &owner, &session, &op, state, error)?;
                 // A cancellation requested during the drain completes now, if safe.
                 let requested: bool = db.query_row("SELECT cancel_requested_at IS NOT NULL FROM execution_fences WHERE owner_user=?1 AND operation_id=?2",params![owner,op],|r|r.get(0))?;
                 if requested {
-                    match install::try_release(&node, &db, &owner, &session, &op)? {
+                    match install::try_release(&node, &db, running, &owner, &session, &op)? {
                         None => {}
                         Some(reason) => {
                             db.execute("UPDATE execution_fences SET cancel_reason=?3 WHERE owner_user=?1 AND operation_id=?2",params![owner,op,reason])?;

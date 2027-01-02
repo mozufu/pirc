@@ -121,6 +121,8 @@ pub struct Runner {
     /// Set once `wait` reaped the agent: its pid may belong to another
     /// process from then on.
     reaped: AtomicBool,
+    /// What [`Inner::closed`] says, readable without the lifecycle lock.
+    ended: AtomicBool,
     exited: watch::Sender<bool>,
     pub(super) life: super::trace::Life,
 }
@@ -165,8 +167,10 @@ impl Runner {
     }
 
     /// False once the process exited.
+    /// Whether the agent has not ended. Never waits: a caller may hold the
+    /// store, which the holder of the lifecycle lock may be waiting for.
     pub fn alive(&self) -> bool {
-        !self.lock().closed
+        !self.ended.load(Ordering::SeqCst)
     }
 
     /// Conservative, nonblocking lifecycle check while another runner is locked.
@@ -552,6 +556,7 @@ impl Runner {
             inner: Mutex::default(),
             view: Mutex::default(),
             reaped: AtomicBool::new(true),
+            ended: AtomicBool::new(false),
             exited: watch::channel(false).0,
             life: Default::default(),
         });
@@ -981,6 +986,7 @@ impl Runner {
                 return;
             }
             inner.closed = true;
+            self.ended.store(true, Ordering::SeqCst);
             for (_, wait) in inner.expiries.drain() {
                 wait.abort();
             }
@@ -1732,6 +1738,7 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         inner: Mutex::default(),
         view: Mutex::default(),
         reaped: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
         exited,
         life: Default::default(),
     });
@@ -2095,6 +2102,7 @@ mod memory_concurrency_tests {
             inner: Mutex::default(),
             view: Mutex::default(),
             reaped: AtomicBool::new(true),
+            ended: AtomicBool::new(false),
             exited: watch::channel(false).0,
             life: Default::default(),
         });

@@ -123,6 +123,7 @@ async fn nothing_is_delivered_to_it_and_it_is_not_branched() {
         inner: Mutex::default(),
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
+        ended: AtomicBool::new(false),
         exited: watch::channel(false).0,
         life: Default::default(),
     });

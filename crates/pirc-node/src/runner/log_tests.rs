@@ -32,6 +32,7 @@ fn runner(f: &Fixture) -> Arc<Runner> {
         inner: Mutex::default(),
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
+        ended: AtomicBool::new(false),
         exited: watch::channel(false).0,
         life: Default::default(),
     })

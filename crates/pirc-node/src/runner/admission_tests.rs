@@ -31,6 +31,7 @@ fn register(f: &Fixture) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
         inner: Mutex::default(),
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
+        ended: AtomicBool::new(false),
         exited: watch::channel(false).0,
         life: Default::default(),
     });
@@ -66,6 +67,7 @@ fn register_process(f: &Fixture, pid: u32) -> (Arc<Runner>, mpsc::UnboundedRecei
         inner: Mutex::default(),
         view: Mutex::default(),
         reaped: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
         exited: watch::channel(false).0,
         life: Default::default(),
     });
@@ -207,6 +209,33 @@ async fn request_does_not_hold_the_store_while_waiting_for_the_lifecycle_lock() 
         "a request to the agent waits for the lifecycle lock while holding the store"
     );
     assert!(request_finished, "setup: the request did not finish");
+}
+
+/// Whether an agent runs is asked by callers that hold the store, so the answer
+/// must not wait for the lifecycle lock: its holder may be waiting for the
+/// store, and both would wait for each other forever.
+#[tokio::test]
+async fn whether_an_agent_runs_is_answered_under_the_store_lock() {
+    let f = Fixture::new().await;
+    let (runner, _lines) = register(&f);
+    let lifecycle = runner.lock();
+    let (answered, answered_rx) = std::sync::mpsc::channel();
+    let (node, asked) = (f.node.clone(), runner.clone());
+    let thread = std::thread::spawn(move || {
+        let _store = node.db.lock();
+        let _ = answered.send(asked.alive());
+    });
+    let answer = answered_rx.recv_timeout(Duration::from_secs(2));
+    drop(lifecycle);
+    thread.join().unwrap();
+    runner.exit(Some(0), None);
+    assert!(!runner.alive());
+    f.node.close().await;
+    assert_eq!(
+        answer,
+        Ok(true),
+        "the question waits for the lifecycle lock"
+    );
 }
 
 /// A request waiting for the store must not hold the lifecycle lock: a

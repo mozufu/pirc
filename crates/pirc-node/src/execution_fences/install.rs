@@ -355,12 +355,20 @@ pub async fn install(node: Node, request: Request) -> ApiResult<Response> {
     reply(&node, session, &request.user, op)
 }
 
+/// Whether the session's agent still runs. Never asked under the store's lock:
+/// a starting agent holds the list of agents while it reads the store.
+pub(super) fn running(node: &Node, session: &str) -> bool {
+    node.runners.get(session).is_some_and(|r| r.alive())
+}
+
 /// Release a fence whose cancellation was requested, if C3 allows it now.
 /// Returns why it must wait, or None once released. Serialized by the caller's
-/// database lock with drain staging and installation.
+/// database lock with drain staging and installation. `running` says whether
+/// the source's agent still runs ([`running`]), asked before that lock.
 pub(super) fn try_release(
     node: &Node,
     db: &Connection,
+    running: bool,
     owner: &str,
     session: &str,
     op: &str,
@@ -371,7 +379,7 @@ pub(super) fn try_release(
         // No drain ran, so the original epoch stays valid. Acceptance revoked
         // a live Agent's model access, so it must have ended first.
         "fenced" => {
-            if node.runners.get(session).is_some_and(|r| r.alive()) {
+            if running {
                 return Ok(Some("drain_active"));
             }
             false
@@ -415,7 +423,7 @@ pub(super) fn try_release(
 /// without a drain ends that Agent first; the next message starts a new one.
 /// The fence keeps another from starting meanwhile.
 async fn retire_fenced_runner(node: &Node, session: &str, state: &str) {
-    if state == "fenced" && node.runners.get(session).is_some_and(|r| r.alive()) {
+    if state == "fenced" && running(node, session) {
         // `try_release` checks the outcome; a failure leaves the fence.
         let _ = node.runners.stop_session(session).await;
     }
@@ -467,8 +475,9 @@ async fn finish_release(
         return Ok(());
     }
     retire_fenced_runner(node, session, state).await;
+    let running = running(node, session);
     let db = node.db.lock();
-    if let Some(reason) = try_release(node, &db, owner, session, op)? {
+    if let Some(reason) = try_release(node, &db, running, owner, session, op)? {
         db.execute(
             "UPDATE execution_fences SET cancel_reason=?3 WHERE owner_user=?1 AND operation_id=?2",
             params![owner, op, reason],
