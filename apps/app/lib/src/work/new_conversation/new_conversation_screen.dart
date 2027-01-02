@@ -505,15 +505,18 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
     final goneModel = _goneModel(ref.watch(modelCatalogProvider));
     return Scaffold(
-      appBar: PircTopBar.appBar(
-        leading: widget.showBack
-            ? IconButton(
-                tooltip: l10n.back,
-                icon: const Icon(LucideIcons.chevronLeft),
-                onPressed: () => context.go('/work'),
-              )
-            : null,
-        title: l10n.newConversation,
+      appBar: composerTopBar(
+        context,
+        PircTopBar.appBar(
+          leading: widget.showBack
+              ? IconButton(
+                  tooltip: l10n.back,
+                  icon: const Icon(LucideIcons.chevronLeft),
+                  onPressed: () => context.go('/work'),
+                )
+              : null,
+          title: l10n.newConversation,
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

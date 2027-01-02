@@ -14,6 +14,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../message_search.dart';
 import 'session_controller.dart';
+import '../composer/composer_input.dart';
 import 'composer/composer.dart' show runActive;
 import 'timeline.dart';
 import 'work_side.dart';
@@ -131,22 +132,25 @@ class ConversationScreen extends ConsumerWidget {
       onPressed: () => context.go(workBackLocation(context)),
     );
     return Scaffold(
-      appBar: PircTopBar.appBar(
-        textScaler: MediaQuery.textScalerOf(context),
-        leading: showBack ? back : null,
-        titleWidget: session == null
-            ? null
-            : InkWell(
-                key: const Key('environment-line'),
-                onTap: view.deleted ? null : parts.onTitleTap,
-                child: _Title(session: session),
-              ),
-        actions: state == null || view.deleted
-            ? const []
-            : [
-                ConversationSearchButton(onPressed: search.open),
-                ...?parts.actions?.call(context, view),
-              ],
+      appBar: composerTopBar(
+        context,
+        PircTopBar.appBar(
+          textScaler: MediaQuery.textScalerOf(context),
+          leading: showBack ? back : null,
+          titleWidget: session == null
+              ? null
+              : InkWell(
+                  key: const Key('environment-line'),
+                  onTap: view.deleted ? null : parts.onTitleTap,
+                  child: _Title(session: session),
+                ),
+          actions: state == null || view.deleted
+              ? const []
+              : [
+                  ConversationSearchButton(onPressed: search.open),
+                  ...?parts.actions?.call(context, view),
+                ],
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

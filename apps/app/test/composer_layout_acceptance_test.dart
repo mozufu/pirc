@@ -8,6 +8,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_app/src/work/composer/composer_controller.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
@@ -124,6 +125,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(last.hitTestable(), findsOneWidget);
   });
+
+  for (final location in ['/work?open=s2', '/work?open=new']) {
+    appTest('at double text size the top bar gives way to the keyboard in a '
+        'low window and comes back: $location', (tester) async {
+      final created = location.endsWith('new');
+      final gateway = created ? WorkFixture().install() : _runningWork();
+      gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      AttachmentPick pick() => AttachmentPick([
+        PendingAttachment(
+          id: 'a',
+          name: 'report.txt',
+          mimeType: 'text/plain',
+          bytes: Uint8List(1),
+        ),
+      ]);
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 812,
+        height: 375,
+        location: location,
+        overrides: [filePickerProvider.overrideWithValue(() async => pick())],
+        reduceMotion: true,
+      );
+      final field = find.byKey(
+        Key(created ? 'new-conversation-field' : 'composer-field'),
+      );
+      await tester.enterText(field, 'one\ntwo\nthree');
+      if (created) {
+        await tester.tap(find.byTooltip('Attach files'));
+      } else {
+        container.read(composerProvider('s2').notifier).addAttachments(pick());
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PircTopBar), findsOneWidget);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PircTopBar), findsNothing);
+      for (final target in [
+        field,
+        find.byTooltip('Send'),
+        find.byKey(const Key('attachment-a')),
+      ]) {
+        expect(target.hitTestable(), findsOneWidget);
+        expect(tester.getRect(target).top, greaterThanOrEqualTo(0));
+        expect(tester.getRect(target).bottom, lessThanOrEqualTo(225));
+      }
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(find.byType(PircTopBar), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'one\ntwo\nthree',
+      );
+    });
+  }
 
   for (final work in [false, true]) {
     appTest('${work ? 'Work' : 'Chat'} keeps editing and sending reachable '

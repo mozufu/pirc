@@ -26,6 +26,28 @@ bool composerSavesHeight(BuildContext context) {
 
 const composerToolbarHeight = 52.0;
 
+/// [bar], or nothing while the keyboard leaves too little height for the bar,
+/// the attachments, one line of text and the buttons together: a phone on its
+/// side with very large text. The bar is back when the keyboard is put away.
+PreferredSizeWidget composerTopBar(BuildContext context, PircTopBar bar) {
+  const type = PircType.composer;
+  final line =
+      MediaQuery.textScalerOf(context).scale(type.size) *
+      type.lineHeight! /
+      type.size;
+  final needed =
+      bar.preferredSize.height +
+      attachmentShortStripHeight +
+      line +
+      PircSpacing.stackSm +
+      composerToolbarHeight +
+      PircSpacing.stackMd;
+  final typing = View.of(context).viewInsets.bottom > 0;
+  return typing && composerAvailableHeight(context) < needed
+      ? const PreferredSize(preferredSize: Size.zero, child: SizedBox.shrink())
+      : bar;
+}
+
 /// The height of an input with one line of text.
 const composerRowHeight = 52.0;
 
