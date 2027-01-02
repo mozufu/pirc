@@ -83,7 +83,7 @@ pub(crate) fn register(app: &AppState) -> Arc<Mutex<Vec<NodeHttpRequest>>> {
     });
     requests
 }
-pub(crate) fn prepared(app: &AppState, attachment: bool) -> Input {
+pub(in crate::conversation_submissions) fn prepared(app: &AppState, attachment: bool) -> Input {
     let mut input = input();
     if attachment {
         input.submission.attachments[0].name = "測試 #?%.json".into();
@@ -1203,5 +1203,128 @@ async fn an_unreceipted_file_or_a_changed_workspace_binding_is_not_accepted() {
             .unwrap_err();
         assert_eq!(error.code, code);
         assert_eq!(count(&app.db.lock(), "sessions"), 0);
+    }
+}
+
+/// A large file: the node has the first piece from before a break.
+#[tokio::test]
+async fn a_large_file_goes_to_the_node_in_pieces_from_where_it_is() {
+    let (app, _dir) = app();
+    model(&app);
+    let piece = pirc_protocol::FILE_PIECE_BYTES;
+    let bytes: Vec<u8> = (0..piece * 6).map(|at| (at % 249) as u8).collect();
+    let mut input = input();
+    let item = &mut input.submission.attachments[0];
+    (item.name, item.mime_type) = ("disk.img".into(), "application/octet-stream".into());
+    item.byte_size = bytes.len() as u64;
+    item.sha256 = crate::util::sha256_hex(&bytes);
+    reserve(&mut app.db.lock(), "alice", &input).unwrap();
+    for (at, part) in bytes.chunks(piece).enumerate() {
+        attachments::stage_piece(
+            &app,
+            "alice",
+            "draft-1",
+            "file-1",
+            (at * piece) as u64,
+            part,
+        )
+        .unwrap();
+    }
+    let here = Arc::new(Mutex::new(bytes[..piece].to_vec()));
+    let node = here.clone();
+    let digest = crate::util::sha256_hex(&bytes);
+    let size = bytes.len();
+    app.nodes.set_test_node(connected(), move |r| {
+        if r.url.ends_with("/capabilities") {
+            let mut caps = caps();
+            caps["maxFileBytes"] = json!(100 * 1024 * 1024);
+            return Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(caps),
+            });
+        }
+        if !r.url.contains("/attachments/") {
+            return Ok(fake(&r));
+        }
+        let url = url::Url::parse(&format!("https://node.invalid{}", r.url)).unwrap();
+        let fields: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let mut here = node.lock().unwrap();
+        if fields["offset"] != here.len().to_string() {
+            return Ok(NodeHttpResponse {
+                status: 409,
+                body: Some(
+                    json!({ "error": { "code": "transfer_offset", "message": "next",
+                    "details": { "received": here.len() } } }),
+                ),
+            });
+        }
+        let sent = STANDARD.decode(r.body_base64.as_ref().unwrap()).unwrap();
+        assert!(sent.len() <= piece);
+        here.extend(sent);
+        let parts = url.path().split('/').collect::<Vec<_>>();
+        let mut receipt = json!({ "operationId": parts[3], "attachmentId": parts[5],
+            "sessionId": "session-stable", "state": "receiving", "received": here.len() });
+        if here.len() == size {
+            receipt["state"] = json!("ready");
+            receipt["upload"] =
+                json!({ "id": "upload-stable", "byteSize": size, "sha256": digest });
+        }
+        Ok(NodeHttpResponse {
+            status: 200,
+            body: Some(json!({ "creationAttachment": receipt })),
+        })
+    });
+    accept_intent(&app, &identity(), "draft-1").await.unwrap();
+    let ready = advance(&app, &identity(), "draft-1").await.unwrap();
+    assert_eq!(ready.state, Phase::Ready);
+    assert!(*here.lock().unwrap() == bytes);
+}
+
+/// Before any of it is sent.
+#[tokio::test]
+async fn a_large_file_is_refused_where_it_cannot_be_kept() {
+    let (app, _dir) = app();
+    model(&app);
+    for (known, status, code) in [
+        (json!({}), 409, "large_files_unsupported"),
+        (json!({ "maxFileBytes": 20_000_000 }), 413, "file_too_large"),
+        (
+            json!({ "maxFileBytes": 100_000_000, "freeBytes": 70_000_000 }),
+            507,
+            "no_space",
+        ),
+        (
+            json!({ "maxFileBytes": 100_000_000, "freeBytes": 90_000_000 }),
+            200,
+            "",
+        ),
+    ] {
+        app.nodes.set_test_node(connected(), move |_| {
+            let mut caps = caps();
+            for (key, value) in known.as_object().unwrap() {
+                caps[key] = value.clone();
+            }
+            Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(caps),
+            })
+        });
+        let input = json!({ "operationId": "draft-1", "submission": {
+            "workspaceId": "node:repo", "message": "Look at it",
+            "attachments": [{ "id": "file-1", "name": "disk.img",
+                "mimeType": "application/octet-stream", "byteSize": 40_000_000,
+                "sha256": "a".repeat(64) }],
+        } });
+        let (answered, body) = call(
+            &app,
+            "POST",
+            "/api/conversation-submissions/prepare",
+            Some("alice"),
+            None,
+            Some(input),
+        )
+        .await;
+        assert_eq!(answered, status, "{body}");
+        assert_eq!(body["error"]["code"].as_str().unwrap_or_default(), code);
     }
 }

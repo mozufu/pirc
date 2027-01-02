@@ -511,3 +511,75 @@ fn a_slow_file_write_holds_no_database_lock() {
         "nothing is left of the upload"
     );
 }
+
+#[tokio::test]
+async fn a_file_in_pieces_goes_on_after_a_break_and_is_checked_whole() {
+    let (app, _dir) = app();
+    let bytes: Vec<u8> = (0..pirc_protocol::FILE_PIECE_BYTES + 9)
+        .map(|at| (at % 253) as u8)
+        .collect();
+    let half = pirc_protocol::FILE_PIECE_BYTES;
+    let mut input = input();
+    input.submission.attachments[0].byte_size = bytes.len() as u64;
+    input.submission.attachments[0].sha256 = sha256_hex(&bytes);
+    reserve(&mut app.db.lock(), "alice", &input).unwrap();
+    let send = async |offset: usize, bytes: &[u8]| {
+        let path =
+            format!("/api/conversation-submissions/draft-1/attachments/file-1?offset={offset}");
+        let binary = [("content-type", "application/octet-stream")];
+        let (status, _, body) =
+            crate::test_support::raw(&app, "PUT", &path, "alice", &binary, bytes.to_vec()).await;
+        (
+            status,
+            serde_json::from_slice::<Value>(&body.unwrap()).unwrap(),
+        )
+    };
+    assert_eq!(
+        send(0, &bytes[..half]).await,
+        (200, json!({ "received": half }))
+    );
+    let (status, again) = send(0, &bytes[..half]).await;
+    assert_eq!(
+        (status, &again["error"]["code"]),
+        (409, &json!("transfer_offset"))
+    );
+    assert_eq!(again["error"]["details"]["received"], half);
+    // Damaged on the way: it starts over.
+    let (status, damaged) = send(half, &[0; 9]).await;
+    assert_eq!(
+        (status, &damaged["error"]["code"]),
+        (409, &json!("transfer_damaged"))
+    );
+    assert_eq!(send(0, &bytes[..half]).await.0, 200);
+    assert_eq!(send(half, &[0; 10]).await.0, 400, "more than was announced");
+    let (status, done) = send(half, &bytes[half..]).await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(
+        done["preparation"]["stagedAttachmentIds"],
+        json!(["file-1"])
+    );
+    let location = file(&app, "draft-1");
+    assert_eq!(fs::read(&location).unwrap(), bytes);
+    assert_eq!(fs::read_dir(location.parent().unwrap()).unwrap().count(), 1);
+    // Its last answer was lost.
+    assert_eq!(send(half, &bytes[half..]).await, (200, done));
+}
+
+#[test]
+fn a_cancelled_message_leaves_no_part_of_its_file() {
+    let (app, _dir) = app();
+    let mut input = prepared(&app);
+    input.operation_id = "draft-2".into();
+    input.submission.attachments[0].byte_size = 10;
+    reserve(&mut app.db.lock(), "alice", &input).unwrap();
+    assert!(matches!(
+        stage_piece(&app, "alice", "draft-2", "file-1", 0, b"test").unwrap(),
+        Staged::Part(4)
+    ));
+    let folder = file(&app, "draft-2").parent().unwrap().to_owned();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    cancel(&app.db.lock(), "alice", "draft-2").unwrap();
+    assert!(stage_piece(&app, "alice", "draft-2", "file-1", 4, b"rest").is_err());
+    sweep(&app, now_ms()).unwrap();
+    assert!(!folder.exists());
+}

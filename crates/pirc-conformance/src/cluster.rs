@@ -326,6 +326,14 @@ impl Cluster {
         &self.models_file
     }
 
+    /// The processes of the gateway and the node, to measure them.
+    pub fn pids(&self) -> (u32, Option<u32>) {
+        (
+            self.gateway.child.id(),
+            self.node.as_ref().map(|node| node.child.id()),
+        )
+    }
+
     /// Send SIGHUP to the gateway (it reloads its models file). Returns at
     /// once; the reload's effect has to be polled for.
     pub fn reload_gateway(&self) {

@@ -52,13 +52,14 @@ fn from_query(uri: &Uri) -> Option<String> {
     })
 }
 
-/// The declared client version: exactly one header, or (WebSocket upgrades
-/// only) the query parameter.
+/// The declared client version: exactly one header, or the query parameter
+/// where a browser cannot send a header: a WebSocket upgrade, and a file it
+/// saves itself.
 fn declared(headers: &HeaderMap, uri: &Uri, websocket: bool) -> Option<u32> {
     let mut values = headers.get_all(HEADER).iter();
     match (values.next(), values.next()) {
         (Some(value), None) => parse(value.to_str().ok()?),
-        (None, None) if websocket => parse(&from_query(uri)?),
+        (None, None) if websocket || crate::files::saves(uri.path()) => parse(&from_query(uri)?),
         _ => None,
     }
 }
@@ -332,6 +333,17 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "supported": true,
                 "enabled": true,
                 "version": 1,
+            },
+            // Version 1: files of Work over 10 MiB travel in pieces, and any
+            // file, or a folder as a zip, can be saved (P91, files.rs). A node
+            // before it answers `large_files_unsupported`.
+            "largeFiles": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+                "maxBytes": app.config.file_max_bytes,
+                "pieceBytes": pirc_protocol::FILE_PIECE_BYTES,
+                "folderMaxBytes": pirc_protocol::FOLDER_MAX_BYTES,
             },
             // Version 1: a workspace with `standalone: true` per node, whose
             // conversations each have a folder of their own; `GET`/`PUT

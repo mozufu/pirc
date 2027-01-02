@@ -25,6 +25,7 @@ mod error;
 mod events;
 mod external;
 mod features;
+mod files;
 mod hints;
 mod host_folders;
 mod http;

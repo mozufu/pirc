@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use axum::http::Uri;
 use axum::routing::put;
 use rusqlite::TransactionBehavior;
 
@@ -80,9 +81,8 @@ pub(super) fn directory(app: &AppState, session: &str, create: bool) -> ApiResul
     let dir = base.join(session);
     Ok(private_directory(&dir, create)?.then_some(dir))
 }
-pub(super) fn read_verified(path: &FsPath, attachment: &Attachment) -> ApiResult<Vec<u8>> {
-    #[cfg(test)]
-    slow_disk::pass(path);
+/// The stored file, private and of the announced length.
+pub(super) fn open(path: &FsPath, attachment: &Attachment) -> ApiResult<File> {
     let file = pirc_config::private_files::open_private_regular(path).map_err(|_| unavailable())?;
     let metadata = file.metadata().map_err(|_| unavailable())?;
     if !metadata.is_file()
@@ -92,6 +92,13 @@ pub(super) fn read_verified(path: &FsPath, attachment: &Attachment) -> ApiResult
     {
         return Err(unavailable());
     }
+    Ok(file)
+}
+/// The bytes, for a request that carries the whole file.
+pub(super) fn read_verified(path: &FsPath, attachment: &Attachment) -> ApiResult<Vec<u8>> {
+    #[cfg(test)]
+    slow_disk::pass(path);
+    let file = open(path, attachment)?;
     let mut bytes = Vec::new();
     file.take(attachment.byte_size + 1)
         .read_to_end(&mut bytes)
@@ -100,6 +107,45 @@ pub(super) fn read_verified(path: &FsPath, attachment: &Attachment) -> ApiResult
         return Err(unavailable());
     }
     Ok(bytes)
+}
+/// Whether the file is the announced one, without holding it whole; its first
+/// bytes.
+pub(super) fn verify(path: &FsPath, attachment: &Attachment) -> ApiResult<Vec<u8>> {
+    #[cfg(test)]
+    slow_disk::pass(path);
+    let (length, digest, head) = digest_of(open(path, attachment)?).map_err(|_| unavailable())?;
+    if length != attachment.byte_size || digest != attachment.sha256 {
+        return Err(unavailable());
+    }
+    Ok(head)
+}
+/// The length, SHA-256 and first bytes of `file`.
+fn digest_of(mut file: File) -> std::io::Result<(u64, String, Vec<u8>)> {
+    use sha2::{Digest as _, Sha256};
+    let mut hasher = Sha256::new();
+    let mut length = 0;
+    let mut head = Vec::new();
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if length == 0 {
+                    head = buffer[..read.min(16)].to_vec();
+                }
+                hasher.update(&buffer[..read]);
+                length += read as u64;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((length, digest, head))
 }
 struct PartialFile(PathBuf);
 impl Drop for PartialFile {
@@ -144,7 +190,7 @@ fn write_part(
     let final_path = dir.join(format!("{}.bin", attachment.id));
     match fs::symlink_metadata(&final_path) {
         Ok(_) => {
-            read_verified(&final_path, attachment)?;
+            verify(&final_path, attachment)?;
             File::open(&final_path)
                 .and_then(|f| f.sync_all())
                 .map_err(|_| unavailable())?;
@@ -179,7 +225,7 @@ fn publish(dir: &FsPath, attachment: &Attachment, temporary: PartialFile) -> Api
     match fs::hard_link(&temporary.0, &final_path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            read_verified(&final_path, attachment)?;
+            verify(&final_path, attachment)?;
         }
         Err(_) => return Err(unavailable()),
     }
@@ -254,6 +300,18 @@ pub(super) fn stage(
         let part = write_part(&dir, &item, bytes)?;
         Ok::<_, ApiError>((dir, part))
     })();
+    receipt(app, owner, operation, attachment, &item, written)
+}
+/// Gives the written file its name and records that it is here, unless the
+/// message was cancelled meanwhile.
+fn receipt(
+    app: &AppState,
+    owner: &str,
+    operation: &str,
+    attachment: &str,
+    item: &Attachment,
+    written: ApiResult<(PathBuf, Option<PartialFile>)>,
+) -> ApiResult<Preparation> {
     // Cancellation/deletion can win while the bytes are written.
     let checked = pending(&app.db.lock(), owner, operation, attachment);
     if let Err(error) = checked {
@@ -266,7 +324,7 @@ pub(super) fn stage(
         return Err(error);
     }
     let published = written.and_then(|(dir, part)| match part {
-        Some(part) => publish(&dir, &item, part),
+        Some(part) => publish(&dir, item, part),
         None => Ok(()),
     });
     let mut db = app.db.lock();
@@ -285,14 +343,132 @@ pub(super) fn stage(
     tx.commit()?;
     Ok(row)
 }
+/// The name of a file that comes in pieces, until it is whole. Cleanup knows
+/// it like any other unfinished one ([`owned_filename`]).
+fn pieces(dir: &FsPath, attachment: &Attachment) -> PathBuf {
+    dir.join(format!(
+        ".{}.00000000-0000-0000-0000-000000000000.part",
+        attachment.id
+    ))
+}
+/// What a piece led to.
+pub(super) enum Staged {
+    /// So much of the file is here.
+    Part(u64),
+    Whole(Box<Preparation>),
+}
+/// Takes the piece of an attachment that starts at `offset`.
+pub(super) fn stage_piece(
+    app: &AppState,
+    owner: &str,
+    operation: &str,
+    attachment: &str,
+    offset: u64,
+    bytes: &[u8],
+) -> ApiResult<Staged> {
+    let staging = File::open(&app.config.state_dir).map_err(|_| unavailable())?;
+    staging.lock_shared().map_err(|_| unavailable())?;
+    let (session, item) = {
+        let mut db = app.db.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (row, item) = pending(&tx, owner, operation, attachment)?;
+        if row.staged_attachment_ids.iter().any(|id| id == attachment) {
+            return Ok(Staged::Whole(Box::new(row)));
+        }
+        // As for a whole file: what is written has an end before it is.
+        let stamp = now_ms();
+        tx.execute("UPDATE conversation_submissions SET attachments_expires_at=?3,attachments_expired_at=NULL,updated_at=?4 WHERE owner_user=?1 AND operation_id=?2",params![owner,operation,stamp.saturating_add(RETENTION_MS),stamp])?;
+        tx.commit()?;
+        (row.session_id, item)
+    };
+    let dir = directory(app, &session, true)?.ok_or_else(unavailable)?;
+    let path = pieces(&dir, &item);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|error| written_error(&error))?;
+    // A piece whose connection broke may still be written.
+    file.lock().map_err(|_| unavailable())?;
+    let meta = fs::symlink_metadata(&path).map_err(|_| unavailable())?;
+    if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
+        return Err(unavailable());
+    }
+    let here = meta.len();
+    if offset != here {
+        return Err(
+            ApiError::new(409, "transfer_offset", "Another part of the file is next")
+                .with_details(json!({ "received": here })),
+        );
+    }
+    let after = here + bytes.len() as u64;
+    if after > item.byte_size || (bytes.is_empty() && here < item.byte_size) {
+        return Err(ApiError::invalid_input());
+    }
+    if let Err(error) = file.write_all(bytes) {
+        let _ = file.set_len(here);
+        return Err(written_error(&error));
+    }
+    if after < item.byte_size {
+        // Cancelled meanwhile: its cleanup waits for this.
+        pending(&app.db.lock(), owner, operation, attachment)?;
+        return Ok(Staged::Part(after));
+    }
+    file.sync_all().map_err(|error| written_error(&error))?;
+    let (length, digest, _) =
+        digest_of(File::open(&path).map_err(|_| unavailable())?).map_err(|_| unavailable())?;
+    if length != item.byte_size || digest != item.sha256 {
+        let _ = fs::remove_file(&path);
+        return Err(ApiError::new(
+            409,
+            "transfer_damaged",
+            "The file did not arrive as it was sent; send it again",
+        ));
+    }
+    let written = Ok((dir, Some(PartialFile(path))));
+    receipt(app, owner, operation, attachment, &item, written)
+        .map(|row| Staged::Whole(Box::new(row)))
+}
+fn written_error(error: &std::io::Error) -> ApiError {
+    match error.kind() {
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => ApiError::new(
+            507,
+            "gateway_no_space",
+            "The disk of the Gateway has no room for the file",
+        ),
+        _ => unavailable(),
+    }
+}
 async fn upload(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path((operation, attachment)): Path<(String, String)>,
+    uri: Uri,
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
     if !valid_id(&operation) || !valid_id(&attachment) {
         return Err(ApiError::invalid_input());
+    }
+    if crate::app::query_map(&uri).contains_key("offset") {
+        let (offset, bytes) = crate::files::piece_of(&uri, body)?;
+        let staged = tokio::task::spawn_blocking(move || {
+            stage_piece(
+                &app,
+                &identity.user,
+                &operation,
+                &attachment,
+                offset,
+                &bytes,
+            )
+        })
+        .await
+        .map_err(|_| ApiError::internal())??;
+        return Ok(axum::Json(match staged {
+            Staged::Part(received) => json!({ "received": received }),
+            Staged::Whole(row) => json!({ "preparation": row }),
+        }));
     }
     // Always transport as bytes, including JSON/HTML files; the manifest owns MIME.
     let Body::Raw {

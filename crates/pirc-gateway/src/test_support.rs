@@ -145,6 +145,43 @@ async fn call_with(
     (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
+/// A request as `user` with its own `headers`, and the whole answer: also for
+/// one that is not JSON, or that breaks (`None` for the bytes).
+pub async fn raw(
+    app: &AppState,
+    method: &str,
+    path: &str,
+    user: &str,
+    headers: &[(&str, &str)],
+    bytes: Vec<u8>,
+) -> (u16, axum::http::HeaderMap, Option<axum::body::Bytes>) {
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "a.example")
+        .header("origin", "https://a.example")
+        .header("x-pirc-user", user)
+        .header(crate::capabilities::HEADER, "test/2")
+        .header(
+            crate::request_shape::REQUEST_HEADER,
+            crate::request_shape::REQUEST_VALUE,
+        )
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:40000".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    let response = crate::app::router(app.clone())
+        .oneshot(req.body(axum::body::Body::from(bytes)).unwrap())
+        .await
+        .unwrap();
+    let (code, headers) = (response.status().as_u16(), response.headers().clone());
+    let body = axum::body::to_bytes(response.into_body(), 256 * 1024 * 1024).await;
+    (code, headers, body.ok())
+}
+
 /// How many statements `run` executes on `conn`.
 pub fn statements(conn: &mut rusqlite::Connection, run: impl FnOnce(&rusqlite::Connection)) -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};

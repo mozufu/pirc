@@ -420,9 +420,14 @@ impl FromRequest<AppState> for ReqBody {
     type Rejection = ApiError;
 
     async fn from_request(request: Request, app: &AppState) -> ApiResult<Self> {
-        http::read_body(request, app.config.upload_max_bytes)
-            .await
-            .map(Self)
+        let limit = if crate::files::takes_piece(request.uri().path()) {
+            app.config
+                .upload_max_bytes
+                .max(pirc_protocol::FILE_PIECE_BYTES)
+        } else {
+            app.config.upload_max_bytes
+        };
+        http::read_body(request, limit).await.map(Self)
     }
 }
 
@@ -594,6 +599,7 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::agent_preferences::routes())
         .merge(crate::proposals::routes())
         .merge(crate::trash::routes())
+        .merge(crate::files::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         // Inside `authenticate`: only a known caller learns of an update.
@@ -692,6 +698,15 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/sessions/{id}/git/{*rest}"),
     ("GET", "/api/sessions/{id}/files"),
     ("GET", "/api/sessions/{id}/files/content"),
+    ("GET", "/api/sessions/{id}/files/download"),
+    ("GET", "/api/sessions/{id}/uploads/{upload_id}/content"),
+    ("POST", "/api/sessions/{id}/transfers"),
+    ("PUT", "/api/sessions/{id}/transfers/{transfer}"),
+    ("DELETE", "/api/sessions/{id}/transfers/{transfer}"),
+    ("POST", "/api/sessions/{id}/archives"),
+    ("GET", "/api/sessions/{id}/archives/{archive}"),
+    ("DELETE", "/api/sessions/{id}/archives/{archive}"),
+    ("GET", "/api/sessions/{id}/archives/{archive}/content"),
     ("GET", "/api/sessions/{id}/panel/{*rest}"),
     ("GET", "/api/sessions/{id}/terminals"),
     ("POST", "/api/sessions/{id}/terminals"),

@@ -48,7 +48,7 @@ impl IntoResponse for Fail {
 
 pub type Handled = Result<Response, Fail>;
 
-fn status(response: Response, code: u16) -> Response {
+pub(crate) fn status(response: Response, code: u16) -> Response {
     let mut response = response;
     *response.status_mut() = StatusCode::from_u16(code).unwrap_or(StatusCode::OK);
     response
@@ -59,7 +59,7 @@ fn created(body: Value) -> Response {
 }
 
 /// The node's own URL of a session (`/api/sessions/<piSessionId><rest>`).
-fn node_url(claimed: &Claimed, rest: &str) -> String {
+pub(crate) fn node_url(claimed: &Claimed, rest: &str) -> String {
     format!(
         "/api/sessions/{}{rest}",
         urlencoding_component(&claimed.pi_session_id)

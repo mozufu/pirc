@@ -1,8 +1,10 @@
 //! What the gateway may answer with.
 //!
 //! Every reply is data for the app's own client: JSON, plain text (a node's
-//! string body relayed as text) or a recording (`video/webm`). A reply is never
-//! a document a browser would render or run. This layer is the single choke
+//! string body relayed as text), a recording (`video/webm`), or a file to save
+//! (`application/octet-stream`, files.rs), which has to say that it is an
+//! attachment. A reply is never a document a browser would render or run. This
+//! layer is the single choke
 //! point: it adds `X-Content-Type-Options: nosniff` (which browsers honour) and
 //! replaces any reply declaring another content type with an internal error.
 
@@ -33,12 +35,23 @@ fn media_type(value: &HeaderValue) -> String {
         .to_ascii_lowercase()
 }
 
+/// A file to save: no browser opens it in place.
+fn attachment(response: &Response) -> bool {
+    response
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .is_some_and(|value| value.as_bytes().starts_with(b"attachment;"))
+}
+
 fn allowed(response: &Response) -> bool {
     response
         .headers()
         .get_all(header::CONTENT_TYPE)
         .iter()
-        .all(|value| ALLOWED_RESPONSE_TYPES.contains(&media_type(value).as_str()))
+        .all(|value| match media_type(value).as_str() {
+            "application/octet-stream" => attachment(response),
+            kind => ALLOWED_RESPONSE_TYPES.contains(&kind),
+        })
 }
 
 /// Outermost layer of the router.

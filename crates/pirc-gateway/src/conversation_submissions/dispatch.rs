@@ -743,7 +743,7 @@ async fn submit(
             json!({"preparation":reconcile(&app,&identity,&op).await?}),
         ));
     };
-    let connection = super::acceptance::supported(
+    let (connection, _) = super::acceptance::supported(
         &app,
         &identity,
         &target,

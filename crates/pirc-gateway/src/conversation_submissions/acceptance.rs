@@ -198,7 +198,7 @@ fn validate_content(item: &Attachment, bytes: &[u8]) -> ApiResult<()> {
     }
     Ok(())
 }
-fn file(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<Vec<u8>> {
+fn staged(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<std::path::PathBuf> {
     let dir = attachments::directory(app, &row.session_id, false)?.ok_or_else(|| {
         ApiError::new(
             503,
@@ -206,9 +206,70 @@ fn file(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<Vec<u
             "Keep the original file; staging storage is unavailable",
         )
     })?;
-    let bytes = attachments::read_verified(&dir.join(format!("{}.bin", item.id)), item)?;
+    Ok(dir.join(format!("{}.bin", item.id)))
+}
+fn file(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<Vec<u8>> {
+    let bytes = attachments::read_verified(&staged(app, row, item)?, item)?;
     validate_content(item, &bytes)?;
     Ok(bytes)
+}
+/// The staged file is the announced one.
+fn verify(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<()> {
+    validate_content(item, &attachments::verify(&staged(app, row, item)?, item)?)
+}
+/// A piece of the staged file, verified before its first one was read.
+fn read_piece(
+    app: &AppState,
+    row: &Preparation,
+    item: &Attachment,
+    offset: u64,
+) -> ApiResult<Vec<u8>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = attachments::open(&staged(app, row, item)?, item)?;
+    let mut bytes = Vec::new();
+    file.seek(SeekFrom::Start(offset))
+        .and_then(|_| {
+            file.take(pirc_protocol::FILE_PIECE_BYTES as u64)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|_| ApiError::internal())?;
+    Ok(bytes)
+}
+/// Refuses a message with a large file that its node, or this Gateway, has no
+/// room for, or cannot take: before the file is sent.
+pub(super) async fn require_room(
+    app: &AppState,
+    identity: &Identity,
+    node: &str,
+    spec: &Spec,
+) -> ApiResult<()> {
+    let small = app.config.upload_max_bytes as u64;
+    if spec.attachments.iter().all(|item| item.byte_size <= small) {
+        return Ok(());
+    }
+    let bytes: u64 = spec.attachments.iter().map(|item| item.byte_size).sum();
+    crate::files::require_room(&app.config.state_dir, bytes)?;
+    let connection = app.nodes.connection(node)?;
+    let caps = capabilities(app, identity, node, connection).await?;
+    let caps = response(caps, "capabilities")?;
+    let Some(max) = caps["maxFileBytes"].as_u64() else {
+        return Err(crate::files::unsupported());
+    };
+    if spec.attachments.iter().any(|item| item.byte_size > max) {
+        return Err(crate::files::too_large(max));
+    }
+    // The node keeps a file, and gives a copy to the project.
+    if caps["freeBytes"]
+        .as_u64()
+        .is_some_and(|free| free < bytes.saturating_mul(2))
+    {
+        return Err(ApiError::new(
+            507,
+            "no_space",
+            "The disk of this host has no room for the file",
+        ));
+    }
+    Ok(())
 }
 fn require_receipts(db: &Connection, owner: &str, row: &Preparation) -> ApiResult<()> {
     let spec = row.submission.as_ref().ok_or_else(pending_error)?;
@@ -231,6 +292,19 @@ fn require_receipts(db: &Connection, owner: &str, row: &Preparation) -> ApiResul
     }
     Ok(())
 }
+/// The node's refusals of a file, in words that hold nothing of it.
+fn file_refusal(status: u16, code: &str) -> Option<ApiError> {
+    let (code, message) = match code {
+        "no_space" => ("no_space", "The disk of this host has no room for the file"),
+        "file_too_large" => ("file_too_large", "The file is larger than this host takes"),
+        "transfer_damaged" => (
+            "transfer_damaged",
+            "The file did not arrive as it was sent; send it again",
+        ),
+        _ => return None,
+    };
+    Some(ApiError::new(status, code, message))
+}
 fn response(remote: NodeHttpResponse, stage: &str) -> ApiResult<Value> {
     if remote.status >= 400 {
         // Never log upstream bodies, filenames, tokens or message contents.
@@ -252,7 +326,9 @@ fn response(remote: NodeHttpResponse, stage: &str) -> ApiResult<Value> {
         .field("status", remote.status)
         .code(code)
         .emit();
-        if let Some(refusal) = crate::standalone_work::refusal(remote.status, code) {
+        if let Some(refusal) = crate::standalone_work::refusal(remote.status, code)
+            .or_else(|| file_refusal(remote.status, code))
+        {
             return Err(refusal);
         }
         return Err(ApiError::new(
@@ -267,17 +343,15 @@ fn response(remote: NodeHttpResponse, stage: &str) -> ApiResult<Value> {
     }
     remote.body.ok_or_else(bad_node)
 }
-pub(super) async fn supported(
+async fn capabilities(
     app: &AppState,
     identity: &Identity,
-    target: &Target,
-    spec: &Spec,
-) -> ApiResult<crate::nodes::NodeConnection> {
-    let connection = app.nodes.connection(&target.node)?;
-    let remote = app
-        .nodes
+    node: &str,
+    connection: crate::nodes::NodeConnection,
+) -> ApiResult<NodeHttpResponse> {
+    app.nodes
         .request_on(
-            &target.node,
+            node,
             connection,
             NodeHttpRequest {
                 method: HttpMethod::Get,
@@ -288,12 +362,23 @@ pub(super) async fn supported(
                 content_type: None,
             },
         )
-        .await?;
-    check_support(remote, spec)?;
-    Ok(connection)
+        .await
+}
+/// The connection to a node that can take the message, and whether it takes
+/// files in pieces.
+pub(super) async fn supported(
+    app: &AppState,
+    identity: &Identity,
+    target: &Target,
+    spec: &Spec,
+) -> ApiResult<(crate::nodes::NodeConnection, bool)> {
+    let connection = app.nodes.connection(&target.node)?;
+    let remote = capabilities(app, identity, &target.node, connection).await?;
+    Ok((connection, check_support(remote, spec)?))
 }
 
-pub(super) fn check_support(remote: NodeHttpResponse, spec: &Spec) -> ApiResult<()> {
+/// Whether the node takes files in pieces.
+pub(super) fn check_support(remote: NodeHttpResponse, spec: &Spec) -> ApiResult<bool> {
     if remote.status == 404 {
         return Err(ApiError::new(
             409,
@@ -321,7 +406,14 @@ pub(super) fn check_support(remote: NodeHttpResponse, spec: &Spec) -> ApiResult<
         ));
     }
     let max = caps["maxUploadBytes"].as_u64().ok_or_else(bad_node)?;
+    let most = caps["maxFileBytes"].as_u64();
     for item in &spec.attachments {
+        if let Some(most) = most {
+            if item.byte_size > most {
+                return Err(crate::files::too_large(most));
+            }
+            continue;
+        }
         // Base64 plus the request/envelope/URL must fit the existing link limit.
         if item.byte_size > max
             || item.byte_size.div_ceil(3) * 4 + 8192 > pirc_protocol::NODE_FRAME_MAX_BYTES as u64
@@ -333,7 +425,7 @@ pub(super) fn check_support(remote: NodeHttpResponse, spec: &Spec) -> ApiResult<
             ));
         }
     }
-    Ok(())
+    Ok(most.is_some())
 }
 fn commit_acceptance(
     app: &AppState,
@@ -361,7 +453,7 @@ fn commit_acceptance(
         .ok_or_else(pending_error)?
         .attachments
     {
-        file(app, &draft, item)?;
+        verify(app, &draft, item)?;
     }
     let mut db = app.db.lock();
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -533,7 +625,7 @@ pub(super) async fn advance(
         // input remains retained, so its files must not constrain this action.
         transfer.attachments.clear();
     }
-    let connection = supported(app, identity, &target, &transfer).await?;
+    let (connection, takes_pieces) = supported(app, identity, &target, &transfer).await?;
     // Capabilities are asynchronous. Stop/deletion, device revocation or a
     // removed workspace may have won while the Node was answering.
     {
@@ -579,7 +671,7 @@ pub(super) async fn advance(
         let op = op.to_owned();
         let item = item.clone();
         let read_item = item.clone();
-        let bytes = tokio::task::spawn_blocking(move || {
+        let read = move |offset: Option<u64>| {
             let current = || {
                 let db = app_for_read.db.lock();
                 let row = lookup(&db, &owner, &op)?;
@@ -591,12 +683,19 @@ pub(super) async fn advance(
                 require_current(&app_for_read, &db, &owner, &row, &read_target)?;
                 Ok(row)
             };
-            let bytes = file(&app_for_read, &current()?, &read_item)?;
+            let row = current()?;
+            let bytes = match offset {
+                None => file(&app_for_read, &row, &read_item)?,
+                Some(offset) => {
+                    if offset == 0 {
+                        verify(&app_for_read, &row, &read_item)?;
+                    }
+                    read_piece(&app_for_read, &row, &read_item, offset)?
+                }
+            };
             current()?;
             Ok::<_, ApiError>(bytes)
-        })
-        .await
-        .map_err(|_| ApiError::internal())??;
+        };
         let query = {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
             query
@@ -607,26 +706,61 @@ pub(super) async fn advance(
                 .append_pair("mimeType", &item.mime_type);
             query.finish()
         };
-        let remote = response(
-            app.nodes
-                .request_on(
-                    &target.node,
-                    connection,
-                    NodeHttpRequest {
-                        method: HttpMethod::Put,
-                        url: format!(
-                            "/api/session-creations/{}/attachments/{}?{}",
-                            target.creation, item.id, query
-                        ),
-                        user: identity.user.clone(),
-                        payload: None,
-                        body_base64: Some(STANDARD.encode(bytes)),
-                        content_type: Some("application/octet-stream".into()),
-                    },
-                )
-                .await?,
-            "attachment",
-        )?;
+        let url = format!(
+            "/api/session-creations/{}/attachments/{}?{query}",
+            target.creation, item.id
+        );
+        let put = |url: String, bytes: Vec<u8>| {
+            app.nodes.request_on(
+                &target.node,
+                connection,
+                NodeHttpRequest {
+                    method: HttpMethod::Put,
+                    url,
+                    user: identity.user.clone(),
+                    payload: None,
+                    body_base64: Some(STANDARD.encode(bytes)),
+                    content_type: Some("application/octet-stream".into()),
+                },
+            )
+        };
+        let small = item.byte_size <= pirc_protocol::FILE_PIECE_BYTES as u64;
+        let remote = if small || !takes_pieces {
+            let bytes = tokio::task::spawn_blocking(move || read(None))
+                .await
+                .map_err(|_| ApiError::internal())??;
+            response(put(url, bytes).await?, "attachment")?
+        } else {
+            let mut offset = 0;
+            // A node that has another part of it than is sent says where it
+            // is: once, after a break.
+            let mut moved = false;
+            loop {
+                let read = read.clone();
+                let bytes = tokio::task::spawn_blocking(move || read(Some(offset)))
+                    .await
+                    .map_err(|_| ApiError::internal())??;
+                let remote = put(format!("{url}&offset={offset}"), bytes).await?;
+                let body = remote.body.as_ref();
+                let next = if remote.status == 409
+                    && !moved
+                    && body.is_some_and(|body| body["error"]["code"] == "transfer_offset")
+                {
+                    moved = true;
+                    body.and_then(|body| body["error"]["details"]["received"].as_u64())
+                } else {
+                    let remote = response(remote, "attachment")?;
+                    let receipt = &remote["creationAttachment"];
+                    if receipt["state"] != "receiving" {
+                        break remote;
+                    }
+                    receipt["received"].as_u64().filter(|at| *at > offset)
+                };
+                offset = next
+                    .filter(|at| *at <= item.byte_size)
+                    .ok_or_else(bad_node)?;
+            }
+        };
         let receipt = &remote["creationAttachment"];
         let upload = &receipt["upload"];
         let id = upload["id"]

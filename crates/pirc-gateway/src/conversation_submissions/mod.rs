@@ -1,7 +1,7 @@
 //! Owner-scoped first-send preparation and durable intent acceptance. Acceptance
 //! publishes one pending session; Node journal admission/execution remain distinct.
 //! Client activation stays gated until durable client recovery is integrated.
-mod acceptance;
+pub(crate) mod acceptance;
 mod attachments;
 mod cancellation;
 /// Days a staged attachment of an unaccepted submission is kept.
@@ -95,7 +95,7 @@ fn bounded(text: &str, max: usize) -> bool {
     !text.is_empty() && text.len() <= max && !text.contains('\0')
 }
 impl Input {
-    fn validate(&self, upload_max: u64) -> ApiResult<()> {
+    fn validate(&self, file_max: u64) -> ApiResult<()> {
         let s = &self.submission;
         if !valid_id(&self.operation_id)
             || !bounded(&s.workspace_id, 256)
@@ -120,7 +120,6 @@ impl Input {
                 || a.name.encode_utf16().count() > 255
                 || a.name.contains(['/', '\\'])
                 || a.byte_size == 0
-                || a.byte_size > upload_max
                 || a.mime_type.len() > 127
                 || !mime.is_some_and(|(t, sub)| {
                     !t.is_empty()
@@ -136,6 +135,9 @@ impl Input {
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             {
                 return Err(ApiError::invalid_input());
+            }
+            if a.byte_size > file_max {
+                return Err(crate::files::too_large(file_max));
             }
         }
         Ok(())
@@ -335,7 +337,7 @@ async fn prepare(
             "The signed-in account changed. Reopen this operation in its original account.",
         ));
     }
-    input.validate(app.config.upload_max_bytes as u64)?;
+    input.validate(app.config.file_max_bytes)?;
     // A duplicate is an outcome query, even after a model/mode was removed.
     // Checking its immutable content still rejects retargeted retries.
     let existing = match lookup(&app.db.lock(), &identity.user, &input.operation_id) {
@@ -378,6 +380,7 @@ async fn prepare(
                 ));
             }
         }
+        acceptance::require_room(&app, &identity, &workspace.host_id, &input.submission).await?;
         reserve(&mut app.db.lock(), &identity.user, &input)?
     };
     Ok(axum::Json(json!({"preparation":row})))

@@ -34,6 +34,34 @@ fn typed(content_type: &'static str) -> MethodRouter {
     })
 }
 
+fn disposed(content_type: &'static str, disposition: &'static str) -> MethodRouter {
+    get(move || async move {
+        let mut response = "<script>alert(1)</script>".into_response();
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        headers.insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_static(disposition),
+        );
+        response
+    })
+}
+
+/// A file to save leaves as an attachment, and only as bytes of no kind.
+#[tokio::test]
+async fn files_leave_only_as_attachments() {
+    let bytes = "application/octet-stream";
+    let router = Router::new()
+        .route("/file", disposed(bytes, "attachment; filename=\"a\""))
+        .route("/shown", disposed(bytes, "inline; filename=\"a\""))
+        .route("/page", disposed("text/html", "attachment; filename=\"a\""))
+        .layer(middleware::from_fn(guard));
+    for (path, status) in [("/file", 200), ("/shown", 500), ("/page", 500)] {
+        let response = answer(router.clone(), path).await;
+        assert_eq!(response.status().as_u16(), status, "{path}");
+    }
+}
+
 #[tokio::test]
 async fn renderable_or_scriptable_types_never_leave_the_gateway() {
     let router = Router::new()

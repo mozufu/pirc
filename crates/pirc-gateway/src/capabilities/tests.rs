@@ -98,3 +98,28 @@ async fn pairing_says_whether_the_gateway_can_tell_a_requests_address() {
         );
     }
 }
+
+/// A browser saves a file itself and sends no header of ours.
+#[test]
+fn a_file_to_save_may_declare_its_client_in_the_address() {
+    let none = headers(&[]);
+    for path in [
+        "/api/sessions/s1/files/download?path=a.txt&",
+        "/api/sessions/s1/uploads/upload_1/content?",
+        "/api/sessions/s1/archives/zip-1/content?",
+    ] {
+        assert!(require(&none, &uri(&format!("{path}client=web%2F2")), false).is_ok());
+        assert!(require(&none, &uri(&format!("{path}client=web%2F1")), false).is_err());
+        assert!(require(&none, &uri(path), false).is_err());
+    }
+    for path in [
+        "/api/sessions/s1/files",
+        "/api/sessions/s1/files/content",
+        "/api/sessions/s1/archives/zip-1",
+        "/api/sessions/s1/content",
+        "/api/uploads/u1/content",
+    ] {
+        let path = uri(&format!("{path}?client=web%2F2"));
+        assert!(require(&none, &path, false).is_err(), "{path}");
+    }
+}

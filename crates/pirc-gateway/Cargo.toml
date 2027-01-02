@@ -29,6 +29,8 @@ p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa"
 regex-lite = "0.1"
 # Push and web search; the same TLS setup as pirc-providers (ring, no aws-lc).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# The free space of the disk, before a large file is taken (files.rs).
+rustix = { version = "1", features = ["fs"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # `functions`: the hint of a stored message (pots/threads.rs, `watch_messages`).
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint", "functions"] }
