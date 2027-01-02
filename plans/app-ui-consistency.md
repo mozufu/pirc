@@ -79,9 +79,12 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 | `standard`    | 250 | `ease`: 0.4, 0, 0.2, 1          | Size, expand, scroll   |
 | `fast`        | 150 | `ease`                          | Selection, fade in/out |
 
-- [ ] The table above is the shared subset. The generator produces by type from F's `motion.duration/curve/loop/press`, `pot` and geometry data, excluding the `$` description entries; keep existing `sheet/ease` calls compiling. The old avatar pulse is included as a token before the switch, and after the switch it is driven by F state. Give new sizes, offsets, gesture thresholds and opacities semantic names; do not generate ratios as `Duration`.
-- [ ] Add `ui/motion.dart`. It decides full / fade only / jump to the end by the action category, the app preference and `MediaQuery.disableAnimationsOf(context)`; the system reduce-motion setting takes priority over full. Explicit controllers end their displacement; scrolling uses `jumpTo`; spinners and the three dots are static, and the screen reader reads out the state. Do not just set all durations to zero.
-- [ ] `tokens_test.dart` keeps the file sync check. It also verifies each duration and curve, light/dark token alignment, the helper both ways (on and off), and dynamic toggling. `components_test.dart` keeps the avatar pulse/still regression.
+- [x] The table above is the shared subset. The generator produces by type from F's `motion.duration/curve/loop/press`, `pot` and geometry data, excluding the `$` description entries; keep existing `sheet/ease` calls compiling. The old avatar pulse is included as a token before the switch, and after the switch it is driven by F state. Give new sizes, offsets, gesture thresholds and opacities semantic names; do not generate ratios as `Duration`.
+  - Done: `ec9633928`, `350954858`, `4e88bda7f`.
+- [x] Add `ui/motion.dart`. It decides full / fade only / jump to the end by the action category, the app preference and `MediaQuery.disableAnimationsOf(context)`; the system reduce-motion setting takes priority over full. Explicit controllers end their displacement; scrolling uses `jumpTo`; spinners and the three dots are static, and the screen reader reads out the state. Do not just set all durations to zero.
+  - Done: `7686523e7`, `9707f5f9b`, `a3f8ce624`; the file is `motion.dart` in `pirc_ui`.
+- [x] `tokens_test.dart` keeps the file sync check. It also verifies each duration and curve, light/dark token alignment, the helper both ways (on and off), and dynamic toggling. `components_test.dart` keeps the avatar pulse/still regression.
+  - Done: `ec9633928`, `7686523e7`, `9707f5f9b`.
 
 ### P0-2 | Fully adapt control and overlay styles
 
@@ -100,19 +103,27 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 
 #### P0-2g | Dropdowns, menus, pickers: deliver the entry and the opened state together
 
-- [ ] `pirc_ui` adds a shared single-select field, action menu, time picker and reusable option row. The form version keeps validation / required hints; the settings-row version keeps the group spacing. Text, current value, the Lucide expand arrow, selected check, danger action, divider, disabled and focus styles are shared. Avoid the native underline, the default triangle, the overlay's own tint, and a full-width highlight.
-- [ ] Menus are positioned by the trigger point, flip direction when space is short, scroll inside a height cap, and keep the current value visible. On a narrow window a long list reuses the selection sheet. Handle the keyboard, window resize, safe area, scrim and nested popups. Arrow keys move, Enter selects, and Esc / Back / tap outside close only the topmost layer, with focus returning to the entry. Cancel and "select the empty value" must be distinguishable.
-- [ ] Dropdowns: `settings/providers_page.dart`, `settings/notifications_page.dart`, `calendar/calendar_forms.dart`, `updates/update_sheet.dart`, `work/project_screen.dart`, `work/environment/environment_ui.dart`. Keep the semantics of clearing the value, validation, time zone, reopen and the update waiting period.
-- [ ] More menus: `settings/providers_page.dart`, `calendar/calendar_screen.dart`, `work/{project_screen,questions,result_reader}.dart`, `work/panels/recording_player.dart`, `components/panel_tabs.dart`. Test that danger items still go to confirmation, that selecting the playback speed does not jump the progress, and that overflow tabs keep the selection.
-- [ ] `showTimePicker` in `settings/notifications_page.dart`: after opening, verify the dial, number input, switching between them, the time format, localization, errors and confirm/cancel. A new date picker follows the same spec. Also check the paste menu of `work/composer/attachment_input.dart`, the recording slider, checkpoint checkboxes, the context expand row, bottom navigation and scrollbars, applying the same acceptance. Split the work into batches by control family and screen. P0-2 must not be marked complete until they pass.
+- [x] `pirc_ui` adds a shared single-select field, action menu, time picker and reusable option row. The form version keeps validation / required hints; the settings-row version keeps the group spacing. Text, current value, the Lucide expand arrow, selected check, danger action, divider, disabled and focus styles are shared. Avoid the native underline, the default triangle, the overlay's own tint, and a full-width highlight.
+  - Done: `fa37ab9b9`, `89c02ae30`, `d477afe6d`.
+- [x] Menus are positioned by the trigger point, flip direction when space is short, scroll inside a height cap, and keep the current value visible. On a narrow window a long list reuses the selection sheet. Handle the keyboard, window resize, safe area, scrim and nested popups. Arrow keys move, Enter selects, and Esc / Back / tap outside close only the topmost layer, with focus returning to the entry. Cancel and "select the empty value" must be distinguishable.
+  - Done: `fa37ab9b9`, `d477afe6d`.
+- [x] Dropdowns: `settings/providers_page.dart`, `settings/notifications_page.dart`, `calendar/calendar_forms.dart`, `updates/update_sheet.dart`, `work/project_screen.dart`, `work/environment/environment_ui.dart`. Keep the semantics of clearing the value, validation, time zone, reopen and the update waiting period.
+  - Done: `f7942eb3d`, `c36993bb6`, `e504e9872`, `80cd46e13`, `9a5d2eb66`.
+- [x] More menus: `settings/providers_page.dart`, `calendar/calendar_screen.dart`, `work/{project_screen,questions,result_reader}.dart`, `work/panels/recording_player.dart`, `components/panel_tabs.dart`. Test that danger items still go to confirmation, that selecting the playback speed does not jump the progress, and that overflow tabs keep the selection.
+  - Done: `80cd46e13`, `eaf8fc12f`, `f0fb0d204`, `b87fbc5c6`, `c36993bb6`.
+- [x] `showTimePicker` in `settings/notifications_page.dart`: after opening, verify the dial, number input, switching between them, the time format, localization, errors and confirm/cancel. A new date picker follows the same spec. Also check the paste menu of `work/composer/attachment_input.dart`, the recording slider, checkpoint checkboxes, the context expand row, bottom navigation and scrollbars, applying the same acceptance. Split the work into batches by control family and screen. P0-2 must not be marked complete until they pass.
+  - Done: `89c02ae30`, `7ed8f536f`, `93f81e0fa`, `b87fbc5c6`; the month chooser became wheels for the year and the month.
 
 ### P0-3 | The connection banner does not remount the router
 
 **Location**: [app.dart:73–84](../apps/app/lib/src/app.dart#L73) → [ConnectionFrame:602–637](../apps/app/lib/src/connection/connection_screens.dart#L602) → `components/connection_states.dart:8–65`. Today, with no banner it returns `child` directly, and only inserts a `Column` when there is a banner; the banner wraps its own `SafeArea`. The structural difference is confirmed. State loss has not been reproduced.
 
-- [ ] In the normal connection states the structure is always `Column → hint slot + Expanded → router`, with one layer handling the top safe area once; the banner no longer takes the safe area itself. With no banner the slot height is 0. Clip expand/collapse with `standard`. On exit keep the last text; when reconnecting changes to offline, do not shrink to 0 first. Keep `liveRegion`. P2-1 reuses this slot.
-- [ ] `hints.dart:107–124` maps a hint socket disconnect to `reconnecting`; `start()/retryNow()` at `connection.dart:193,234–249` may return to `connecting` with no connection. Test the first-launch blocking page and a retry with an existing session separately. For the latter, if it would unmount the router, keep the original tree and block interaction. Do not treat first loading, an account switch, or 401/426 as an ordinary banner.
-- [ ] Extend `connection_test.dart`. Use `pumpApp`, `FakeGateway` from `support/harness.dart` and `support/session_fixture.dart` to open `/work?open=s2`, fill `composer-field`, scroll up and open the model sheet. With controllable state, run two rounds of online → reconnecting → offline → online; then test a real fake-socket disconnect and retry separately. Verify the draft, focus, visible message, sheet and request count. Under a non-zero top inset, measure the slot and the content top edge. Cover half-frame, reverse, reduced motion, and a cold start with no button.
+- [x] In the normal connection states the structure is always `Column → hint slot + Expanded → router`, with one layer handling the top safe area once; the banner no longer takes the safe area itself. With no banner the slot height is 0. Clip expand/collapse with `standard`. On exit keep the last text; when reconnecting changes to offline, do not shrink to 0 first. Keep `liveRegion`. P2-1 reuses this slot.
+  - Done: `ce3aea185`, `dab9eef78`, `20634f833`.
+- [x] `hints.dart:107–124` maps a hint socket disconnect to `reconnecting`; `start()/retryNow()` at `connection.dart:193,234–249` may return to `connecting` with no connection. Test the first-launch blocking page and a retry with an existing session separately. For the latter, if it would unmount the router, keep the original tree and block interaction. Do not treat first loading, an account switch, or 401/426 as an ordinary banner.
+  - Done: `4008649f3`, `d3c196621`, `9dce88e80`; M13 ticket 33 also waits before it tells about the connection.
+- [x] Extend `connection_test.dart`. Use `pumpApp`, `FakeGateway` from `support/harness.dart` and `support/session_fixture.dart` to open `/work?open=s2`, fill `composer-field`, scroll up and open the model sheet. With controllable state, run two rounds of online → reconnecting → offline → online; then test a real fake-socket disconnect and retry separately. Verify the draft, focus, visible message, sheet and request count. Under a non-zero top inset, measure the slot and the content top edge. Cover half-frame, reverse, reduced motion, and a cold start with no button.
+  - Done: `4008649f3`, `d3c196621`, `9dce88e80`; in `connection_test.dart`.
 
 ## 4. P1 | Entering and leaving a conversation, the right pane, and the sidebar
 
@@ -128,8 +139,10 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 
 **Priority and acceptance**: The keyboard and upper modals come first. `work/panels/files_panel.dart:49` first backs out of files and directories, and `chat/effect_sheet.dart:417` has its own `PopScope`. Check that the two `PopScope`s of `TabScreen` and `PushDrawer` do not close two layers in one action, and that a hidden tab cannot intercept. Test the drawer and the panel each open alone and open together. By the existing rule, only the topmost layer goes back, and then back to the source.
 
-- [ ] UI `adaptive_scaffold_test.dart`: on enter and exit, measure `dx` and the scrim at half-frame, and check that the exiting pane cannot be tapped. Slow drag 30% springs back, 50% goes back, short fast fling, reverse, cancel, reduced motion, and compact→desktop keeps the text and the list.
-- [ ] App `app_shell_test.dart`, `activity_test.dart`, `panels_test.dart`, `drawer_test.dart`, `notifications_test.dart`: simulate progress/cancel/commit, and check the URI, callback count, right pane and sheet. A rebuild does not reopen an approval. Add settings push and return, and Web browser back.
+- [x] UI `adaptive_scaffold_test.dart`: on enter and exit, measure `dx` and the scrim at half-frame, and check that the exiting pane cannot be tapped. Slow drag 30% springs back, 50% goes back, short fast fling, reverse, cancel, reduced motion, and compact→desktop keeps the text and the list.
+  - Done: `d79d99726`, `bfa295e8e`, `6286be920`; P101: on Android the app has no edge drag of its own.
+- [x] App `app_shell_test.dart`, `activity_test.dart`, `panels_test.dart`, `drawer_test.dart`, `notifications_test.dart`: simulate progress/cancel/commit, and check the URI, callback count, right pane and sheet. A rebuild does not reopen an approval. Add settings push and return, and Web browser back.
+  - Done: `b2a7f5c34`, `303c80528`, `e7d8520b4`.
 
 **On-device checkpoint G1 (owner-accepted 2026-12-18; owner-attested, device details and recording not provided)**: An Android phone with gesture navigation on, and also an Android tablet in portrait at 600–899. An iPad on Web can be added to test touch. Do each of these once: open a conversation from the list, type a draft, swipe the attachment row horizontally, slow-drag and cancel, fast-fling back, system back cancelled midway and completed, back to the source from a project, open a sheet and press Back, rotate, and reduced motion. Record the commit, model/OS, usable width, back mode, recording and result. Any accidental exit, double exit, lost draft or missing system progress goes back for repair first. G1 is satisfied; P1-2 and the later stage 2 work are implemented pending final acceptance.
 
@@ -139,17 +152,23 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 
 **Location**: `ui/adaptive_scaffold.dart:175–249,269–285`, `app/tab_screen.dart:153–191`. `sideFullPage: tab == AppTab.work` is intentional. `_sideKey` wraps the `DecoratedBox` in portrait, while other layouts attach `side` directly, so the subtree structure under a fixed key must be settled first.
 
-- [ ] **Portrait**: Only chat profile/group-info use the 440 panel, with `enter/exit`, and support a rightward drag and tapping the scrim to call `onSideDismiss`. Today `side-barrier` is only inside the body. Extend the tint and the interception range to the rail, using the token `scrim` raw alpha multiplied by progress. Compact and portrait Work stay full page. During closing, still block pass-through.
-- [ ] **Landscape**: Cross-fade the content and the right pane with `fast`; the content behind keeps its position. **Desktop**: `standard` changes the visible width from 0 to 400. The content is fixed at 400 and slides out from the right, clipped. The divider collapses with it. The middle column only changes its available width; the right pane text does not reflow frame by frame.
-- [ ] `adaptive_scaffold_test.dart`, `group_test.dart`, `pot_profile_test.dart`, `panels_test.dart`: half-frame, reduced motion, and tapping/swiping the scrim over the rail area closes only once. 700→1000→1300→700 keeps the editable fields and scroll position of the inner column. Also test `sideFullPage` and the work file path. Compare to E tablet portrait ③ and E desktop ②③.
+- [x] **Portrait**: Only chat profile/group-info use the 440 panel, with `enter/exit`, and support a rightward drag and tapping the scrim to call `onSideDismiss`. Today `side-barrier` is only inside the body. Extend the tint and the interception range to the rail, using the token `scrim` raw alpha multiplied by progress. Compact and portrait Work stay full page. During closing, still block pass-through.
+  - Done: `69d096ddd`, `f6e20a231`, `44411a716`.
+- [x] **Landscape**: Cross-fade the content and the right pane with `fast`; the content behind keeps its position. **Desktop**: `standard` changes the visible width from 0 to 400. The content is fixed at 400 and slides out from the right, clipped. The divider collapses with it. The middle column only changes its available width; the right pane text does not reflow frame by frame.
+  - Done: `69d096ddd`.
+- [x] `adaptive_scaffold_test.dart`, `group_test.dart`, `pot_profile_test.dart`, `panels_test.dart`: half-frame, reduced motion, and tapping/swiping the scrim over the rail area closes only once. 700→1000→1300→700 keeps the editable fields and scroll position of the inner column. Also test `sideFullPage` and the work file path. Compare to E tablet portrait ③ and E desktop ②③.
+  - Done: `69d096ddd`, `f6e20a231`, `44411a716`.
 
 ### P1-3 | PushDrawer drag
 
 **Status: implemented pending final acceptance; checklist unchecked.**
 
-- [ ] `components/push_drawer.dart` uses `onOpen` connected to `drawerOpenProvider` at `app/shell/app_drawer.dart`. The open state is held externally, and only the drag progress is kept internally. Keep the page stationary and slide the drawer over it. Keep clipping, focus exclusion and the scrim over the exposed part of the page.
-- [ ] The widths keep 310/396/412 and the narrow-window cap, converted to corresponding size tokens. The 318 in `size.drawer.width` is an old value and must not be applied directly. A rightward drag from the left edge of the list opens it. When it is open, a leftward drag on the page or the sidebar closes it. Judge 40%/700 using the actual drawer width and direction. Open uses `enter`, close uses `exit`. Content back, the system gesture, the panel and the drawer: only one of them takes over at a time.
-- [ ] `drawer_test.dart` + UI component tests: the half-drag displacement and the scrim stay in sync; short fling in both directions, cancel, Esc, Back, tap outside, reduced motion, resize, and the draft and sheet before and after open/close. Compare to E21 light and dark, and E desktop ⑦.
+- [x] `components/push_drawer.dart` uses `onOpen` connected to `drawerOpenProvider` at `app/shell/app_drawer.dart`. The open state is held externally, and only the drag progress is kept internally. Keep the page stationary and slide the drawer over it. Keep clipping, focus exclusion and the scrim over the exposed part of the page.
+  - Done: `1f36a37d2`, `b77d66481`.
+- [x] The widths keep 310/396/412 and the narrow-window cap, converted to corresponding size tokens. The 318 in `size.drawer.width` is an old value and must not be applied directly. A rightward drag from the left edge of the list opens it. When it is open, a leftward drag on the page or the sidebar closes it. Judge 40%/700 using the actual drawer width and direction. Open uses `enter`, close uses `exit`. Content back, the system gesture, the panel and the drawer: only one of them takes over at a time.
+  - Done: `4e88bda7f`, `1f36a37d2`; P101: on Android there is no edge drag; swiping right on the first tab opens the drawer.
+- [x] `drawer_test.dart` + UI component tests: the half-drag displacement and the scrim stay in sync; short fling in both directions, cancel, Esc, Back, tap outside, reduced motion, resize, and the draft and sheet before and after open/close. Compare to E21 light and dark, and E desktop ⑦.
+  - Done: `1f36a37d2`, `b77d66481`.
 
 ## 5. P2 | Feedback and component consistency
 
@@ -191,10 +210,14 @@ Reuse the `checkStatus` semantics at `work/composer/composer_controller.dart:232
 
 **P2-1d Shared sheets**: Extract `showPircSheet<T>` / `showPircConfirmSheet` to unify the handle, background, padding, button order, keyboard inset and reduced motion. The 18 existing entry points keep their own return values, `useRootNavigator`, `useSafeArea`, scrolling and dismissal restrictions. Classify the 30 `AlertDialog`s one by one. Confirmations migrate. Forms, info and necessary interruptions are kept or moved by purpose, and the reasons for keeping are listed.
 
-- [ ] `chat/group_info_screen.dart:109`, `chat/retire_screen.dart:85,678–737`: verify groups and pots separately. Deleting a pot still requires a matching name, and keeps the impact and handover order.
-- [ ] `updates/app_update_tile.dart:46–76,108–200`: the Android app update has its own waiting-period confirmation, separate from the Gateway update. `app_update_test.dart` verifies that it cannot be pressed without a fresh check, that within the waiting period the version release time is shown first, that cancel does not download, the progress, and the return flow from the system installer. Reuse the existing localized error row.
-- [ ] `work/composer/composer.dart:57–76`: this is the "send anyway" that takes over control. Cancel or dismiss returns non-true. `updates/update_sheet.dart:250–331` keeps the waiting-period confirmation and the Web version confirmation; backing out one level stays in the original sheet. Also check the remaining confirmations: device removal, work/project, calendar and approval.
-- [ ] `group_test`, `handover_test`, `composer_test`, `take_over_test`, `update_plan_test`, `decision_sheet_test`, `notifications_test`: test that dismiss/back/expiry sends nothing and that confirm happens only once. At the end, check that `showSnackBar` in the app is zero and that direct sheet calls are centralized in the shared entry points.
+- [x] `chat/group_info_screen.dart:109`, `chat/retire_screen.dart:85,678–737`: verify groups and pots separately. Deleting a pot still requires a matching name, and keeps the impact and handover order.
+  - Done: `51eb08189`, `c444d753b`.
+- [x] `updates/app_update_tile.dart:46–76,108–200`: the Android app update has its own waiting-period confirmation, separate from the Gateway update. `app_update_test.dart` verifies that it cannot be pressed without a fresh check, that within the waiting period the version release time is shown first, that cancel does not download, the progress, and the return flow from the system installer. Reuse the existing localized error row.
+  - Done: `c444d753b`, `97132eea3`.
+- [x] `work/composer/composer.dart:57–76`: this is the "send anyway" that takes over control. Cancel or dismiss returns non-true. `updates/update_sheet.dart:250–331` keeps the waiting-period confirmation and the Web version confirmation; backing out one level stays in the original sheet. Also check the remaining confirmations: device removal, work/project, calendar and approval.
+  - Done: `51eb08189`, `c444d753b`.
+- [x] `group_test`, `handover_test`, `composer_test`, `take_over_test`, `update_plan_test`, `decision_sheet_test`, `notifications_test`: test that dismiss/back/expiry sends nothing and that confirm happens only once. At the end, check that `showSnackBar` in the app is zero and that direct sheet calls are centralized in the shared entry points.
+  - Done: `c444d753b`, `97132eea3`, `af5da55e5`; `ui_gate_test.dart` keeps it so.
 
 ### P2-2 | Remove duplicate components
 
@@ -228,8 +251,10 @@ Each row has its own half-frame and reduced-motion widget tests, plus the behavi
 
 ### P2-4 | Press, hover and keyboard focus
 
-- [ ] The color swatches at `components/grouped_list.dart:246,303`, `components/handover_item.dart:109` and `app/chat/pot_form.dart:581`: a shared focusable press layer. Hover uses `fill.hover`; a row press-and-hold uses `fill.hoverStrong` for 150ms and does not shrink the whole row; small buttons shrink to 94–96% on press, and the selected background uses its own corresponding token. There is a visible inner focus ring, and Enter/Space trigger only once. The swatch graphic is 32, and the hit area is at least 44. Test mouse enter and leave, press cancel, keyboard, disabled, the screen reader name and the selected state.
-- [ ] `calendar/calendar_screen.dart:550–556` is a **long-press drag to select a time slot**. Keep start/move/end/cancel, and a short tap does not add an event. `calendar_test.dart` tests drag select, cancel and normal scrolling. The scrim and the remote browser pointer forwarding are not ordinary buttons; do not bulk-replace `GestureDetector`.
+- [x] The color swatches at `components/grouped_list.dart:246,303`, `components/handover_item.dart:109` and `app/chat/pot_form.dart:581`: a shared focusable press layer. Hover uses `fill.hover`; a row press-and-hold uses `fill.hoverStrong` for 150ms and does not shrink the whole row; small buttons shrink to 94–96% on press, and the selected background uses its own corresponding token. There is a visible inner focus ring, and Enter/Space trigger only once. The swatch graphic is 32, and the hit area is at least 44. Test mouse enter and leave, press cancel, keyboard, disabled, the screen reader name and the selected state.
+  - Done: `e1bb14e17`, `ed276b639`.
+- [x] `calendar/calendar_screen.dart:550–556` is a **long-press drag to select a time slot**. Keep start/move/end/cancel, and a short tap does not add an event. `calendar_test.dart` tests drag select, cancel and normal scrolling. The scrim and the remote browser pointer forwarding are not ordinary buttons; do not bulk-replace `GestureDetector`.
+  - Done: `80cd46e13`, `93f81e0fa`; the long press is unchanged and covered by `calendar_test.dart`.
 
 ## 6. P3 | Font size, loading and performance
 

@@ -51,9 +51,12 @@ The UX-05 layout rules apply from stage 0. When a shared control is created, app
 
 ## 3. Shared motion and preferences
 
-- [ ] Align the F documents, the necessary prototypes and their dependencies, the geometry, the representative images and the index of the five recordings with `docs/design/`. Update the README, decisions, rules and component examples. When merging tokens, compare key by key and keep the existing E calls. Add `motion`, `pot`, light and dark badge colors, 20 / 32 avatars, the 280 crop area and the 60×32 tab indicator block. State the data authorization scope and the actual storage location in the handoff index.
-- [ ] `packages/pirc_ui/tool/generate_tokens.dart` both validates and generates times, curves, geometry and badge anchors. Fill in the times, ratios, offsets, contrast, random ranges, collapse thresholds and typing thresholds that the prototype has but the JSON does not list. Keep ms, ratio, logical px and 100-grid coordinates distinct. An invalid path, a duplicate name, an undefined form, or a color missing a light or dark value makes the check fail. Never edit generated output by hand or write a separate set of constants in a page.
-- [ ] `packages/pirc_ui/lib/src/motion.dart` provides one unified policy. `apps/app/lib/src/preferences.dart` and `settings/basic_pages.dart` store the local interaction preferences. Appearance data is stored with the pot in the Gateway. Settings use grouped rows, a selected check and shared switches. Menu expansion also follows the UI gate.
+- [x] Align the F documents, the necessary prototypes and their dependencies, the geometry, the representative images and the index of the five recordings with `docs/design/`. Update the README, decisions, rules and component examples. When merging tokens, compare key by key and keep the existing E calls. Add `motion`, `pot`, light and dark badge colors, 20 / 32 avatars, the 280 crop area and the 60×32 tab indicator block. State the data authorization scope and the actual storage location in the handoff index.
+  - Done: `cc859dea2`, `2893f9d40`, `58ef3b723`, `ea4201c36`.
+- [x] `packages/pirc_ui/tool/generate_tokens.dart` both validates and generates times, curves, geometry and badge anchors. Fill in the times, ratios, offsets, contrast, random ranges, collapse thresholds and typing thresholds that the prototype has but the JSON does not list. Keep ms, ratio, logical px and 100-grid coordinates distinct. An invalid path, a duplicate name, an undefined form, or a color missing a light or dark value makes the check fail. Never edit generated output by hand or write a separate set of constants in a page.
+  - Done: `ec9633928`, `350954858`.
+- [x] `packages/pirc_ui/lib/src/motion.dart` provides one unified policy. `apps/app/lib/src/preferences.dart` and `settings/basic_pages.dart` store the local interaction preferences. Appearance data is stored with the pot in the Gateway. Settings use grouped rows, a selected check and shared switches. Menu expansion also follows the UI gate.
+  - Done: `7686523e7`, `9707f5f9b`, `a3f8ce624`.
 
 | Setting                             | Default and boundary                                                                                                                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -72,12 +75,18 @@ The UX-05 layout rules apply from stage 0. When a shared control is created, app
 
 ### 4.1 Drawing, sizes and natural rhythm
 
-- [ ] Under `packages/pirc_ui/lib/src/components/`, use `avatar.dart` as the entry point, and separate the ordinary user avatar from the pot painter. The pot uses `CustomPainter`, a local `RepaintBoundary`, at most one on-demand ticker, and a bounded path cache. Avoid re-laying out the whole list on every frame, rebuilding providers, repeatedly decoding images, or a full-layer `saveLayer`.
-- [ ] 12 basic shapes (soft, circle, rounded square, capsule, cloud, flower, cookie, four-point star, hexagon, triangle, drop, rhombus), 8 special shapes (flower pot, pudding, slime, ghost, sprout, apple, gummy, cat ears), and a random shape that is the same for the same seed. First compute the usable area, eye distance and anchors. Merge the body and part outlines, then draw the outline. A stacked outline extends 2.4 outside, takes the actual background color, and does not use a shared round frame to cut a notch.
-- [ ] The long capsule has fully round ends. Eyes use a 12-point path with the same direction and start point. `eyeMorph` morphs directly in 320ms. If the target changes midway, it continues from the current path. The spiral and symbols such as the question mark and exclamation mark are drawn separately. Forms serve states and expressions. No eye-shape menu is provided.
-- [ ] Verify 20 (handoff), 28, 32 (stacking), 36, 48 and 88 logical px. At ≤32, eyes are enlarged 1.3 times and limited by the narrowest point. Eye color is picked automatically for light/dark contrast. Where an ink or grayscale color cannot be used on a dark background, first adjust the displayed brightness slightly. Use a thin outline only if it is still hard to see. Never change the stored color value. Verify that there are no seams or clipping in light and dark lists, bubbles, where badges intersect, and when ears / leaves rotate.
-- [ ] Base blink 5.6s, work blink 6.4s, breathing 2.4s, thinking 4s, replying 0.9s. Idle intervals are staggered within 4–9s, with a very low chance of a double blink. The breathing period, gaze dwell and special-action interval vary slightly. Initialize the phase per pot. Tests may pass a fixed clock and random source. Animation randomness must not change the appearance seed. It does not follow the cursor.
-- [ ] In a list, keep only the work breathing and the staggered blinking. History avatars are completely still. Special actions play only for a visible large avatar at idle. The flower pot has none. Pudding, sprout and cat ears may react once when a message is received. A group animates only the live speaker. When scrolled out of view, in a hidden tab, or with the App in the background, stop the ticker and wake-up timers. Do not rely only on dispose.
+- [x] Under `packages/pirc_ui/lib/src/components/`, use `avatar.dart` as the entry point, and separate the ordinary user avatar from the pot painter. The pot uses `CustomPainter`, a local `RepaintBoundary`, at most one on-demand ticker, and a bounded path cache. Avoid re-laying out the whole list on every frame, rebuilding providers, repeatedly decoding images, or a full-layer `saveLayer`.
+  - Done: `9c67157f4`, `6d56b3ee6`, `085ecf9d0`.
+- [x] 12 basic shapes (soft, circle, rounded square, capsule, cloud, flower, cookie, four-point star, hexagon, triangle, drop, rhombus), 8 special shapes (flower pot, pudding, slime, ghost, sprout, apple, gummy, cat ears), and a random shape that is the same for the same seed. First compute the usable area, eye distance and anchors. Merge the body and part outlines, then draw the outline. A stacked outline extends 2.4 outside, takes the actual background color, and does not use a shared round frame to cut a notch.
+  - Done: `da049789e`, `9c67157f4`, `97c2a3c14`.
+- [x] The long capsule has fully round ends. Eyes use a 12-point path with the same direction and start point. `eyeMorph` morphs directly in 320ms. If the target changes midway, it continues from the current path. The spiral and symbols such as the question mark and exclamation mark are drawn separately. Forms serve states and expressions. No eye-shape menu is provided.
+  - Done: `b51335fa6`, `9c67157f4`.
+- [x] Verify 20 (handoff), 28, 32 (stacking), 36, 48 and 88 logical px. At ≤32, eyes are enlarged 1.3 times and limited by the narrowest point. Eye color is picked automatically for light/dark contrast. Where an ink or grayscale color cannot be used on a dark background, first adjust the displayed brightness slightly. Use a thin outline only if it is still hard to see. Never change the stored color value. Verify that there are no seams or clipping in light and dark lists, bubbles, where badges intersect, and when ears / leaves rotate.
+  - Done: `967c3a036`, `9c67157f4`, `97c2a3c14`; P100: free colours keep the same contrast.
+- [x] Base blink 5.6s, work blink 6.4s, breathing 2.4s, thinking 4s, replying 0.9s. Idle intervals are staggered within 4–9s, with a very low chance of a double blink. The breathing period, gaze dwell and special-action interval vary slightly. Initialize the phase per pot. Tests may pass a fixed clock and random source. Animation randomness must not change the appearance seed. It does not follow the cursor.
+  - Done: `120e19778`.
+- [x] In a list, keep only the work breathing and the staggered blinking. History avatars are completely still. Special actions play only for a visible large avatar at idle. The flower pot has none. Pudding, sprout and cat ears may react once when a message is received. A group animates only the live speaker. When scrolled out of view, in a hidden tab, or with the App in the background, stop the ticker and wake-up timers. Do not rely only on dispose.
+  - Done: `6d56b3ee6`, `085ecf9d0`, `120e19778`.
 
 ### 4.2 State resolution (the same pot can have several things going on at once)
 
@@ -93,19 +102,25 @@ Filter by scope first. Then pick **one** primary state by priority. Only last co
 
 Nine states: idle with eyes open; received, one enlarged light hop; thinking, squinting eyes with a moving gaze; replying, rhythmic stretching; working, focused and breathing downward; waiting for you, looking upward; completed successfully, crescent eyes for 1.2s; paused, eyes closed; cannot work, grayscale with eyes closed. Completion shows briefly only when there is no higher-priority behavior, and at the end the current state is resolved again. Expired events are not queued. Client disconnection means only that data is not fresh. Stop the live performance. Never assert on its own that the pot has shut down.
 
-- [ ] **State > behavior > personality**. A question triggers "?". A failure that needs handling triggers "!". System block, pending approval, refusal and error must not be covered by a personality expression. F's 15 forms serve as an internal whitelist. Proactive types are off by default. When on, only the proactive types within the spec are allowed. Asleep and sweating are not used by default. Only the latest valid one plays, for 1–2s. A repeated event plays only once. Unknown values are ignored. An expression must never decide success, payment, authorization or a tool trigger.
-- [ ] The creature no longer stacks a green dot. Solid color / image carries at most one badge at a time, in this order: shut down > quota used up > waiting for you > typing > working > paused > group host. The group host's gold background with a white crown appears only in a group. The badge follows the shape anchor: minimum 14, ratio 34%, 1.55 times for capsule width, outer ring 2. First exclude behaviors that are no longer valid.
-- [ ] Semantics: a valid avatar reads "name, state". The three dots read "so-and-so is replying". The same state is announced only once per zone. Short expressions and decoration are skipped. For a failure, a refusal or something that needs a decision, keep a clear reason and an actionable entry. Do not rely on color or animation alone.
+- [x] **State > behavior > personality**. A question triggers "?". A failure that needs handling triggers "!". System block, pending approval, refusal and error must not be covered by a personality expression. F's 15 forms serve as an internal whitelist. Proactive types are off by default. When on, only the proactive types within the spec are allowed. Asleep and sweating are not used by default. Only the latest valid one plays, for 1–2s. A repeated event plays only once. Unknown values are ignored. An expression must never decide success, payment, authorization or a tool trigger.
+  - Done: `4c31cc575`, `d680deb0c`; M13 ticket 09 plays the "?" and the "!" in a direct chat, which were drawn but never shown.
+- [x] The creature no longer stacks a green dot. Solid color / image carries at most one badge at a time, in this order: shut down > quota used up > waiting for you > typing > working > paused > group host. The group host's gold background with a white crown appears only in a group. The badge follows the shape anchor: minimum 14, ratio 34%, 1.55 times for capsule width, outer ring 2. First exclude behaviors that are no longer valid.
+  - Done: `4c31cc575`, `ddfb1cf77`.
+- [x] Semantics: a valid avatar reads "name, state". The three dots read "so-and-so is replying". The same state is announced only once per zone. Short expressions and decoration are skipped. For a failure, a refusal or something that needs a decision, keep a clear reason and an actionable entry. Do not rely on color or animation alone.
+  - Done: `c97db5559`, `b80291ded`.
 
 ### 4.3 Appearance editing and storage
 
-- [ ] `apps/app/lib/src/chat/{pot_form,pot_draft,new_pot_screen,pot_settings_screen}.dart`: creating and settings share `PotLookForm` / `AvatarPicker` and the draft. The preview is fixed at the top and shrinks as the page scrolls down. Below it are shape pictures and color swatches that can be tapped directly. More shapes use a grid sheet in the same style. Show selection with a filled source chip, a ring around the color swatch and a highlighted shape frame, without check marks. Keep large-text labels, screen-reader names and keyboard focus. Avoid listing 20 shapes as dropdown text.
-- [ ] A new pot first staggers across 8 colors, then across shapes. Reuse only when the combinations are exhausted. Solid color keeps 5 colors. Random pairing changes only color, shape and the random-shape seed, and offers undo of the last one. Switching source keeps the draft. Cancel writes nothing. Done commits only once. If the response fails, keep the preview and the editing. On a revision conflict, fetch again first. Never overwrite silently.
-- [ ] Images keep using `platform/files.dart` to pick, replacing the direct center crop in `pot_draft.dart`. The 280 crop area has a dark mask outside, a white border, and thirds lines while dragging. Drag, two-finger pinch or scroll wheel 1–3 times, zoom about the focal point, and clamp to the edges so no white shows. Brightness −50 to +50. Support reset, change image, cancel and done. The 88 / 48 / 28 and dark-background previews share the formal painter.
+- [x] `apps/app/lib/src/chat/{pot_form,pot_draft,new_pot_screen,pot_settings_screen}.dart`: creating and settings share `PotLookForm` / `AvatarPicker` and the draft. The preview is fixed at the top and shrinks as the page scrolls down. Below it are shape pictures and color swatches that can be tapped directly. More shapes use a grid sheet in the same style. Show selection with a filled source chip, a ring around the color swatch and a highlighted shape frame, without check marks. Keep large-text labels, screen-reader names and keyboard focus. Avoid listing 20 shapes as dropdown text.
+  - Done: `64cebefaf`, `54bb63ac1`; P100 adds a free colour after the given ones.
+- [x] A new pot first staggers across 8 colors, then across shapes. Reuse only when the combinations are exhausted. Solid color keeps 5 colors. Random pairing changes only color, shape and the random-shape seed, and offers undo of the last one. Switching source keeps the draft. Cancel writes nothing. Done commits only once. If the response fails, keep the preview and the editing. On a revision conflict, fetch again first. Never overwrite silently.
+  - Done: `54bb63ac1`, `29c1bc865`; P100: random pairing and new pots stay with the given colours.
+- [x] Images keep using `platform/files.dart` to pick, replacing the direct center crop in `pot_draft.dart`. The 280 crop area has a dark mask outside, a white border, and thirds lines while dragging. Drag, two-finger pinch or scroll wheel 1–3 times, zoom about the focal point, and clamp to the edges so no white shows. Brightness −50 to +50. Support reset, change image, cancel and done. The 88 / 48 / 28 and dark-background previews share the formal painter.
       **Decided storage (P76, 2026-12-19).** One schema step. No other Gateway API or node
       protocol change, and `API_VERSION` stays 2.
+  - Done: `8e3bee4d7`, `b4583ca91`, `18840a5b4`; M13 ticket 08 uses the same editor for users and groups.
 
-- [ ] **Columns on `pots`.**
+- [x] **Columns on `pots`.**
   - `avatar_kind`: `creature`, `color` or `image`.
   - `avatar_swatch`: 1–8 for `creature` (the `palette.default` order of
     `docs/design/data/pot-avatar.json`), 1–5 for `color`.
@@ -117,7 +132,8 @@ Nine states: idle with eyes open; received, one enlarged light hop; thinking, sq
   - Groups and the user keep `avatar_color` 1–5; their range is not widened.
   - **P100** adds a free colour beside the given one: `avatar_custom_color`
     on pots, groups and the user ([M13 ticket 08](m13/issues/08-pictures-and-colours.md)).
-- [ ] **Built fresh.** Earlier pot appearances are not carried over.
+  - Done: `8efaae1ea`.
+- [x] **Built fresh.** Earlier pot appearances are not carried over.
   - The schema step drops the old pot avatar columns and releases the images they
     referred to.
   - It gives every existing pot a new default creature appearance, staggered by
@@ -125,7 +141,8 @@ Nine states: idle with eyes open; received, one enlarged light hop; thinking, sq
   - It does not touch conversations, permissions or other data.
   - New pots get the next unused colour and shape combination; combinations are
     reused only once all are taken.
-- [ ] **API.**
+  - Done: `8efaae1ea`.
+- [x] **API.**
   - Pot reads and writes carry a `profile.appearance` object: `kind`, `swatch`,
     `shape`, `seed`, and for an image `image: {original, thumbnail, centerX, centerY,
 scale, brightness}`.
@@ -134,7 +151,8 @@ scale, brightness}`.
   - A write without `appearance` keeps the stored one.
   - Writes use the existing revision check: a conflict returns the current pot, and
     the app re-reads before it edits again.
-- [ ] **Images.**
+  - Done: `8efaae1ea`, `dfac9e64d`, `18840a5b4`.
+- [x] **Images.**
   - `POST /api/images` keeps the original, at most 8 MiB and at most 4096 px on
     either side, and a 512×512 PNG thumbnail that the app renders from the original
     with the stored composition.
@@ -152,15 +170,19 @@ scale, brightness}`.
     thumbnail is a 512×512 PNG of at most 2 MiB.
   - The app sends `appearance` only to a Gateway that announces
     `features.pots.version` 2 or later.
-- [ ] **Deleted pots.**
+  - Done: `8efaae1ea`, `8e3bee4d7`, `b4583ca91`; for users and groups the app takes up to 32 MiB and sends only the thumbnail (M13 ticket 08).
+- [x] **Deleted pots.**
   - Deleting a pot keeps its name and its creature or colour appearance (`swatch`,
     `shape`, `seed`) for the history.
   - An image appearance falls back to the default creature (swatch 1, `blob`) in the
     history, and the images are released as before.
   - `pot_activity` snapshots the whole appearance instead of only the colour.
   - History and read-only views show this static identity (§4.2).
-- [ ] Check the list summary, the activity snapshot, export, archive and delete, and
+  - Done: `8efaae1ea`, `dfac9e64d`.
+- [x] Check the list summary, the activity snapshot, export, archive and delete, and
       `packages/pirc_client/lib/src/api/pots_api.dart`.
+  - Done: `8efaae1ea`, `dfac9e64d`, `18840a5b4`; there is no export yet, it comes with
+    [M13 ticket 29](m13/issues/29-export.md).
 
 ## 5. Reply lifecycle and data contract
 
@@ -182,7 +204,7 @@ scale, brightness}`.
 no node protocol change; the features are announced as `features.threadReplies`
 (version 1). The semantic names in the table above map onto it as follows.
 
-- [ ] **A reply is a `pot_wakes` row.** Each wake that a thread message causes is one
+- [x] **A reply is a `pot_wakes` row.** Each wake that a thread message causes is one
       reply round, with its own ID.
   - `GET /api/threads/{id}/replies` returns the thread's open and recently settled
     replies with a version.
@@ -194,14 +216,16 @@ no node protocol change; the features are announced as `features.threadReplies`
   - Messages get a `wake_id` column linking a pot message to its reply.
   - A reply has an expiry that the running session renews. On expiry the app clears
     the three dots and re-reads; it never shows a failure it was not told about.
-- [ ] **`replying` needs proof of output.**
+  - Done: `57352b018`, `54042353e`.
+- [x] **`replying` needs proof of output.**
   - Checked 2026-12-19: the node forwards a pot session's `message_start` and
     `message_update` events with `text_delta`, and the Gateway already subscribes
     to every event (`pots/runtime.rs`). `replying` starts at the first text delta
     after the wake was taken; thinking deltas do not count.
   - The reply is posted when the run ends, so the three dots stay until then, also
     while tools run after the first text. No fixed delay imitates typing.
-- [ ] **Stop this reply (DM only in this round).**
+  - Done: `57352b018`, `54042353e`; P101: the dots show from the moment the pot has the message.
+- [x] **Stop this reply (DM only in this round).**
   - `POST /api/threads/{thread}/replies/{id}/stop` takes the reply's version. It
     sends the existing session `stop` to the pot's session only while that reply is
     the one in flight.
@@ -215,19 +239,23 @@ no node protocol change; the features are announced as `features.threadReplies`
   - A stopped round posts no partial answer. It is marked `stopped` and the thread
     shows a one-line notice. Messages posted before the stop stay.
   - Groups get no stop action in this round.
-- [ ] **`pot.activity`** is derived only from existing work records (for example
+  - Done: `54042353e`, `8ae68df6a`.
+- [x] **`pot.activity`** is derived only from existing work records (for example
       the title of the work in progress). There is no model-written summary, and
       nothing from another thread.
-- [ ] **`pot.expression` is not built in this round** (no new pot tool). Only the
+  - Done: `d680deb0c`.
+- [x] **`pot.expression` is not built in this round** (no new pot tool). Only the
       system expressions derived from existing data play: "?" for a question
       waiting for the user and "!" for a failure that needs handling.
-- [ ] **`handoff.confirmed`.**
+  - Done: `4c31cc575`; M13 ticket 09 plays the two system expressions.
+- [x] **`handoff.confirmed`.**
   - `pot_handovers` records `thread_id` and `message_id` of the message the
     proposal came from.
   - Once applied, that message shows the handoff label.
   - A handover without a source, including earlier ones, shows no label; the app
     never guesses the message.
-- [ ] **Landed (Gateway and `pirc_client`, `57352b01..59bb846c`).** Schema 1138.
+  - Done: `f89d8522f`, `ca6747192`, `fc99783b8`.
+- [x] **Landed (Gateway and `pirc_client`, `57352b01..59bb846c`).** Schema 1138.
       `stopping` is shown while a stop is in flight. Only wakes caused by a user,
       group or pot DM message are replies; approval, reminder and review wakes are
       not. A reply expires 90 s after the last sign of life (session events renew it
@@ -235,7 +263,8 @@ no node protocol change; the features are announced as `features.threadReplies`
       replies stay listed for 10 minutes, at most 50 per thread. After a Gateway
       restart a run in progress shows `thinking` until it ends, because the first
       output is tracked in memory. The app part is still open.
-- [ ] **Landed (Gateway and `pirc_client`, `ca674719..364ede78`).** Schema 1139,
+  - Done: `57352b018`, `54042353e`, `fc02992c4`, `b80291ded`, `8ae68df6a`; the last three are the app part.
+- [x] **Landed (Gateway and `pirc_client`, `ca674719..364ede78`).** Schema 1139,
       an index on `pot_handovers(message_id)`. Each message of
       `GET /api/threads/{id}/messages` (and of a pot's `sent` view) carries
       `handovers`, the confirmed handovers made from it, so a page of older
@@ -243,21 +272,30 @@ no node protocol change; the features are announced as `features.threadReplies`
       latest 200). Announced as `features.messageHandovers` version 1;
       `ThreadMessage.handovers` and `Capabilities.messageHandovers` in
       `pirc_client`. The label itself is stage 7.
-- [ ] **Order.** Stage 4 goes first (its Gateway part landed in `8efaae1e`). The two
+  - Done: `ca6747192`, `8d652eb02`, `364ede78b`, `fc99783b8`; the last one is the label.
+- [x] **Order.** Stage 4 goes first (its Gateway part landed in `8efaae1e`). The two
       checks above were reported to the owner on 2026-12-19; stage 5 can start.
+  - Done: `8efaae1ea`, `57352b018`; both stages are built.
 
-- [ ] On first entry, reconnect and return to the foreground, first read the current snapshot and version, then apply newer state. Ignore duplicate, expired, older and other-account events. A long reply renews its validity. On expiry, clear the three dots and query the state. Never show a false failure. On disconnect, stop the loops. Leaving the page cancels the subscription. Switching account clears local state. Notifications and re-reads must follow the existing read scope.
-- [ ] `woken` is only wake-up information. `refused` keeps the reason for each one. "Received" does not play without proof. Without this capability, show only the existing messages and the real work state, and hide the unavailable stop-reply action. Never use a fixed delay to simulate received, thinking, done or handoff success.
-- [ ] In a DM, stop is offered only for a cancellable reply of this round. After it is pressed, lock that round, show stopping, and wait for the host to confirm. When finish and cancel race, the latest terminal state wins. Delivered messages stay. Unsent drafts stay. If the response is lost, only query the state and do not resend. When it cannot abort precisely, do not fall back to calling pause pot, and do not stop background work, other threads or other members of the same group.
-- [ ] Test the real Gateway flow and `FakeGateway`: A/B at the same time, two threads of the same pot, a previous round arriving late, the message arriving before the end, wake-up only with no output, refusal, disconnect, reconnect, expiry, permission revoked, repeated stop, cross-account refusal. Verify that stop acts only once and that fake-data injection does not enter the production UI.
+- [x] On first entry, reconnect and return to the foreground, first read the current snapshot and version, then apply newer state. Ignore duplicate, expired, older and other-account events. A long reply renews its validity. On expiry, clear the three dots and query the state. Never show a false failure. On disconnect, stop the loops. Leaving the page cancels the subscription. Switching account clears local state. Notifications and re-reads must follow the existing read scope.
+  - Done: `fc02992c4`.
+- [x] `woken` is only wake-up information. `refused` keeps the reason for each one. "Received" does not play without proof. Without this capability, show only the existing messages and the real work state, and hide the unavailable stop-reply action. Never use a fixed delay to simulate received, thinking, done or handoff success.
+  - Done: `fc02992c4`, `b80291ded`.
+- [x] In a DM, stop is offered only for a cancellable reply of this round. After it is pressed, lock that round, show stopping, and wait for the host to confirm. When finish and cancel race, the latest terminal state wins. Delivered messages stay. Unsent drafts stay. If the response is lost, only query the state and do not resend. When it cannot abort precisely, do not fall back to calling pause pot, and do not stop background work, other threads or other members of the same group.
+  - Done: `8ae68df6a`, `937fad4e8`; P101: the button is Send with text and Stop without.
+- [x] Test the real Gateway flow and `FakeGateway`: A/B at the same time, two threads of the same pot, a previous round arriving late, the message arriving before the end, wake-up only with no output, refusal, disconnect, reconnect, expiry, permission revoked, repeated stop, cross-account refusal. Verify that stop acts only once and that fake-data injection does not enter the production UI.
+  - Done: `fc02992c4`, `b80291ded`, `8ae68df6a`; in `thread_replies_test.dart`, `reply_indicator_test.dart` and `thread_reply_flow_test.dart`.
 
 ## 6. DMs and groups (F-06, 08, 09)
 
 ### 6.1 Entering, going back and avatar movement
 
-- [ ] `chat_list_screen.dart` → `pot_conversation_screen.dart` → `pot_profile_screen.dart` → appearance editing use the same pot identity and a visible start / end rectangle. From the list into the DM page, the page pushes in over 300ms, the page below retreats 26%, and the black scrim is 6% in light and 30% in dark. Going back takes 200ms. The avatar uses linear interpolation: 340ms enter on the way out, 260ms standard on the way back. Other levels follow the same rule.
-- [ ] `?open=` and `NoTransitionPage` do not guarantee that `Hero` is triggered. Reuse the P1-1 controller and the pane progress of `AdaptiveScaffold`. Where the durations differ, split the same timeline into segments. While dragging, it follows the finger. Draw the flight only once. Keep the size at both ends, and hide the original image and the duplicate semantics. Cancel restores the original page, the focus and the avatar. Completion commits the return only once.
-- [ ] In these cases, retract the overlay and show the correct endpoint directly: deep link, the list source scrolled out, data reordering that makes an endpoint disappear, rotation, crossing a breakpoint, very fast taps A→B, two columns side by side, or reduced motion. With no matching avatar, do not fly in from a corner. Turning off avatar movement does not affect normal page navigation.
+- [x] `chat_list_screen.dart` → `pot_conversation_screen.dart` → `pot_profile_screen.dart` → appearance editing use the same pot identity and a visible start / end rectangle. From the list into the DM page, the page pushes in over 300ms, the page below retreats 26%, and the black scrim is 6% in light and 30% in dark. Going back takes 200ms. The avatar uses linear interpolation: 340ms enter on the way out, 260ms standard on the way back. Other levels follow the same rule.
+  - Done: `9b3cdd469`, `b8b827d29`; M13 ticket 06 gives all pages the same times.
+- [x] `?open=` and `NoTransitionPage` do not guarantee that `Hero` is triggered. Reuse the P1-1 controller and the pane progress of `AdaptiveScaffold`. Where the durations differ, split the same timeline into segments. While dragging, it follows the finger. Draw the flight only once. Keep the size at both ends, and hide the original image and the duplicate semantics. Cancel restores the original page, the focus and the avatar. Completion commits the return only once.
+  - Done: `9b3cdd469`, `b8b827d29`.
+- [x] In these cases, retract the overlay and show the correct endpoint directly: deep link, the list source scrolled out, data reordering that makes an endpoint disappear, rotation, crossing a breakpoint, very fast taps A→B, two columns side by side, or reduced motion. With no matching avatar, do not fly in from a corner. Turning off avatar movement does not affect normal page navigation.
+  - Done: `9b3cdd469`, `b8b827d29`.
 
 ### 6.2 Send → three dots → reply
 
@@ -271,8 +309,10 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ### 6.3 Groups, handoff and multiple events
 
-- [ ] `group_conversation_screen.dart`, `thread_view.dart`: beside the same set of three dots, show at most three 28px avatars, stacked along their shapes. Any beyond that show as `+N`. Tapping opens a list of those currently replying, in stable join order, and keeps focus when members change. Eight replying at once shows three plus `+5`. They are in the actual order in which messages arrive, not sorted by avatar.
-- [ ] Aggregate valid reply IDs by thread + pot. A first join pops in over 360ms. Removal happens only when the last round ends, with 200ms to fill the gap. The same pot sending repeatedly does not bounce repeatedly. A pot that is only woken, refused, or simply doing work does not join. When someone replies and others are still replying, keep the three dots. Remove them only when the last one finishes. `@所有人` (@everyone) keeps the existing routing and visible scope.
+- [x] `group_conversation_screen.dart`, `thread_view.dart`: beside the same set of three dots, show at most three 28px avatars, stacked along their shapes. Any beyond that show as `+N`. Tapping opens a list of those currently replying, in stable join order, and keeps focus when members change. Eight replying at once shows three plus `+5`. They are in the actual order in which messages arrive, not sorted by avatar.
+  - Done: `b80291ded`.
+- [x] Aggregate valid reply IDs by thread + pot. A first join pops in over 360ms. Removal happens only when the last round ends, with 200ms to fill the gap. The same pot sending repeatedly does not bounce repeatedly. A pot that is only woken, refused, or simply doing work does not join. When someone replies and others are still replying, keep the three dots. Remove them only when the last one finishes. `@所有人` (@everyone) keeps the existing routing and visible scope.
+  - Done: `b80291ded`.
 
 **Stage 7 frontend carryover — work cards and handoff.** Implemented in Stage 7; final acceptance is with the owner.
 
@@ -286,10 +326,14 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ### 7.1 Scope and first-round thresholds
 
-- [ ] DMs, groups, own messages and pot messages, and the read-only view apply the same rule. A work conversation keeps the document layout and uses the same expand / collapse behavior at the body layer, without a chat bubble. Test together the text and rich text / mentions of `packages/pirc_ui/lib/src/components/bubble.dart` and the custom path of `ThreadMessageList.bubbleOf`. `work/timeline.dart` connects to the document blocks.
-- [ ] Decide by the **actual content width, font, font scale and layout height**, not by character count. In the first round, the plain-text limit is 12 whole visual lines, and also 50% of the stable visible height of the conversation. Take the smaller of the two. Keep at least 3 lines. The preview ends on a whole line. When the text does not exceed the limit, show no control. The height baseline excludes interference from the keyboard, banners and toasts appearing and leaving, and the input box suddenly growing taller, so that opening the keyboard does not cause a collapse.
-- [ ] Code, tables, images and multi-paragraph documents are presented by whole block, using the same height budget. If the first block is already too tall, show a bounded block preview and an entry to the full text. After expanding, keep the original horizontal scrolling, copy or open abilities. Do not split Markdown source. Do not break emoji, links or `@` marks. The current plain-text path is not forced to introduce a new parser because of this.
-- [ ] The limit applies to the **message body**. The author, time, trust mark, handoff label, attachment actions, work result summary, errors, confirm / refuse, approval deadline, stop and check state always stay outside. Approval content, risk scope and required reasons must not be folded away.
+- [x] DMs, groups, own messages and pot messages, and the read-only view apply the same rule. A work conversation keeps the document layout and uses the same expand / collapse behavior at the body layer, without a chat bubble. Test together the text and rich text / mentions of `packages/pirc_ui/lib/src/components/bubble.dart` and the custom path of `ThreadMessageList.bubbleOf`. `work/timeline.dart` connects to the document blocks.
+  - Done: `c6506c5f2`, `de99513a0`, `a7b1c8aac`.
+- [x] Decide by the **actual content width, font, font scale and layout height**, not by character count. In the first round, the plain-text limit is 12 whole visual lines, and also 50% of the stable visible height of the conversation. Take the smaller of the two. Keep at least 3 lines. The preview ends on a whole line. When the text does not exceed the limit, show no control. The height baseline excludes interference from the keyboard, banners and toasts appearing and leaving, and the input box suddenly growing taller, so that opening the keyboard does not cause a collapse.
+  - Done: `c6506c5f2`.
+- [x] Code, tables, images and multi-paragraph documents are presented by whole block, using the same height budget. If the first block is already too tall, show a bounded block preview and an entry to the full text. After expanding, keep the original horizontal scrolling, copy or open abilities. Do not split Markdown source. Do not break emoji, links or `@` marks. The current plain-text path is not forced to introduce a new parser because of this.
+  - Done: `c6506c5f2`, `de99513a0`.
+- [x] The limit applies to the **message body**. The author, time, trust mark, handoff label, attachment actions, work result summary, errors, confirm / refuse, approval deadline, stop and check state always stay outside. Approval content, risk scope and required reasons must not be folded away.
+  - Done: `c6506c5f2`, `a7b1c8aac`.
 
 ### 7.2 Expand / collapse, selection and performance
 
@@ -413,6 +457,7 @@ Gateway and account; the existing on-device draft storage follows P80.
 - [x] A shared light haptic entry. Give feedback only when a segmented value changes, a switch is toggled, a long press opens a menu, a drag threshold is crossed (once), an important confirmation succeeds, or there is an explicit invalid / refusal. Do not stack it when the system already gives feedback. Swiping back and forth does not buzz continuously. A cancel does not report success. A message arriving, background completion, character-by-character display and ordinary typing do not buzz. Test off, unsupported, and the count per valid action.
 - [x] A long press, right-click or keyboard menu opens near the bubble. Keep the selected message at its original scale and position, with a restrained scrim. Tapping outside or Esc closes it in place and restores focus. Provide copy whole message, select text, code block copy, and share where available. Coordinate with native selection, links, horizontal scrolling and swipe-back. On mobile with too little space, use the pirc sheet. On desktop, use an anchored menu. Do not show the default toolbar skin.
 - [ ] Quoting a specific message is evaluated separately for data association, deletion and permissions. Until it is supported, do not place a fake button.
+  - Open: moved to [M13 ticket 19](m13/issues/19-quote-reply.md).
 
 ### Search, tabs and four widths
 
@@ -802,10 +847,11 @@ M11's v2-only cutover is a separate dependency; until then keep v1 and optional 
 
 ### 11.4 Acceptance
 
-- [ ] Stage 1 pre-G1: existing pairing surface styled only (controls, fields, notices, keyboard fit)
+- [x] Stage 1 pre-G1: existing pairing surface styled only (controls, fields, notices, keyboard fit)
       under UI gate/P0-2d; existing v1/optional v2/approval behaviors, widget keys, protocols/gates and
       P1-1e pairing route exemption unchanged; existing tests and light/dark/locale/keyboard-resize goldens
       reviewed.
+  - Done: `d1918800d`.
 - [x] Stage 2b post-G1 (owner-accepted 2026-12-18, owner-attested): first native launch welcome only, re-pair direct, deep links skip
       intro and require explicit confirmation without auto-pairing or token leaks; preferences sheet
       defaults/applies; coherent one-primary pairing with scanner/manual inline expansion preserving input,
