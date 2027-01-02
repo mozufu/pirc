@@ -34,9 +34,13 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - With very large text on a phone held sideways, the keyboard no longer covers Send in Work: the title bar steps aside while you type.
 - A long answer that you open while it is being written stays open when it is finished.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
+- **How long a pot answers** is a setting of each pot: **Short**, **Normal** or **Detailed**, under **Look and personality**. Every pot starts with **Short**.
+- **Reply language.** **Settings → General → Replies** chooses the language pots and agents write to you in: that of the app, which is the default, Traditional Chinese or English. Each user has their own. When you write in another language or ask for one, they use that.
 
 ### Changed
 
+- Pots answer as people do in a chat: the result first, and separate things in separate short messages, which arrive as they are written. One reply sends one notification, however many messages it has, also when a pot writes to you by itself.
+- The reply language replaces **Agents' questions**. What you chose there is kept.
 - A pot that you remove for good takes its direct conversation with it. It used to stay as a read-only conversation. Its messages in groups stay, with its name and look.
 - **Removing a project frees its place on the host**, which has 200. Until now it was only hidden and went on counting. Its folder, files and conversations stay, and adding the same folder again brings it back as it was. If something still runs there the app says what. A host that is away is waited for, which the menu shows under **Hosts**. Projects you removed before count no longer either once the host has this version.
 - The form for a new project lists only hosts that take projects, and asks for none when there is one. Without any it says how to add one.

@@ -1,6 +1,6 @@
 # 18 Pots answer like an assistant, in the user's language
 
-Status: ready-for-agent
+Status: ready-for-human
 
 Blocked by: 01
 
@@ -34,3 +34,21 @@ user writes in it or asks for it.
 
 **Done when.** Tests for the default, a set language and the change of the setting; the
 old value is carried over.
+
+## Comments
+
+2027-01-02. Both problems are built; Gateway schema 1155 (`pots/answers.sql`).
+
+- **Length.** `profile.answerLength` of a pot, announced as `potAnswerLength`; the
+  prompt gets it with `pot.context` before each round. `message_send` without a target
+  posts to the conversation the pot was woken from.
+- **Notifications.** One for each round, with the final answer, or with the last message
+  the pot wrote to the user when the round ends without one. A review, a reminder or an
+  event in which a pot writes to the user therefore notifies too; it did not before.
+- **Language.** A table of its own for each user, with the language of their app, which
+  the app reports the first time and when it changes on that device. Nodes get the
+  languages of the users with the model catalog and give each agent that of its user;
+  Claude Code and Antigravity get it with their instructions. Agents in Work keep what
+  they started with, so the prompt of a running conversation does not change.
+- **Left for the owner.** The trial with a real model on ten fixed questions, which needs
+  the owner's yes to the requests, and the tone.

@@ -106,10 +106,11 @@ starting the daemon.
 
 ## Agent preferences
 
-`GET /api/agent-preferences` returns `questionLanguage` and
-`compactionPercent`. `PUT` changes either or both; omitted fields keep their
-values. The Gateway saves them in `$PIRC_STATE_DIR/agent-preferences.json`
-and includes non-default choices in the model catalog for new agent starts.
+`GET /api/agent-preferences` returns the language of replies, each user's
+own and kept in the Gateway's database, and `compactionPercent`, one value
+for all users in `$PIRC_STATE_DIR/agent-preferences.json`. `PUT` changes any
+of them; omitted fields keep their values. Choices other than the defaults go
+to nodes with the model catalog, for new agent starts.
 See the [API reference](../development/gateway-and-node.md) for values and
 feature versions.
 
