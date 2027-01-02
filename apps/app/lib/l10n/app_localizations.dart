@@ -16159,6 +16159,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Antigravity: {input} input tokens ({cached} from its cache), {output} output tokens.'**
   String antigravityUsage(String input, String cached, String output);
+
+  /// Title of the sheet a tap on a link in a message opens.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this link?'**
+  String get linkOpenTitle;
+
+  /// Opens the address in the browser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get linkOpen;
+
+  /// Copies the address of a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy address'**
+  String get linkCopy;
+
+  /// Title for a link to an address the app does not open from a message.
+  ///
+  /// In en, this message translates to:
+  /// **'This link cannot be opened here'**
+  String get linkRefusedTitle;
+
+  /// Shown for a site name with letters outside a to z.
+  ///
+  /// In en, this message translates to:
+  /// **'This address has letters that can look like others. Open it only if you know the site.'**
+  String get linkLookalike;
+
+  /// Shown when no browser could be opened.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser did not open. You can copy the address.'**
+  String get linkFailed;
 }
 
 class _AppLocalizationsDelegate

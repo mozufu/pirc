@@ -5739,5 +5739,29 @@
         "type": "String"
       }
     }
+  },
+  "linkOpenTitle": "Open this link?",
+  "@linkOpenTitle": {
+    "description": "Title of the sheet a tap on a link in a message opens."
+  },
+  "linkOpen": "Open",
+  "@linkOpen": {
+    "description": "Opens the address in the browser."
+  },
+  "linkCopy": "Copy address",
+  "@linkCopy": {
+    "description": "Copies the address of a link."
+  },
+  "linkRefusedTitle": "This link cannot be opened here",
+  "@linkRefusedTitle": {
+    "description": "Title for a link to an address the app does not open from a message."
+  },
+  "linkLookalike": "This address has letters that can look like others. Open it only if you know the site.",
+  "@linkLookalike": {
+    "description": "Shown for a site name with letters outside a to z."
+  },
+  "linkFailed": "The browser did not open. You can copy the address.",
+  "@linkFailed": {
+    "description": "Shown when no browser could be opened."
   }
 }

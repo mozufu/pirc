@@ -12,6 +12,7 @@ import 'message_pictures.dart';
 import 'message_reveal.dart';
 import 'message_search.dart';
 import 'reading_account.dart';
+import 'open_link.dart';
 import 'scripts_note.dart';
 import 'copy.dart';
 
@@ -347,6 +348,8 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
     return lines * lineHeight;
   }
 
+  void _onLink(String href) => askToOpenLink(context, href);
+
   void _toggle(bool expanded) {
     _reveal.finish();
     if (!expanded) {
@@ -449,6 +452,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
               compact: widget.compact,
               chat: widget.chat,
               alignment: widget.alignment,
+              onLink: _onLink,
             ),
           )
         : NativeMarkdown(
@@ -460,6 +464,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody>
             compact: widget.compact,
             chat: widget.chat,
             alignment: widget.alignment,
+            onLink: _onLink,
             previewMaxHeight: budget,
             onPreviewOverflowChanged: _onPreviewOverflow,
           );

@@ -12,6 +12,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../conversation_card_layout.dart';
 import '../message_share.dart';
+import '../open_link.dart';
 import '../scripts_note.dart';
 import 'artifacts.dart';
 import 'session_controller.dart';
@@ -435,6 +436,7 @@ class _Body extends StatelessWidget {
             NativeMarkdown(
               source: artifact.content,
               streaming: artifact.status == 'generating',
+              onLink: (href) => askToOpenLink(context, href),
             ),
           ],
         );
@@ -483,7 +485,10 @@ class _Body extends StatelessWidget {
             if (NativeMarkdown.holdsScripts(artifact.content) ||
                 NativeMarkdown.holdsScripts(artifact.summary))
               const ScriptsNote(),
-            NativeMarkdown(source: shown),
+            NativeMarkdown(
+              source: shown,
+              onLink: (href) => askToOpenLink(context, href),
+            ),
           ],
         );
     }

@@ -9711,4 +9711,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String antigravityUsage(String input, String cached, String output) {
     return 'Antigravity：輸入 $input 個 token（其中 $cached 個來自快取），輸出 $output 個 token。';
   }
+
+  @override
+  String get linkOpenTitle => '要開啟這個連結嗎？';
+
+  @override
+  String get linkOpen => '開啟';
+
+  @override
+  String get linkCopy => '複製網址';
+
+  @override
+  String get linkRefusedTitle => '這個連結不能在這裡開啟';
+
+  @override
+  String get linkLookalike => '這個網址含有容易混淆的字母，確定認得這個網站再開啟。';
+
+  @override
+  String get linkFailed => '沒有成功開啟瀏覽器，可以改成複製網址。';
 }

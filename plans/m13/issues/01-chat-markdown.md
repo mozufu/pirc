@@ -55,7 +55,7 @@ semantics test, and the reading position stays after both.
 - An SVG lies on white paper in both themes. Simple rules of a `<style>` inside it are
   applied; the drawing library ignores them, which would leave everything black.
 - An `<svg>` in the middle of a sentence is text in a chat and stays a bare picture in Work.
-- Not changed: a tap on a link in a message opens nothing (`plans/client.md`); whether it
+- Not changed here, decided later in [35](35-open-links.md): a tap on a link in a message opens nothing (`plans/client.md`); whether it
   should open the browser is for the owner to decide. Numbers of a list stand close to
   their text, in Work as before.
 

@@ -10000,4 +10000,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String antigravityUsage(String input, String cached, String output) {
     return 'Antigravity: $input input tokens ($cached from its cache), $output output tokens.';
   }
+
+  @override
+  String get linkOpenTitle => 'Open this link?';
+
+  @override
+  String get linkOpen => 'Open';
+
+  @override
+  String get linkCopy => 'Copy address';
+
+  @override
+  String get linkRefusedTitle => 'This link cannot be opened here';
+
+  @override
+  String get linkLookalike =>
+      'This address has letters that can look like others. Open it only if you know the site.';
+
+  @override
+  String get linkFailed =>
+      'The browser did not open. You can copy the address.';
 }

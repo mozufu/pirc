@@ -298,9 +298,11 @@ built and tested, and nothing in the app opens it.
 anything by itself. A remote image placeholder shows the alternative text
 when present and the address (shortened if long); inline `data:` images
 display. In a chat HTML shows as text and an image as its description and
-address, so nothing there loads even by a tap. Ordinary message links do not
-navigate. Message forms can validate
-input but cannot submit it. The renderer draws supported Mermaid blocks
+address, so nothing there loads even by a tap. A tap on a link shows its whole
+address first, and only **Open** there hands it to the browser
+([M13 ticket 35](m13/issues/35-open-links.md)); only `http` and `https` addresses that
+are not the Gateway's own can be opened. Message forms can validate input but cannot
+submit it. The renderer draws supported Mermaid blocks
 with Flutter; unsupported input can fall back to source. A complete `svg` block,
 or an `<svg>` on lines of its own, is a still picture, on paper only where it could
 not be read on the theme; scripts, embedded pictures and every address outside the

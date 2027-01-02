@@ -2713,5 +2713,11 @@
   "antigravityRefusedSettings": "它會修改 Antigravity 不經詢問就載入的設定",
   "antigravityRefusedUnoffered": "Antigravity 對話不提供這個工具",
   "antigravityRefusedMode": "這個工作區的模式不允許",
-  "antigravityUsage": "Antigravity：輸入 {input} 個 token（其中 {cached} 個來自快取），輸出 {output} 個 token。"
+  "antigravityUsage": "Antigravity：輸入 {input} 個 token（其中 {cached} 個來自快取），輸出 {output} 個 token。",
+  "linkOpenTitle": "要開啟這個連結嗎？",
+  "linkOpen": "開啟",
+  "linkCopy": "複製網址",
+  "linkRefusedTitle": "這個連結不能在這裡開啟",
+  "linkLookalike": "這個網址含有容易混淆的字母，確定認得這個網站再開啟。",
+  "linkFailed": "沒有成功開啟瀏覽器，可以改成複製網址。"
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show GestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
@@ -233,7 +234,11 @@ class Bubble extends StatefulWidget {
   }
 
   /// An address in the user's own text.
-  static TextSpan link(BuildContext context, String text) {
+  static TextSpan link(
+    BuildContext context,
+    String text, {
+    GestureRecognizer? recognizer,
+  }) {
     final colors = PircColorTokens.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final color = colors[dark ? 'accent.onSoft' : 'accent.pressed'];
@@ -244,6 +249,7 @@ class Bubble extends StatefulWidget {
         decoration: TextDecoration.underline,
         decorationColor: color.withValues(alpha: .35),
       ),
+      recognizer: recognizer,
     );
   }
 

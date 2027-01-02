@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'open_link.dart';
+
 final _address = RegExp(r'https?://[^\s<>"，。、；：！？）」』】]+');
 final _trailing = RegExp(r'''[.,;:!?'*_~]+$''');
 
 /// The user's own words with the addresses in them drawn as links, as the
-/// answers draw theirs. Like those they do not open.
+/// answers draw theirs. A tap asks before one opens.
 Object linkedText(BuildContext context, String text) {
   final spans = <InlineSpan>[];
   var end = 0;
@@ -23,7 +25,9 @@ Object linkedText(BuildContext context, String text) {
       spans.add(TextSpan(text: text.substring(end, match.start)));
     }
     end = match.start + address.length;
-    spans.add(Bubble.link(context, address));
+    spans.add(
+      Bubble.link(context, address, recognizer: linkTap(context, address)),
+    );
   }
   if (spans.isEmpty) return text;
   if (end < text.length) spans.add(TextSpan(text: text.substring(end)));
