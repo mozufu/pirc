@@ -690,6 +690,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                 for (final a in attachments)
                                   if (a.id != id) a,
                               ]),
+                              onReplaced: (id, next) => _setAttachments(
+                                attachmentsWith(_attachments, id, next),
+                              ),
                             ),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.center,

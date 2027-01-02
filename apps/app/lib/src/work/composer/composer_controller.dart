@@ -538,6 +538,13 @@ class ComposerController extends Notifier<ComposerState> {
     state = state.copyWith(attachments: next);
   }
 
+  /// [id] was edited, or its original brought back.
+  void replaceAttachment(String id, PendingAttachment edited) {
+    final next = attachmentsWith(state.attachments, id, edited);
+    _drafts.setAttachments(sessionId, next);
+    state = state.copyWith(attachments: next);
+  }
+
   /// Sends the draft: a `prompt` when idle, `steer` or `follow_up` while a
   /// run is active. Sending takes control; [confirmTakeover] asks first when
   /// another client acted in this session within the last 30 seconds.

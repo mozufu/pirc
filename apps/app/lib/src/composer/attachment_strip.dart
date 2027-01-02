@@ -12,6 +12,8 @@ import '../format.dart';
 import '../work/composer/attachments.dart';
 import 'composer_input.dart';
 import 'image_viewer.dart';
+import 'picture_edit.dart';
+import 'picture_editor.dart';
 
 /// The height of a tile, and of one in a short window.
 const attachmentTileHeight = 104.0;
@@ -47,11 +49,15 @@ class ComposerAttachmentRow extends StatefulWidget {
     super.key,
     required this.attachments,
     required this.onDeleted,
+    required this.onReplaced,
     this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 0),
   });
 
   final List<PendingAttachment> attachments;
   final ValueChanged<String> onDeleted;
+
+  /// The file with the given ID was edited, or its original brought back.
+  final void Function(String id, PendingAttachment next) onReplaced;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -71,16 +77,49 @@ class _ComposerAttachmentRowState extends State<ComposerAttachmentRow> {
 
   void _open(PendingAttachment tapped) {
     final l10n = AppLocalizations.of(context);
-    final images = [
+    ViewerImage shown(PendingAttachment a) =>
+        ViewerImage(id: a.id, bytes: a.bytes, name: a.name);
+    final pictures = {
       for (final a in widget.attachments)
-        if (_isPicture(a) && !_unreadable.contains(a.id))
-          ViewerImage(id: a.id, bytes: a.bytes, name: a.name),
-    ];
+        if (_isPicture(a) && !_unreadable.contains(a.id)) a.id: a,
+    };
+    final images = [for (final a in pictures.values) shown(a)];
+    ViewerImage? put(ViewerImage image, PendingAttachment next) {
+      if (!mounted) return null;
+      widget.onReplaced(image.id as String, next);
+      pictures[next.id] = next;
+      return shown(next);
+    }
+
     showImageViewer(
       context,
       images: images,
       initial: images.indexWhere((image) => image.id == tapped.id),
       actions: [
+        ViewerAction.replace(
+          icon: LucideIcons.history,
+          label: l10n.pictureRestore,
+          appliesTo: (image) => pictures[image.id]?.original != null,
+          replace: (_, image) async =>
+              put(image, pictures[image.id]!.restored()),
+        ),
+        ViewerAction.replace(
+          icon: LucideIcons.pencil,
+          label: l10n.pictureEdit,
+          // Editing would keep only the first picture of a moving one.
+          appliesTo: (image) => !isMovingPicture(image.bytes!),
+          replace: (context, image) async {
+            final picture = pictures[image.id]!;
+            final original = picture.original;
+            final edited = await editPicture(
+              context,
+              bytes: original?.bytes ?? picture.bytes,
+              mimeType: original?.mimeType ?? picture.mimeType,
+              edit: original?.edit ?? PictureEdit.none,
+            );
+            return edited == null ? null : put(image, picture.withEdit(edited));
+          },
+        ),
         ViewerAction(
           icon: LucideIcons.trash2,
           label: l10n.imageViewerRemove,
@@ -102,7 +141,9 @@ class _ComposerAttachmentRowState extends State<ComposerAttachmentRow> {
     final ids = {for (final a in widget.attachments) a.id};
     final added = ids.difference(_known);
     _known = ids;
-    if (added.isNotEmpty) {
+    // An edited picture took the place of another: the strip stays.
+    if (added.isNotEmpty &&
+        widget.attachments.length > oldWidget.attachments.length) {
       _following = true;
       _showEnd();
     }

@@ -56,6 +56,10 @@ class _Row {
               removed.add(id);
               attachments.removeWhere((a) => a.id == id);
             }),
+            onReplaced: (id, next) => setState(() {
+              final at = attachments.indexWhere((a) => a.id == id);
+              attachments[at] = next;
+            }),
           ),
         ),
       ),

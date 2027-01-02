@@ -508,6 +508,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 onTake: _take,
                 onDraftChanged: actions.setDraft,
                 onRemoveAttachment: actions.removeAttachment,
+                onReplaceAttachment: actions.replaceAttachment,
                 onOpenModel: _openModel,
                 onSend: _sendFromCard,
                 onSubmitKeyboard: _submitFromKeyboard,
@@ -555,6 +556,7 @@ class _WorkComposerCard extends StatefulWidget {
     required this.onTake,
     required this.onDraftChanged,
     required this.onRemoveAttachment,
+    required this.onReplaceAttachment,
     required this.onOpenModel,
     required this.onSend,
     required this.onSubmitKeyboard,
@@ -588,6 +590,7 @@ class _WorkComposerCard extends StatefulWidget {
   final void Function(FilePick pick) onTake;
   final ValueChanged<String> onDraftChanged;
   final ValueChanged<String> onRemoveAttachment;
+  final void Function(String id, PendingAttachment next) onReplaceAttachment;
   final Future<void> Function() onOpenModel;
   final void Function(SendWhen? when) onSend;
   final VoidCallback onSubmitKeyboard;
@@ -918,6 +921,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               ComposerAttachmentRow(
                 attachments: widget.attachments,
                 onDeleted: widget.onRemoveAttachment,
+                onReplaced: widget.onReplaceAttachment,
               ),
               fieldRow,
               if (expanded)

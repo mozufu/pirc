@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../render_bridge.dart';
+import 'picture_edit.dart';
 
 /// A picture the viewer shows. [id] tells it from the others in the list.
 @immutable
@@ -45,16 +46,37 @@ class ViewerAction {
   const ViewerAction({
     required this.icon,
     required this.label,
-    required this.onSelected,
+    required bool Function(ViewerImage image) this.onSelected,
     this.removesImage = false,
-  });
+  }) : replace = null,
+       appliesTo = null;
+
+  /// One that puts another picture in the place of the one on screen.
+  const ViewerAction.replace({
+    required this.icon,
+    required this.label,
+    required Future<ViewerImage?> Function(
+      BuildContext context,
+      ViewerImage image,
+    )
+    this.replace,
+    this.appliesTo,
+  }) : onSelected = null,
+       removesImage = false;
 
   final IconData icon;
   final String label;
 
   /// Returns false when what the pictures came from is gone: the viewer then
   /// closes.
-  final bool Function(ViewerImage image) onSelected;
+  final bool Function(ViewerImage image)? onSelected;
+
+  /// Returns the picture to show instead, or null to keep this one.
+  final Future<ViewerImage?> Function(BuildContext context, ViewerImage image)?
+  replace;
+
+  /// The pictures that have the action; null for all of them.
+  final bool Function(ViewerImage image)? appliesTo;
 
   /// The picture leaves the viewer once [onSelected] ran.
   final bool removesImage;
@@ -146,9 +168,19 @@ class _ImageViewerState extends State<_ImageViewer> {
     }
   }
 
-  void _run(ViewerAction action) {
+  Future<void> _run(ViewerAction action) async {
     final image = _images[_index];
-    if (!action.onSelected(image)) {
+    if (action.replace case final replace?) {
+      final next = await replace(context, image);
+      final at = _images.indexOf(image);
+      if (next == null || at < 0 || !mounted) return;
+      setState(() {
+        _images[at] = next;
+        if (at == _index) _zoomed = false;
+      });
+      return;
+    }
+    if (!action.onSelected!(image)) {
       _close();
       return;
     }
@@ -247,11 +279,12 @@ class _ImageViewerState extends State<_ImageViewer> {
                                 setState(() => _showsSource = !_showsSource),
                           ),
                         for (final action in widget.actions)
-                          IconButton(
-                            tooltip: action.label,
-                            icon: Icon(action.icon),
-                            onPressed: () => _run(action),
-                          ),
+                          if (action.appliesTo?.call(image) ?? true)
+                            IconButton(
+                              tooltip: action.label,
+                              icon: Icon(action.icon),
+                              onPressed: () => _run(action),
+                            ),
                         const SizedBox(width: PircSpacing.stackXs),
                       ],
                     ),
@@ -396,8 +429,15 @@ class _ZoomableImageState extends State<_ZoomableImage> {
                 child: Center(child: Builder(builder: builder)),
               ),
             ),
-            ViewerImage(:final bytes, :final name) => Image.memory(
-              bytes!,
+            // No larger than the screen can use when it is zoomed: a photo of
+            // many megapixels would fill the memory.
+            ViewerImage(:final bytes, :final name) => Image(
+              image: ResizeImage(
+                MemoryImage(bytes!),
+                width: pictureEditMaxSide,
+                height: pictureEditMaxSide,
+                policy: ResizeImagePolicy.fit,
+              ),
               fit: BoxFit.contain,
               semanticLabel: name,
               errorBuilder: (context, _, _) => Center(

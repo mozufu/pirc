@@ -583,6 +583,7 @@ void main() {
                 child: ComposerAttachmentRow(
                   attachments: attachments,
                   onDeleted: removed.add,
+                  onReplaced: (_, _) {},
                   padding: const EdgeInsets.all(8),
                 ),
               ),
@@ -649,6 +650,7 @@ void main() {
             child: ComposerAttachmentRow(
               attachments: attachments,
               onDeleted: (_) {},
+              onReplaced: (_, _) {},
             ),
           ),
         ),

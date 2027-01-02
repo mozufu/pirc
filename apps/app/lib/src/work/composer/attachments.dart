@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../../composer/picture_edit.dart';
 import '../../platform/files.dart';
 
 /// How much of a file has been sent, in percent. An empty file is complete.
@@ -19,6 +20,7 @@ class PendingAttachment {
     required this.mimeType,
     required this.bytes,
     this.uploadId,
+    this.original,
   });
 
   final String id;
@@ -30,6 +32,47 @@ class PendingAttachment {
   /// there are no [bytes] and nothing to upload.
   final String? uploadId;
 
+  /// The picture this one was made from. It stays on this device, until the
+  /// message is sent.
+  final PictureOriginal? original;
+
+  /// This picture with [edited] done to it. It is a file of its own: it has a
+  /// new [id], so a copy that was already stored is not sent in its place.
+  PendingAttachment withEdit(EditedPicture edited) {
+    final from =
+        original ??
+        PictureOriginal(
+          name: name,
+          mimeType: mimeType,
+          bytes: bytes,
+          edit: PictureEdit.none,
+        );
+    final file = edited.file;
+    if (file == null) return _restored(from);
+    return PendingAttachment(
+      id: randomId(),
+      name: pictureFileName(from.name, file.mimeType),
+      mimeType: file.mimeType,
+      bytes: file.bytes,
+      original: PictureOriginal(
+        name: from.name,
+        mimeType: from.mimeType,
+        bytes: from.bytes,
+        edit: edited.edit,
+      ),
+    );
+  }
+
+  /// The picture as it was picked.
+  PendingAttachment restored() => _restored(original!);
+
+  static PendingAttachment _restored(PictureOriginal from) => PendingAttachment(
+    id: randomId(),
+    name: from.name,
+    mimeType: from.mimeType,
+    bytes: from.bytes,
+  );
+
   /// As a first-send declaration (with its SHA-256).
   SubmissionAttachment get declaration => SubmissionAttachment(
     id: id,
@@ -39,6 +82,33 @@ class PendingAttachment {
     sha256: sha256.convert(bytes).toString(),
   );
 }
+
+/// The picture an edited one was made from, and the steps that were done.
+@immutable
+class PictureOriginal {
+  const PictureOriginal({
+    required this.name,
+    required this.mimeType,
+    required this.bytes,
+    required this.edit,
+  });
+
+  final String name;
+  final String mimeType;
+  final Uint8List bytes;
+  final PictureEdit edit;
+}
+
+/// [list] with [next] in the place of the file [id]. A file that is gone, such
+/// as one that was sent in the meantime, does not come back.
+List<PendingAttachment> attachmentsWith(
+  List<PendingAttachment> list,
+  String id,
+  PendingAttachment next,
+) => [
+  for (final a in list)
+    if (a.id == id) next else a,
+];
 
 /// What a pick, a paste or a drop gives: the files to add, and the files
 /// that were not read (too large, too many or unreadable).
