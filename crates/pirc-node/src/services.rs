@@ -84,6 +84,7 @@ pub struct Services {
     pub(crate) host_commands: Arc<crate::host_commands::Commands>,
     pub(crate) execution_drains: Arc<crate::execution_fences::Drains>,
     // panels
+    pub archives: crate::panels::outgoing::Archives,
     pub terminals: Terminals,
     pub streams: Streams,
     pub mirror: MemoryMirror,
@@ -394,6 +395,7 @@ impl Services {
         let recovery_roots =
             crate::checkpoints::continuation::roots(&db.lock()).map_err(|e| e.startup_text())?;
         let command_domains = crate::command_domains::CommandDomains::open(&config.state_dir);
+        let archives = crate::panels::outgoing::Archives::new(&config.state_dir);
         let node = Arc::new_cyclic(|weak: &WeakNode| {
             let browser: Arc<dyn BrowserService> = Arc::new(crate::browser::tracked::Tracked::new(
                 weak.clone(),
@@ -424,6 +426,7 @@ impl Services {
                 execution_drains: Arc::default(),
                 host_commands: Arc::default(),
                 incarnation: crate::util::uuid(),
+                archives,
                 terminals: Terminals::new(weak.clone()),
                 streams: Streams::new(weak.clone()),
                 mirror: MemoryMirror::new(weak.clone()),
@@ -482,6 +485,7 @@ impl Services {
             scopes.close_all();
         }
         self.streams.close_all();
+        self.archives.close();
         self.agent_gateway.disconnect();
         self.reader.disconnect();
         self.mirror.disconnect();

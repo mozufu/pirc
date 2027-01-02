@@ -22,6 +22,8 @@ base64 = "0.22"
 # Chromium's CDP pipe on its fds 3/4 (browser/engine/launch.rs), without
 # unsafe code of our own.
 command-fds = { version = "0.3", features = ["tokio"] }
+# A folder saved on another device is one zip (panels/zip.rs).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
 indexmap.workspace = true

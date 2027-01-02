@@ -90,6 +90,13 @@ pub const ADD_FOLDER_NOTE: &str =
 pub const INVALID_NODE_CREDENTIALS_CLOSE: u16 = 4401;
 /// Largest WebSocket frame on the node link.
 pub const NODE_FRAME_MAX_BYTES: usize = 16_777_216;
+/// The largest file of a conversation (P91).
+pub const FILE_MAX_BYTES: u64 = 100 * 1024 * 1024;
+/// A larger file than one request may carry travels in pieces of this many
+/// bytes, up and down, so that neither side holds it whole.
+pub const FILE_PIECE_BYTES: usize = 1024 * 1024;
+/// What the files of a folder saved as one zip may have together (P91).
+pub const FOLDER_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 /// Browser recordings cross the node link in base64 chunks of this many bytes.
 pub const RECORDING_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 /// The identity header of a request replayed on a node's router; set only by

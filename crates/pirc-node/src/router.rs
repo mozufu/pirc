@@ -454,7 +454,15 @@ impl Router {
                 })),
             );
         };
-        let body = match request_body(&request, node.config.upload_max_bytes) {
+        // A piece of a file is taken whatever one request may upload.
+        let limit = match route.pattern {
+            pattern if PIECES.contains(&pattern) => node
+                .config
+                .upload_max_bytes
+                .max(pirc_protocol::FILE_PIECE_BYTES),
+            _ => node.config.upload_max_bytes,
+        };
+        let body = match request_body(&request, limit) {
             Ok(body) => body,
             Err(error) => return error_reply(&error),
         };
@@ -533,6 +541,12 @@ impl Route {
         })
     }
 }
+
+/// The routes that take a file in pieces.
+const PIECES: [&str; 2] = [
+    "/api/sessions/:id/transfers/:transfer",
+    "/api/session-creations/:id/attachments/:attachment",
+];
 
 fn reply(status: u16, body: Option<Value>) -> NodeHttpResponse {
     NodeHttpResponse {

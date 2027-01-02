@@ -15,6 +15,8 @@
 
 mod access;
 pub mod inspect;
+pub mod outgoing;
+mod zip;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -25,7 +27,7 @@ use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::error::{ApiError, ApiResult};
-use crate::router::{Request, Response, Route, get, post};
+use crate::router::{Request, Response, Route, delete, get, post};
 use crate::services::Node;
 use crate::store::{SessionRow, Store as _};
 
@@ -39,6 +41,7 @@ use crate::store::{SessionRow, Store as _};
 /// - `GET /api/sessions/:id/terminals`, `POST .../terminals`,
 ///   `POST .../terminals/:terminalId/close`
 /// - `GET /api/sessions/:id/browser/recording` (reads files only; no browser)
+/// - what is saved on another device ([`outgoing`])
 pub fn routes() -> Vec<Route> {
     vec![
         get("/api/sessions/:id/git/status", |node, request| async move {
@@ -123,6 +126,18 @@ pub fn routes() -> Vec<Route> {
                     inspect::read_workspace_file(&local.root, &path)
                 })?))
             },
+        ),
+        get("/api/sessions/:id/files/download", outgoing::file),
+        get(
+            "/api/sessions/:id/uploads/:upload/content",
+            outgoing::upload,
+        ),
+        post("/api/sessions/:id/archives", outgoing::begin),
+        get("/api/sessions/:id/archives/:archive", outgoing::status),
+        delete("/api/sessions/:id/archives/:archive", outgoing::end),
+        get(
+            "/api/sessions/:id/archives/:archive/content",
+            outgoing::content,
         ),
         get(
             "/api/sessions/:id/panel/state",

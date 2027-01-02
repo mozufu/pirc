@@ -12,8 +12,8 @@ use pirc_protocol::{ModeId, NodeRole};
 use serde_json::{Map, Value};
 
 use crate::{
-    ConfigError, Env, StateDirs, allowed_users, bool_var, csv, default_config_dir, error, integer,
-    make_private_dir, upload_limit, valid_node_id,
+    ConfigError, Env, StateDirs, allowed_users, bool_var, csv, default_config_dir, error,
+    file_limit, integer, make_private_dir, upload_limit, valid_node_id,
 };
 
 /// The chat node's workspace that holds each pot's own session.
@@ -124,6 +124,9 @@ pub struct NodeConfig {
     /// Longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`, 8 MiB).
     pub rpc_max_line_bytes: usize,
     pub upload_max_bytes: usize,
+    /// The largest file of a conversation, sent in pieces
+    /// (`PIRC_FILE_MAX_BYTES`, 100 MiB).
+    pub file_max_bytes: u64,
     /// Interactive shells in the web side panel (`PIRC_TERMINALS`, default on).
     pub terminals_enabled: bool,
     /// `PIRC_TERMINAL_SHELL`, default `$SHELL`.
@@ -221,6 +224,7 @@ impl NodeConfig {
         let allowed_users = allowed_users(env)?;
         let (agent_command, agent_args) = agent_command(env)?;
         let upload_max_bytes = upload_limit(env)?;
+        let file_max_bytes = file_limit(env)?;
         let truthy = |name: &str| env.get(name).filter(|value| !value.is_empty());
         let participant_socket =
             participant_socket(env.get("PIRC_PARTICIPANT_SOCKET"), &dirs.state_dir)?;
@@ -262,6 +266,7 @@ impl NodeConfig {
                 DEFAULT_RPC_MAX_LINE_BYTES as u64,
             ) as usize,
             upload_max_bytes,
+            file_max_bytes,
             terminals_enabled: bool_var(env.get("PIRC_TERMINALS"), true),
             terminal_shell: truthy("PIRC_TERMINAL_SHELL").map(str::to_owned),
             grant_roots: env
@@ -625,6 +630,7 @@ mod tests {
         assert_eq!(config.rpc_max_line_bytes, DEFAULT_RPC_MAX_LINE_BYTES);
         assert_eq!(config.rpc_max_line_bytes, 8 * 1024 * 1024);
         assert_eq!(config.upload_max_bytes, 10_485_760);
+        assert_eq!(config.file_max_bytes, 104_857_600);
         assert!(config.terminals_enabled);
         assert_eq!(config.lease_ttl_ms, 30_000);
         assert_eq!(config.interaction_ttl_ms, 3_600_000);
@@ -692,6 +698,7 @@ mod tests {
         );
         node(&[("PIRC_ALLOWED_USERS", " ")], "PIRC_ALLOWED_USERS");
         node(&[("PIRC_UPLOAD_MAX_BYTES", "99999999")], "cannot exceed");
+        node(&[("PIRC_FILE_MAX_BYTES", "104857601")], "cannot exceed");
         node(
             &[("PIRC_AGENT_COMMAND", "a"), ("PIRC_AGENT_ARGS", "{}")],
             "PIRC_AGENT_ARGS",

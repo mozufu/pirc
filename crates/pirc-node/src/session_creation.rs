@@ -381,7 +381,7 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
 
 pub(crate) async fn capabilities(node: Node, _request: Request) -> ApiResult<Response> {
     Ok(Response::json(
-        json!({"version":1,"canAllocate":true,"canTransferAttachments":true,"attachmentMimeInQuery":true,"canAdmitFirstMessage":true,"canReadFirstMessageReceipt":true,"canReadCommandReceipts":true,"canCancelCreation":true,"canStopBeforeAllocation":true,"canRetryInitialAdmission":true,"canVoidInitialAdmission":true,"maxUploadBytes":node.config.upload_max_bytes,"maxAttachments":16}),
+        json!({"version":1,"canAllocate":true,"canTransferAttachments":true,"attachmentMimeInQuery":true,"canAdmitFirstMessage":true,"canReadFirstMessageReceipt":true,"canReadCommandReceipts":true,"canCancelCreation":true,"canStopBeforeAllocation":true,"canRetryInitialAdmission":true,"canVoidInitialAdmission":true,"maxUploadBytes":node.config.upload_max_bytes,"maxFileBytes":node.config.file_max_bytes,"freeBytes":crate::incoming::free(&node.config.uploads_dir),"maxAttachments":16}),
     ))
 }
 

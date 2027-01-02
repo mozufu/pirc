@@ -57,6 +57,24 @@ pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
     hex(&Sha256::digest(data.as_ref()))
 }
 
+/// The length and SHA-256 of what `reader` gives, without holding it whole.
+pub fn sha256_of(mut reader: impl std::io::Read) -> std::io::Result<(u64, String)> {
+    let mut hasher = Sha256::new();
+    let mut length = 0;
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok((length, hex(&hasher.finalize()))),
+            Ok(read) => {
+                hasher.update(&buffer[..read]);
+                length += read as u64;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// The value with object keys sorted, so equal payloads hash equally, and
 /// integral numbers written as integers (`JSON.stringify(1.0)` is `1`).
 fn stable(value: &Value) -> Value {

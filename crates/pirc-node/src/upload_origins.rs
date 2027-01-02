@@ -7,7 +7,11 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::{Read, Write},
+    path::Path,
+};
 
 struct Origin {
     scope: String,
@@ -134,9 +138,9 @@ pub async fn get_reference(
     Ok(crate::router::Response::json(json!({"reference":value})))
 }
 
-/// Read an immutable saved object through the storage directory, never a live
-/// workspace path. A replaced file/symlink or changed bytes cannot impersonate it.
-pub fn read_verified(root: &Path, upload: &UploadRow) -> ApiResult<Vec<u8>> {
+/// Opens a saved object through the storage directory, never a live workspace
+/// path. A replaced file or symlink cannot impersonate it.
+pub fn open(root: &Path, upload: &UploadRow) -> ApiResult<File> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
     let name = &upload.storage_name;
     if name.is_empty()
@@ -163,10 +167,16 @@ pub fn read_verified(root: &Path, upload: &UploadRow) -> ApiResult<Vec<u8>> {
     .map_err(|_| unavailable())?;
     let file = File::from(fd);
     let metadata = file.metadata().map_err(|_| unavailable())?;
-    let size = upload.byte_size as u64;
-    if !metadata.is_file() || metadata.len() != size {
+    if !metadata.is_file() || metadata.len() != upload.byte_size as u64 {
         return Err(unavailable());
     }
+    Ok(file)
+}
+
+/// [`open`], whole: for a picture that a model is shown.
+pub fn read_verified(root: &Path, upload: &UploadRow) -> ApiResult<Vec<u8>> {
+    let file = open(root, upload)?;
+    let size = upload.byte_size as u64;
     let mut bytes = Vec::new();
     file.take(size.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -175,6 +185,34 @@ pub fn read_verified(root: &Path, upload: &UploadRow) -> ApiResult<Vec<u8>> {
         return Err(unavailable());
     }
     Ok(bytes)
+}
+
+/// Gives `to` the bytes of a saved object, a piece at a time. The caller
+/// drops what it wrote when they turn out to have changed.
+pub fn copy_verified(root: &Path, upload: &UploadRow, to: &mut impl Write) -> ApiResult<()> {
+    struct Tee<'a, W>(File, &'a mut W, Option<std::io::Error>);
+    impl<W: Write> Read for Tee<'_, W> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.0.read(buffer)?;
+            if let Err(error) = self.1.write_all(&buffer[..read]) {
+                let kind = error.kind();
+                self.2 = Some(error);
+                return Err(kind.into());
+            }
+            Ok(read)
+        }
+    }
+    let mut tee = Tee(open(root, upload)?, to, None);
+    let copied = crate::util::sha256_of(&mut tee);
+    if let Some(error) = tee.2 {
+        return Err(crate::incoming::written(&error));
+    }
+    match copied {
+        Ok((length, digest)) if length == upload.byte_size as u64 && digest == upload.sha256 => {
+            Ok(())
+        }
+        _ => Err(unavailable()),
+    }
 }
 
 #[cfg(test)]

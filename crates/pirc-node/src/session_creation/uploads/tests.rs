@@ -18,6 +18,7 @@ fn input() -> TransferInput {
         mime: "text/plain".into(),
         size: 4,
         digest: sha256_hex(b"test"),
+        picture_max: 10_485_760,
     }
 }
 fn creation(db: &mut Connection, sessions: &FsPath) -> Creation {
@@ -1088,5 +1089,59 @@ async fn deletion_removes_later_uploads_only_this_conversation_used() {
     delete(&other);
     assert!(!shared.exists());
     assert_eq!(count(&node.db.lock(), "uploads"), 0);
+    node.close().await;
+}
+
+#[tokio::test]
+async fn a_large_file_of_the_first_message_comes_in_pieces() {
+    use pirc_protocol::HttpMethod::Put;
+    let (_dir, node, session) = node().await;
+    let bytes: Vec<u8> = (0..pirc_protocol::FILE_PIECE_BYTES + 9)
+        .map(|at| (at % 253) as u8)
+        .collect();
+    let half = pirc_protocol::FILE_PIECE_BYTES;
+    let path = url(&bytes, "data.bin");
+    let send = async |offset: usize, bytes: &[u8]| {
+        call(
+            &node,
+            Put,
+            &format!("{path}&offset={offset}"),
+            "test-user",
+            Some(bytes),
+            "application/octet-stream",
+        )
+        .await
+    };
+    let first = send(0, &bytes[..half]).await;
+    assert_eq!(first.status, 200, "{first:?}");
+    let first = first.body.unwrap()["creationAttachment"].clone();
+    assert_eq!(first["state"], "receiving");
+    assert_eq!(first["received"], half);
+    assert_eq!(count(&node.db.lock(), "creation_uploads"), 0);
+    // After a break the sender learns where it was.
+    let again = send(0, &bytes[..half]).await;
+    assert_eq!(again.status, 409);
+    let again = again.body.unwrap()["error"].clone();
+    assert_eq!(again["code"], "transfer_offset");
+    assert_eq!(again["details"]["received"], half);
+    let done = send(half, &bytes[half..]).await;
+    assert_eq!(done.status, 200, "{done:?}");
+    let done = done.body.unwrap()["creationAttachment"].clone();
+    assert_eq!(done["state"], "ready");
+    assert_eq!(done["sessionId"], session);
+    let known = send(0, &bytes[..half]).await;
+    assert_eq!(known.body.unwrap()["creationAttachment"], done);
+    let id = done["upload"]["id"].as_str().unwrap();
+    let stored = node.db.lock().get_upload(id).unwrap();
+    assert_eq!(
+        fs::read(node.config.uploads_dir.join(stored.storage_name)).unwrap(),
+        bytes
+    );
+    assert_eq!(
+        fs::read_dir(node.config.uploads_dir.join("incoming"))
+            .unwrap()
+            .count(),
+        0
+    );
     node.close().await;
 }

@@ -1178,6 +1178,7 @@ impl RunnerManager {
                 | CommandPayload::Steer { .. }
                 | CommandPayload::FollowUp { .. }
         );
+        let files = saved_files(&node, session_id, payload, user).await;
         // The user stopped while this message waited for its turn or for the
         // agent to start: it goes back to them.
         if input_not_queued && lock.stops() != stops {
@@ -1189,7 +1190,8 @@ impl RunnerManager {
             )?;
             return Ok(Map::new());
         }
-        let built = build_rpc(&node, &runner, session_id, payload, user);
+        let built =
+            files.and_then(|files| build_rpc(&node, &runner, session_id, payload, user, &files));
         let (rpc, run_id) = match built {
             Ok(built) => built,
             Err(Failure::Api(error)) => {
@@ -2081,6 +2083,29 @@ fn taken_from_queue(
     Ok(())
 }
 
+/// [`file_attachments`] of the message of `payload`, off the async threads: a
+/// file can be large.
+async fn saved_files(
+    node: &Node,
+    session_id: &str,
+    payload: &CommandPayload,
+    user: &str,
+) -> Result<Vec<String>, Failure> {
+    let (CommandPayload::Prompt { upload_ids, .. }
+    | CommandPayload::Steer { upload_ids, .. }
+    | CommandPayload::FollowUp { upload_ids, .. }) = payload
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(ids) = upload_ids.clone().filter(|ids| !ids.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let (node, user, session) = (node.clone(), user.to_owned(), session_id.to_owned());
+    tokio::task::spawn_blocking(move || file_attachments(&node, &ids, &user, &session))
+        .await
+        .map_err(|_| Failure::Api(ApiError::internal()))?
+}
+
 /// The RPC command of a payload, and the run a prompt opens.
 fn build_rpc(
     node: &Node,
@@ -2088,6 +2113,7 @@ fn build_rpc(
     session_id: &str,
     payload: &CommandPayload,
     user: &str,
+    files: &[String],
 ) -> Result<(Map<String, Value>, Option<String>), Failure> {
     let mut rpc = Map::new();
     let mut run_id = None;
@@ -2109,11 +2135,10 @@ fn build_rpc(
             upload_ids,
         } => {
             let ids = upload_ids.as_deref().unwrap_or_default();
-            let notes = file_attachments(node, ids, user, session_id)?;
-            let message = if notes.is_empty() {
+            let message = if files.is_empty() {
                 message.clone()
             } else {
-                let list: Vec<String> = notes.iter().map(|path| format!("- {path}")).collect();
+                let list: Vec<String> = files.iter().map(|path| format!("- {path}")).collect();
                 format!(
                     "{message}\n\nAttached file(s) available to read from the workspace:\n{}",
                     list.join("\n")
@@ -2276,10 +2301,12 @@ fn file_attachments(
             .filter(|name| !name.is_empty())
             .unwrap_or(&upload.id);
         let dest_name = format!("{}-{}", upload.id, basename(name));
-        let bytes = crate::upload_origins::read_verified(&node.config.uploads_dir, &upload)?;
+        let uploads = &node.config.uploads_dir;
         // An existing entry (copied for an earlier prompt) is kept.
         match crate::private_dir::create_new(&dest_dir, &dest_name) {
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                crate::upload_origins::copy_verified(uploads, &upload, &mut std::io::sink())?;
+            }
             Err(error) => {
                 return Err(Failure::Other(format!(
                     "{}: {error}",
@@ -2287,11 +2314,11 @@ fn file_attachments(
                 )));
             }
             Ok(mut dest) => {
-                if let Err(error) = std::io::Write::write_all(&mut dest, &bytes) {
+                if let Err(error) =
+                    crate::upload_origins::copy_verified(uploads, &upload, &mut dest)
+                {
                     crate::private_dir::remove(&dest_dir, &dest_name);
-                    return Err(Failure::Other(format!(
-                        "Saved attachment could not be copied: {error}"
-                    )));
+                    return Err(error.into());
                 }
             }
         }

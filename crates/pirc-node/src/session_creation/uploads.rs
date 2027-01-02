@@ -7,9 +7,10 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path as FsPath, PathBuf};
 
 use super::*;
+use crate::incoming::{Incoming, require_file};
 use crate::router::Body;
 use crate::store::UploadRow;
-use crate::util::{hex, payload_hash, random_bytes, sha256_hex};
+use crate::util::{hex, payload_hash, random_bytes, sha256_hex, sha256_of};
 
 #[derive(Debug)]
 struct Record {
@@ -24,6 +25,25 @@ struct TransferInput {
     mime: String,
     size: u64,
     digest: String,
+    /// Larger pictures are given to the agent as files.
+    picture_max: usize,
+}
+/// The bytes of a transfer: all in one request, or a file that came in
+/// pieces and was checked.
+#[derive(Clone, Copy)]
+enum Content<'a> {
+    Bytes(&'a [u8]),
+    Part(&'a FsPath),
+}
+impl<'a> From<&'a [u8]> for Content<'a> {
+    fn from(bytes: &'a [u8]) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+impl<'a, const N: usize> From<&'a [u8; N]> for Content<'a> {
+    fn from(bytes: &'a [u8; N]) -> Self {
+        Self::Bytes(bytes)
+    }
 }
 fn storage_error() -> ApiError {
     ApiError::new(
@@ -39,7 +59,13 @@ fn valid_hash(hash: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 impl TransferInput {
-    fn parse(request: &Request, content_type: &str) -> ApiResult<Self> {
+    /// The announced file, and where the piece in this request starts when it
+    /// is not the whole file.
+    fn parse(
+        request: &Request,
+        content_type: &str,
+        picture_max: usize,
+    ) -> ApiResult<(Self, Option<u64>)> {
         let mut query = serde_json::Map::new();
         for (key, value) in &request.query {
             if ![
@@ -48,6 +74,7 @@ impl TransferInput {
                 "byteSize",
                 "filename",
                 "mimeType",
+                "offset",
             ]
             .contains(&key.as_str())
                 || query.insert(key.clone(), json!(value)).is_some()
@@ -78,6 +105,15 @@ impl TransferInput {
                 .parse()
                 .map_err(|_| ApiError::invalid_input())?,
             digest: value("sha256")?.into(),
+            picture_max,
+        };
+        let offset = match query.get("offset") {
+            None => None,
+            Some(_) => Some(
+                value("offset")?
+                    .parse()
+                    .map_err(|_| ApiError::invalid_input())?,
+            ),
         };
         let mime = input.mime.split_once('/');
         if !valid_hash(&input.submission_hash)
@@ -96,7 +132,7 @@ impl TransferInput {
         {
             return Err(ApiError::invalid_input());
         }
-        Ok(input)
+        Ok((input, offset))
     }
     fn hash(&self) -> String {
         payload_hash(
@@ -136,7 +172,7 @@ fn reserve(
     operation: &str,
     attachment: &str,
     input: &TransferInput,
-    bytes: &[u8],
+    head: &[u8],
 ) -> ApiResult<Record> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let creation = parent(&tx, owner, operation)?;
@@ -169,8 +205,13 @@ fn reserve(
             "At most 16 attachments are allowed for a first submission",
         ));
     }
-    let (mime_type, kind, filename) =
-        crate::app::classify_upload(bytes, &input.mime, Some(crate::chat::js_trim(&input.name)))?;
+    let (mime_type, kind, filename) = crate::app::classify_upload(
+        head,
+        input.size,
+        input.picture_max,
+        &input.mime,
+        Some(crate::chat::js_trim(&input.name)),
+    )?;
     let upload = UploadRow {
         id: prefix_uuid("upload"),
         owner_user: owner.into(),
@@ -213,18 +254,15 @@ fn verified_file(path: &FsPath, upload: &UploadRow) -> ApiResult<()> {
     {
         return Err(storage_error());
     }
-    let mut bytes = Vec::new();
-    (&mut file)
-        .take(upload.byte_size as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| storage_error())?;
-    if bytes.len() as i64 != upload.byte_size || sha256_hex(&bytes) != upload.sha256 {
+    let (length, digest) =
+        sha256_of((&mut file).take(upload.byte_size as u64 + 1)).map_err(|_| storage_error())?;
+    if length != upload.byte_size as u64 || digest != upload.sha256 {
         return Err(storage_error());
     }
     file.sync_all().map_err(|_| storage_error())?;
     Ok(())
 }
-fn write_file(root: &FsPath, record: &Record, bytes: &[u8]) -> ApiResult<()> {
+fn write_file(root: &FsPath, record: &Record, content: Content) -> ApiResult<()> {
     let upload = record
         .upload
         .as_ref()
@@ -247,6 +285,15 @@ fn write_file(root: &FsPath, record: &Record, bytes: &[u8]) -> ApiResult<()> {
     if record.ready {
         return Err(storage_error());
     }
+    let bytes = match content {
+        Content::Bytes(bytes) => bytes,
+        Content::Part(part) => {
+            return fs::rename(part, &target)
+                .and_then(|()| File::open(root))
+                .and_then(|f| f.sync_all())
+                .map_err(|_| storage_error());
+        }
+    };
     let partial = root.join(format!("{}.part", upload.storage_name));
     let mut out = match OpenOptions::new()
         .read(true)
@@ -298,13 +345,13 @@ fn write_file(root: &FsPath, record: &Record, bytes: &[u8]) -> ApiResult<()> {
         .map_err(|_| storage_error())?;
     Ok(())
 }
-fn initialize(
+fn initialize<'a>(
     db: &mut Connection,
     owner: &str,
     operation: &str,
     attachment: &str,
     input: &TransferInput,
-    bytes: &[u8],
+    content: impl Into<Content<'a>>,
     uploads: &FsPath,
 ) -> ApiResult<Record> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -325,7 +372,7 @@ fn initialize(
         return Err(storage_error());
     }
     let root = root(uploads)?;
-    write_file(&root, &record, bytes)?;
+    write_file(&root, &record, content.into())?;
     if !record.ready {
         tx.create_upload(upload)?;
         tx.execute("UPDATE creation_uploads SET state='ready' WHERE owner_user=?1 AND operation_id=?2 AND attachment_id=?3",params![owner,operation,attachment])?;
@@ -348,15 +395,114 @@ fn response(creation: &Creation, attachment: &str, record: &Record) -> Response 
     )
 }
 
-fn verify_ready(node: &Node, db: &Connection, record: &Record) -> ApiResult<()> {
+/// The stored file is read without the database lock: it can be large.
+fn verify_ready(node: &Node, record: &Record) -> ApiResult<()> {
     let upload = record.upload.as_ref().ok_or_else(storage_error)?;
-    if db.get_upload(&upload.id).map_err(|_| storage_error())? != *upload {
+    let stored = node.db.lock().get_upload(&upload.id);
+    if stored.map_err(|_| storage_error())? != *upload {
         return Err(storage_error());
     }
     verified_file(
         &root(&node.config.uploads_dir)?.join(&upload.storage_name),
         upload,
     )
+}
+
+/// What is known of a transfer before its bytes are looked at.
+enum Known {
+    /// It is complete, or its conversation is deleted.
+    Answered(Response),
+    /// It is wanted, for this conversation.
+    Wanted(Creation),
+}
+fn known(
+    node: &Node,
+    owner: &str,
+    operation: &str,
+    attachment: &str,
+    input: &TransferInput,
+) -> ApiResult<Known> {
+    let (creation, record) = {
+        let db = node.db.lock();
+        let creation = parent(&db, owner, operation)?;
+        let record = read(&db, owner, operation, attachment)?;
+        if let Some(record) = &record {
+            matches(record, input)?;
+        }
+        let gone = matches!(creation.state, State::Deleting | State::Deleted);
+        match record {
+            Some(record) if gone || record.ready => (creation, record),
+            _ => {
+                if creation.state != State::Ready {
+                    return Err(ApiError::conflict(
+                        "Conversation is not available for attachment transfer",
+                    ));
+                }
+                node.workspace_mode(&db.get_workspace(&creation.workspace_id)?)?;
+                let storage = node.config.sessions_dir.join(&creation.session_id);
+                let meta = fs::symlink_metadata(storage).map_err(|_| storage_error())?;
+                if !meta.is_dir() || meta.file_type().is_symlink() {
+                    return Err(storage_error());
+                }
+                return Ok(Known::Wanted(creation));
+            }
+        }
+    };
+    if !matches!(creation.state, State::Deleting | State::Deleted) {
+        verify_ready(node, &record)?;
+    }
+    Ok(Known::Answered(response(&creation, attachment, &record)))
+}
+
+/// Takes a piece of a file of the first message, as `crate::incoming` does
+/// for later ones. The last one completes the transfer.
+fn piece(
+    node: &Node,
+    owner: &str,
+    operation: &str,
+    attachment: &str,
+    input: &TransferInput,
+    offset: u64,
+    bytes: &[u8],
+) -> ApiResult<Response> {
+    let creation = match known(node, owner, operation, attachment, input)? {
+        Known::Answered(answer) => return Ok(answer),
+        Known::Wanted(creation) => creation,
+    };
+    let uploads = &node.config.uploads_dir;
+    let incoming = Incoming::of(
+        uploads,
+        &creation.session_id,
+        &format!("creation {attachment}"),
+    )?;
+    if offset == 0 {
+        crate::incoming::sweep(uploads, std::time::SystemTime::now());
+        require_file(node, input.size, incoming.received()?)?;
+    }
+    let received = incoming.append(offset, bytes, input.size)?;
+    if received < input.size {
+        return Ok(Response::json(json!({"creationAttachment":{
+            "operationId":creation.operation_id,"attachmentId":attachment,
+            "sessionId":creation.session_id,"state":"receiving","received":received}})));
+    }
+    let head = incoming.verified(input.size, &input.digest)?;
+    let mut db = node.db.lock();
+    reserve(&mut db, owner, operation, attachment, input, &head)?;
+    let part = incoming.part();
+    let record = initialize(
+        &mut db,
+        owner,
+        operation,
+        attachment,
+        input,
+        Content::Part(&part),
+        uploads,
+    )?;
+    Ok(response(
+        &parent(&db, owner, operation)?,
+        attachment,
+        &record,
+    ))
 }
 
 pub(crate) async fn transfer(node: Node, request: Request) -> ApiResult<Response> {
@@ -378,7 +524,25 @@ pub(crate) async fn transfer(node: Node, request: Request) -> ApiResult<Response
     else {
         return Err(ApiError::bad_request("Upload body must be raw bytes"));
     };
-    let input = TransferInput::parse(&request, content_type)?;
+    let (input, offset) =
+        TransferInput::parse(&request, content_type, node.config.upload_max_bytes)?;
+    if let Some(offset) = offset {
+        let bytes = bytes.clone();
+        let owner = request.user.clone();
+        return tokio::task::spawn_blocking(move || {
+            piece(
+                &node,
+                &owner,
+                &operation,
+                &attachment,
+                &input,
+                offset,
+                &bytes,
+            )
+        })
+        .await
+        .map_err(|_| ApiError::internal())?;
+    }
     if bytes.is_empty() || bytes.len() > node.config.upload_max_bytes {
         return Err(ApiError::new(
             413,
@@ -394,29 +558,10 @@ pub(crate) async fn transfer(node: Node, request: Request) -> ApiResult<Response
     let owner = request.user.clone();
     let bytes = bytes.clone();
     tokio::task::spawn_blocking(move || {
+        if let Known::Answered(answer) = known(&node, &owner, &operation, &attachment, &input)? {
+            return Ok(answer);
+        }
         let mut db = node.db.lock();
-        let creation = parent(&db, &owner, &operation)?;
-        if let Some(record) = read(&db, &owner, &operation, &attachment)? {
-            matches(&record, &input)?;
-            if matches!(creation.state, State::Deleting | State::Deleted) {
-                return Ok(response(&creation, &attachment, &record));
-            }
-            if record.ready {
-                verify_ready(&node, &db, &record)?;
-                return Ok(response(&creation, &attachment, &record));
-            }
-        }
-        if creation.state != State::Ready {
-            return Err(ApiError::conflict(
-                "Conversation is not available for attachment transfer",
-            ));
-        }
-        node.workspace_mode(&db.get_workspace(&creation.workspace_id)?)?;
-        let storage = node.config.sessions_dir.join(&creation.session_id);
-        let meta = fs::symlink_metadata(storage).map_err(|_| storage_error())?;
-        if !meta.is_dir() || meta.file_type().is_symlink() {
-            return Err(storage_error());
-        }
         reserve(&mut db, &owner, &operation, &attachment, &input, &bytes)?;
         let record = initialize(
             &mut db,
@@ -424,7 +569,7 @@ pub(crate) async fn transfer(node: Node, request: Request) -> ApiResult<Response
             &operation,
             &attachment,
             &input,
-            &bytes,
+            bytes.as_slice(),
             &node.config.uploads_dir,
         )?;
         Ok(response(
@@ -449,12 +594,15 @@ pub(crate) async fn status(node: Node, request: Request) -> ApiResult<Response> 
         return Err(ApiError::invalid_input());
     }
     tokio::task::spawn_blocking(move || {
-        let db = node.db.lock();
-        let creation = parent(&db, &request.user, &operation)?;
-        let record = read(&db, &request.user, &operation, &attachment)?
-            .ok_or_else(|| ApiError::not_found("Attachment transfer not found"))?;
+        let (creation, record) = {
+            let db = node.db.lock();
+            let creation = parent(&db, &request.user, &operation)?;
+            let record = read(&db, &request.user, &operation, &attachment)?
+                .ok_or_else(|| ApiError::not_found("Attachment transfer not found"))?;
+            (creation, record)
+        };
         if creation.state == State::Ready && record.ready {
-            verify_ready(&node, &db, &record)?;
+            verify_ready(&node, &record)?;
         }
         Ok(response(&creation, &attachment, &record))
     })

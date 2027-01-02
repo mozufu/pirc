@@ -113,6 +113,15 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             "/api/sessions/:id/execution-fences/:operation/evaluations/:evaluation",
             crate::execution_fences::evaluation_page,
         ),
+        post("/api/sessions/:id/transfers", crate::incoming::begin),
+        put(
+            "/api/sessions/:id/transfers/:transfer",
+            crate::incoming::piece,
+        ),
+        delete(
+            "/api/sessions/:id/transfers/:transfer",
+            crate::incoming::cancel,
+        ),
         get("/api/sessions/:id/grants", crate::grants::list),
         post("/api/sessions/:id/grants", crate::grants::create),
         post(
@@ -858,6 +867,8 @@ async fn remove_session(
         crate::standalone::remove_folder(workspace).await?;
     }
     crate::session_creation::uploads::remove_session_files(node, &session.id)?;
+    crate::incoming::forget_session(&node.config.uploads_dir, &session.id);
+    node.archives.end_session(&session.id);
     remove_tree(Path::new(&session.private_session_path))?;
     let base = session
         .id
@@ -1928,14 +1939,19 @@ fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Shared by legacy uploads and durable first-send transfers.
+/// Shared by uploads, first-send transfers and files that come in pieces.
+/// `head` has the first bytes of a file of `size` bytes. A picture over
+/// `picture_max` is larger than a model takes: the agent gets it as a file.
 pub(crate) fn classify_upload(
-    bytes: &[u8],
+    head: &[u8],
+    size: u64,
+    picture_max: usize,
     declared: &str,
     filename: Option<&str>,
 ) -> ApiResult<(String, UploadKind, Option<String>)> {
-    Ok(match sniff_image(bytes) {
-        Some(sniffed) => {
+    let sniffed = sniff_image(head);
+    Ok(match sniffed {
+        Some(sniffed) if size <= picture_max as u64 || filename.is_none() => {
             if !declared.is_empty() && declared != "application/octet-stream" && declared != sniffed
             {
                 return Err(ApiError::bad_request(
@@ -1944,7 +1960,7 @@ pub(crate) fn classify_upload(
             }
             (sniffed.to_owned(), UploadKind::Image, None)
         }
-        None => {
+        _ => {
             let Some(filename) = filename else {
                 return Err(ApiError::bad_request(
                     "filename is required for non-image uploads",
@@ -1958,10 +1974,10 @@ pub(crate) fn classify_upload(
             if cleaned.is_empty() {
                 return Err(ApiError::bad_request("filename is invalid"));
             }
-            let mime = if declared.is_empty() {
-                "application/octet-stream".to_owned()
-            } else {
-                declared.to_owned()
+            let mime = match (sniffed, declared) {
+                (Some(sniffed), _) => sniffed.to_owned(),
+                (None, "") => "application/octet-stream".to_owned(),
+                (None, declared) => declared.to_owned(),
             };
             (mime, UploadKind::File, Some(cleaned.to_owned()))
         }
@@ -1991,7 +2007,13 @@ async fn upload(node: Node, request: Request) -> ApiResult<Response> {
     let filename = optional_string(query, "filename", true, 1, 255)?;
     // `headers['content-type'].split(';', 1)[0]`, untrimmed.
     let declared = content_type.split(';').next().unwrap_or_default();
-    let (mime_type, kind, filename) = classify_upload(bytes, declared, filename.as_deref())?;
+    let (mime_type, kind, filename) = classify_upload(
+        bytes,
+        bytes.len() as u64,
+        node.config.upload_max_bytes,
+        declared,
+        filename.as_deref(),
+    )?;
     let upload = UploadRow {
         id: prefix_uuid("upload"),
         owner_user: request.user.clone(),

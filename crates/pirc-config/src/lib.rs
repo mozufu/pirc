@@ -12,6 +12,7 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use indexmap::{IndexMap, IndexSet};
+use pirc_protocol::FILE_MAX_BYTES;
 use serde_json::Value;
 
 pub mod env_allowlist;
@@ -285,6 +286,9 @@ pub struct GatewayConfig {
     pub event_buffer_size: usize,
     pub websocket_max_buffered_bytes: usize,
     pub upload_max_bytes: usize,
+    /// The largest file of a conversation, sent in pieces
+    /// (`PIRC_FILE_MAX_BYTES`, 100 MiB).
+    pub file_max_bytes: u64,
     /// A device token dies after this long without use (PIRC_DEVICE_TOKEN_IDLE_DAYS).
     pub device_token_idle_ms: u64,
     /// A device token dies this long after pairing (PIRC_DEVICE_TOKEN_MAX_DAYS).
@@ -381,6 +385,7 @@ impl GatewayConfig {
         let client_address_header =
             client_address_header(env.get("PIRC_CLIENT_ADDRESS_HEADER"), &identity_header)?;
         let upload_max_bytes = upload_limit(env)?;
+        let file_max_bytes = file_limit(env)?;
         let port = integer(env.get("PIRC_PORT"), 8787);
         let port = u16::try_from(port)
             .map_err(|_| ConfigError(format!("PIRC_PORT {port} is not a TCP port")))?;
@@ -409,6 +414,7 @@ impl GatewayConfig {
             websocket_max_buffered_bytes: integer(env.get("PIRC_WS_MAX_BUFFERED_BYTES"), 1_048_576)
                 as usize,
             upload_max_bytes,
+            file_max_bytes,
             device_token_idle_ms,
             device_token_max_age_ms,
             models_file: env.resolve(default_models_file(env)),
@@ -508,6 +514,16 @@ fn upload_limit(env: &Env) -> Result<usize, ConfigError> {
         ));
     }
     Ok(limit as usize)
+}
+
+fn file_limit(env: &Env) -> Result<u64, ConfigError> {
+    let limit = integer(env.get("PIRC_FILE_MAX_BYTES"), FILE_MAX_BYTES);
+    if limit > FILE_MAX_BYTES {
+        return error(format!(
+            "PIRC_FILE_MAX_BYTES cannot exceed {FILE_MAX_BYTES}"
+        ));
+    }
+    Ok(limit)
 }
 
 /// Required unless `PIRC_PROXY_SECRET_REQUIRED=false`; a short secret is refused.
@@ -742,6 +758,7 @@ mod tests {
         assert_eq!(config.auth.identity_header, "x-pirc-user");
         assert_eq!(config.device_token_idle_ms, 7 * DAY_MS);
         assert_eq!(config.upload_max_bytes, 10_485_760);
+        assert_eq!(config.file_max_bytes, 104_857_600);
         assert_eq!(
             config.models_file,
             PathBuf::from("/home/test/.config/.pirc/models.json")
@@ -884,6 +901,7 @@ mod tests {
         fails(&[("PIRC_ALLOWED_USERS", " , ")], "PIRC_ALLOWED_USERS");
         fails(&[("PIRC_PROXY_SECRET", "short")], "PIRC_PROXY_SECRET");
         fails(&[("PIRC_UPLOAD_MAX_BYTES", "99999999")], "cannot exceed");
+        fails(&[("PIRC_FILE_MAX_BYTES", "104857601")], "cannot exceed");
         fails(&[("PIRC_TIMEZONE", "Mars/Base")], "unknown time zone");
         fails(&[("PIRC_UPLOAD_MAX_BYTES", "1e20")], "cannot exceed");
         fails(&[("PIRC_DEVICE_TOKEN_MAX_DAYS", "1e30")], "too large");
