@@ -25,8 +25,9 @@ class ReplyPresentation {
   final Map<String, List<String>> notices;
 
   /// What the messages not yet with their pot say, by message ID, and
-  /// whether each can be taken back.
-  final Map<String, ({String text, bool canTakeBack})> waiting;
+  /// whether each can be taken back. One that is [notSent] goes back into the
+  /// message box.
+  final Map<String, ({String text, bool canTakeBack, bool notSent})> waiting;
 
   /// What the pot of a direct chat shows for a moment on its avatar.
   final PotSign? sign;
@@ -91,6 +92,7 @@ ReplyPresentation presentReplies(
   final hostAway = <String>{};
   final checking = <String>{};
   final short = <String>{};
+  final notSent = <String>{};
   // Snapshots are oldest first. A queued wake must never displace a run
   // that is already in flight, including a pending stop.
   for (final reply in rounds) {
@@ -140,6 +142,7 @@ ReplyPresentation presentReplies(
     // when the pot left the group while its wake was queued.
     final trigger = reply.triggerMessageId;
     if (trigger == null) continue;
+    if (reply.notSent) notSent.add(trigger);
     final failedDelivery =
         reply.phase == ReplyPhase.failed && reply.startedAt == null;
     if (!failedDelivery && reply.phase != ReplyPhase.refused) continue;
@@ -199,23 +202,39 @@ ReplyPresentation presentReplies(
     notices: notices,
     waiting: {
       for (final trigger in joined)
-        trigger: (text: l10n.threadJoined, canTakeBack: false),
+        trigger: (text: l10n.threadJoined, canTakeBack: false, notSent: false),
       for (final trigger in checking)
-        trigger: (text: l10n.threadChecking, canTakeBack: false),
+        trigger: (
+          text: l10n.threadChecking,
+          canTakeBack: false,
+          notSent: false,
+        ),
       for (final MapEntry(:key, :value) in paused.entries)
         key: (
           text: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
           canTakeBack: true,
+          notSent: false,
         ),
       for (final MapEntry(:key, :value) in busy.entries)
         key: (
           text: l10n.threadWaitingBusy(value.join(l10n.potListSeparator)),
           canTakeBack: true,
+          notSent: false,
         ),
       for (final trigger in short)
-        trigger: (text: l10n.threadWaitingBudget, canTakeBack: true),
+        trigger: (
+          text: l10n.threadWaitingBudget,
+          canTakeBack: true,
+          notSent: false,
+        ),
       for (final trigger in hostAway)
-        trigger: (text: l10n.threadWaitingHost, canTakeBack: true),
+        trigger: (
+          text: l10n.threadWaitingHost,
+          canTakeBack: true,
+          notSent: false,
+        ),
+      for (final trigger in notSent)
+        trigger: (text: l10n.sendNotSent, canTakeBack: true, notSent: true),
     },
   );
 }

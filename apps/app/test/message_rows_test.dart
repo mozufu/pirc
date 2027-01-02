@@ -262,7 +262,9 @@ void main() {
         tester,
         [_message(1, 'me', 0), _message(2, 'me', 1)],
         replies: const ReplyPresentation(
-          waiting: {'m1': (text: 'Waiting', canTakeBack: false)},
+          waiting: {
+            'm1': (text: 'Waiting', canTakeBack: false, notSent: false),
+          },
         ),
       );
       expect(_corners(tester, 1), [18, 18, 18, 18]);

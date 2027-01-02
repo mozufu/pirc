@@ -197,6 +197,25 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     super.dispose();
   }
 
+  /// Takes a message that a stop left not sent back into the message box,
+  /// behind what is there, also when this screen was closed meanwhile.
+  Future<void> _putBack(ThreadMessage message) async {
+    final epoch = _drafts.epoch;
+    await _controller.takeBack(message.id);
+    if (_drafts.epoch != epoch) return;
+    final draft = (_drafts.text(_draftKey)?.text ?? '').trim();
+    final text = [if (draft.isNotEmpty) draft, message.body].join('\n\n');
+    final value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    if (mounted) {
+      _draft.value = value;
+    } else {
+      _drafts.setText(_draftKey, value);
+    }
+  }
+
   /// Sends the kept draft again, only when the user asks for it by name:
   /// Retry after "Not sent", or Send again after "Not sure it arrived".
   Future<void> _retry() async {
@@ -416,6 +435,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         onLoadOlder: _controller.loadOlder,
         onNewestShown: _controller.markNewestRead,
         onTakeBack: _controller.takeBack,
+        onPutBack: _putBack,
       );
     }
 

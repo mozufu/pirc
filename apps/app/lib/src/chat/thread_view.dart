@@ -48,10 +48,14 @@ class ThreadMessageList extends ConsumerStatefulWidget {
     this.mineTextOf,
     this.bubbleOf,
     this.onTakeBack,
+    this.onPutBack,
   });
 
   /// Takes back a waiting message of the user (throws when it fails).
   final Future<void> Function(String messageId)? onTakeBack;
+
+  /// Takes one that was not sent back into the message box.
+  final Future<void> Function(ThreadMessage message)? onPutBack;
 
   final ThreadView view;
   final ReplyPresentation replies;
@@ -153,6 +157,7 @@ class _ThreadRow extends StatefulWidget {
     this.joinsBelow = false,
     this.waiting,
     this.onTakeBack,
+    this.onPutBack,
   });
 
   /// Whether the message above, and the one below, is of the same row
@@ -163,6 +168,7 @@ class _ThreadRow extends StatefulWidget {
   /// What a message still waiting for a pot says under it.
   final String? waiting;
   final Future<void> Function()? onTakeBack;
+  final Future<void> Function()? onPutBack;
 
   final ThreadMessage message;
   final int revision;
@@ -249,7 +255,11 @@ class _ThreadRowState extends State<_ThreadRow> {
           anchored,
           for (final text in widget.notices) ThreadNotice(text: text),
           if (waiting != null)
-            ThreadWaiting(text: waiting, onTakeBack: widget.onTakeBack),
+            ThreadWaiting(
+              text: waiting,
+              onTakeBack: widget.onTakeBack,
+              onPutBack: widget.onPutBack,
+            ),
         ],
       );
     }
@@ -713,6 +723,12 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
               message.authorKind == 'user' &&
               widget.onTakeBack != null
           ? () => widget.onTakeBack!(message.id)
+          : null,
+      onPutBack:
+          (widget.replies.waiting[message.id]?.notSent ?? false) &&
+              message.authorKind == 'user' &&
+              widget.onPutBack != null
+          ? () => widget.onPutBack!(message)
           : null,
       revision: _rowRevision,
       manualExpanded: manual,

@@ -522,12 +522,21 @@ class ThreadNotice extends ConsumerWidget {
 }
 
 /// Under a message still waiting for a pot: why it waits, and the way to
-/// take it back.
+/// take it back. With [onPutBack] it is not waiting any more: a stop came
+/// before the pot had it.
 class ThreadWaiting extends StatefulWidget {
-  const ThreadWaiting({super.key, required this.text, this.onTakeBack});
+  const ThreadWaiting({
+    super.key,
+    required this.text,
+    this.onTakeBack,
+    this.onPutBack,
+  });
 
   final String text;
   final Future<void> Function()? onTakeBack;
+
+  /// Takes it back into the message box.
+  final Future<void> Function()? onPutBack;
 
   @override
   State<ThreadWaiting> createState() => _ThreadWaitingState();
@@ -536,11 +545,11 @@ class ThreadWaiting extends StatefulWidget {
 class _ThreadWaitingState extends State<ThreadWaiting> {
   bool _busy = false;
 
-  Future<void> _takeBack() async {
+  Future<void> _run(Future<void> Function() action) async {
     final failed = AppLocalizations.of(context).threadTakeBackFailed;
     setState(() => _busy = true);
     try {
-      await widget.onTakeBack!();
+      await action();
     } on PircException {
       if (mounted) showPircToast(context, failed);
     } finally {
@@ -549,19 +558,31 @@ class _ThreadWaitingState extends State<ThreadWaiting> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      HandoffLine(parts: [HandoffPart(widget.text)]),
-      if (widget.onTakeBack != null)
-        Center(
-          child: TextButton(
-            onPressed: _busy ? null : _takeBack,
-            child: Text(AppLocalizations.of(context).threadTakeBack),
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    Widget button(String label, Future<void> Function() action) => TextButton(
+      onPressed: _busy ? null : () => _run(action),
+      child: Text(label),
+    );
+    final putBack = widget.onPutBack;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HandoffLine(parts: [HandoffPart(widget.text)]),
+        if (widget.onTakeBack case final takeBack?)
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              if (putBack != null) button(l10n.notSentPutBack, putBack),
+              button(
+                putBack == null ? l10n.threadTakeBack : l10n.queueRemove,
+                takeBack,
+              ),
+            ],
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// [text] cut into plain parts and [names] (bold), trimmed at the cuts.

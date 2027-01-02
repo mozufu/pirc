@@ -33,6 +33,7 @@ It follows M12. Tickets whose blockers are resolved may start earlier. Ticket 32
 - [33 The app does not speak of a connection that is still being made](issues/33-connection-told-late.md)
 - [34 Pictures in messages: part of the page in Work, sent pictures in Chat](issues/34-pictures-like-a-chat.md)
 - [35 A link in a message opens after a look at its address](issues/35-open-links.md)
+- [36 After Stop in a chat nothing runs by itself](issues/36-stop-in-chat.md)
 
 **Work: folders, trash, files**
 

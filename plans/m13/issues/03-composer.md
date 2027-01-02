@@ -53,6 +53,7 @@ end (then a new round), and while busy elsewhere. Each message is answered once.
   for both. One message joins at a time. A message that the run never took is sent again
   as a round of its own; the agent drops it at the end of a run that failed or was
   stopped, so it cannot run twice. A stop of the running reply therefore lets a message
-  that had not been taken run afterwards, as a queued message did before. An older node
+  that had not been taken run afterwards, as a queued message did before
+  ([ticket 36](36-stop-in-chat.md) changes that). An older node
   takes the message at the end of its run, with the same result. New fields of a reply:
   `joined` and `busyElsewhere`.

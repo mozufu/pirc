@@ -300,6 +300,7 @@ no node protocol change; the features are announced as `features.threadReplies`
 ### 6.2 Send → three dots → reply
 
 > P101 changes step 1: with text the button is Send, and a message joins the running answer.
+> After Stop the messages that still wait are not sent ([M13 ticket 36](m13/issues/36-stop-in-chat.md)).
 
 1. In `ThreadComposer`, pressing send shrinks it to 0.94 over 150ms, with the background color over 250ms. A confirmed new own message goes from 18 → 0 at the bottom, scales 0.98 → 1, and fades in over 300ms. A failure does not pretend to be delivered. When it can be stopped, the arrow moves up, shrinks and fades over 150ms, and the stop icon rotates in over 250ms. Only one semantic and one hit area remain. The DM input draft does not disappear because the button changes shape.
 2. After a real reply state for the current thread is received, the first-round threshold is **250ms**. If the formal message arrives, or the reply is cancelled or invalidated, within the threshold, skip the three dots. Never delay content to finish an animation. The ordinary loading threshold of 300ms and the reply threshold are separate. The timer is bound to the reply ID and is cleaned up on page switch and on end.

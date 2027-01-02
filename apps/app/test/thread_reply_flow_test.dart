@@ -237,6 +237,58 @@ void main() {
     expect(find.textContaining(l10n.threadWaitingHost), findsNothing);
   });
 
+  for (final putBack in [true, false]) {
+    appTest('a message a stop left not sent is '
+        '${putBack ? 'put back into the message box' : 'removed'}', (
+      tester,
+    ) async {
+      final fixture = _DmReplyFixture()
+        ..messages = [
+          messageJson(1, 'Ship it', authorKind: 'user'),
+          messageJson(2, 'And the notes', authorKind: 'user'),
+        ];
+      fixture.replies
+        ..add(_replyJson(phase: 'stopped', triggerMessageId: 'm1'))
+        ..add({
+          ..._replyJson(phase: 'stopped', triggerMessageId: 'm2'),
+          'id': 'second',
+          'notSent': true,
+        });
+      final gateway = fixture.install();
+      gateway.json['POST /api/threads/t-butler/messages/m2/take-back'] = (_) {
+        fixture.messages.removeLast();
+        fixture.replies.removeLast();
+        return {'removed': true};
+      };
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 800,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await _reveal(tester);
+      final l10n = _l10n(tester);
+      expect(find.textContaining(l10n.sendNotSent), findsOneWidget);
+      expect(_indicator(tester).replies, isEmpty);
+      final field = find.byType(EditableText);
+      await tester.enterText(field, 'Wait');
+
+      await tester.tap(
+        find.text(putBack ? l10n.notSentPutBack : l10n.queueRemove),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(l10n.sendNotSent), findsNothing);
+      expect(
+        tester.widget<EditableText>(field).controller.text,
+        putBack ? 'Wait\n\nAnd the notes' : 'Wait',
+      );
+    });
+  }
+
   appTest('a message that joined the running reply says so', (tester) async {
     final fixture = _DmReplyFixture()
       ..messages = [

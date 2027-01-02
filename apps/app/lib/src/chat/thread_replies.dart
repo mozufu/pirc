@@ -218,6 +218,7 @@ class ThreadRepliesController extends Notifier<List<ThreadReply>> {
       joined: incoming.joined,
       busyElsewhere: incoming.busyElsewhere,
       asking: incoming.asking,
+      notSent: incoming.notSent,
     );
   }
 

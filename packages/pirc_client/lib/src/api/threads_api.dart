@@ -517,6 +517,7 @@ class ThreadReply {
     this.joined = false,
     this.busyElsewhere = false,
     this.asking = false,
+    this.notSent = false,
   });
 
   factory ThreadReply.fromJson(Object? json) => ThreadReply(
@@ -539,6 +540,7 @@ class ThreadReply {
     joined: field(json, 'joined') == true,
     busyElsewhere: field(json, 'busyElsewhere') == true,
     asking: field(json, 'asking') == true,
+    notSent: field(json, 'notSent') == true,
   );
 
   final String id;
@@ -584,6 +586,10 @@ class ThreadReply {
 
   /// The pot asked the user something and waits for the answer.
   final bool asking;
+
+  /// A stop met its message before the pot had it. It is not sent by itself
+  /// and can be taken back (`features.messageNotSent`).
+  final bool notSent;
 
   /// Whether the reply is still live at [now] (the Gateway's clock).
   bool liveAt(int now) =>

@@ -26,6 +26,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - Models you use through a ChatGPT plan are listed under **OpenAI (ChatGPT subscription)** everywhere, and the list of providers no longer shows technical names.
 - The three dots show from the moment a pot has your message until its answer is there, also while it uses tools. A pot that works on something else has a small gear instead of dots.
+- After **Stop** in a chat nothing runs by itself. Messages that still waited stay in the chat as **Not sent**, with **Put back** into the message box and **Remove**. They used to run after the stop.
 - The month in the calendar moves by weeks: drag it up or down, as far as you like. A sideways swipe changes the tab and no longer the month.
 - On Android the edges of the screen belong to the system. Its Back gesture works on every page and previews the page it goes back to.
 - Everything that opens moves in one way. Pages slide in from the right on a phone, also the ones that used to jump, sheets slide up from the bottom, and dialogs and menus fade with a slight scale. Closing goes back the same way. With reduced motion they only fade.
