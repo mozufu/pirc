@@ -10174,4 +10174,238 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get linkFailed =>
       'The browser did not open. You can copy the address.';
+
+  @override
+  String get settingsData => 'Data';
+
+  @override
+  String get trashTitle => 'Trash';
+
+  @override
+  String trashNote(int days) {
+    return 'What you delete stays here for $days days and does nothing meanwhile. After that it is removed for good.';
+  }
+
+  @override
+  String get trashNothing => 'The trash is empty';
+
+  @override
+  String trashNothingNote(int days) {
+    return 'Work, pots and groups that you delete can be brought back from here for $days days.';
+  }
+
+  @override
+  String get trashKindWork => 'Work';
+
+  @override
+  String get trashKindPot => 'Pot';
+
+  @override
+  String get trashKindGroup => 'Group';
+
+  @override
+  String trashGoes(String date) {
+    return 'removed on $date';
+  }
+
+  @override
+  String trashWaiting(String host) {
+    return 'Being removed. Waiting for the host $host';
+  }
+
+  @override
+  String get trashWaitingHost => 'Being removed. Waiting for the host';
+
+  @override
+  String get trashRemoving => 'Being removed';
+
+  @override
+  String get trashFolderKept => 'Its host could not delete the folder';
+
+  @override
+  String get trashProblem =>
+      'Its host could not remove it yet; pirc tries again';
+
+  @override
+  String get trashKeepFolder => 'Keep the folder';
+
+  @override
+  String get trashRestore => 'Restore';
+
+  @override
+  String trashRestoreNamed(String name) {
+    return 'Restore $name';
+  }
+
+  @override
+  String trashDeleteNamed(String name) {
+    return 'Delete $name now';
+  }
+
+  @override
+  String get trashDelete => 'Delete now';
+
+  @override
+  String trashDeleteTitle(String name) {
+    return 'Delete $name for good?';
+  }
+
+  @override
+  String get trashDeleteWorkBody =>
+      'Its conversation is removed for good. This cannot be undone.';
+
+  @override
+  String get trashDeletePotBody =>
+      'Its conversation, memory, personality and settings are removed for good. This cannot be undone.';
+
+  @override
+  String get trashDeleteGroupBody =>
+      'Its messages are removed for good. This cannot be undone.';
+
+  @override
+  String get trashEmpty => 'Empty the trash';
+
+  @override
+  String get trashEmptyTitle => 'Empty the trash?';
+
+  @override
+  String trashEmptyBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items are',
+      one: '1 item is',
+    );
+    return '$_temp0 removed for good. This cannot be undone.';
+  }
+
+  @override
+  String trashEmptyFolders(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The folders of $count works go',
+      one: 'The folder of 1 work goes',
+    );
+    return '$_temp0 too, as you chose.';
+  }
+
+  @override
+  String get trashEmptyAction => 'Empty';
+
+  @override
+  String trashMoved(String name) {
+    return '$name is in the trash';
+  }
+
+  @override
+  String trashRestored(String name) {
+    return '$name is back';
+  }
+
+  @override
+  String trashRestoredPot(String name) {
+    return '$name is back and paused';
+  }
+
+  @override
+  String get trashUnknown =>
+      'Not sure this reached the Gateway. Check the trash; it was not sent again.';
+
+  @override
+  String get trashFolderToo => 'Delete its folder too';
+
+  @override
+  String get trashFolderNote =>
+      'The folder goes when the work is removed for good. Otherwise it stays.';
+
+  @override
+  String get deleteWorkTrashBody =>
+      'It stops at once. You can bring it back from the trash for 30 days.';
+
+  @override
+  String get deleteWorkTrashRunBody =>
+      'It stops at once, with the scheduled run in it. The task goes on. You can bring it back from the trash for 30 days.';
+
+  @override
+  String get groupDeleteTrashBody =>
+      'Its replies and waiting messages stop at once. You can bring it back with its messages from the trash for 30 days. The member pots and their works stay.';
+
+  @override
+  String get retireDeleteTrashNote =>
+      'Delete: it stops at once and stays in the trash for 30 days, with its personality, memory and settings.';
+
+  @override
+  String retireDeleteTrashBody(String name) {
+    return 'It stops at once. You can bring it back from the trash for 30 days; what you hand over stays with its new owner. Type $name to confirm.';
+  }
+
+  @override
+  String get retireItemToTrash => 'goes to the trash with it';
+
+  @override
+  String retireStopsToTrash(String name) {
+    return '$name stops at once and goes to the trash';
+  }
+
+  @override
+  String retireKeptInTrash(String days) {
+    return 'Its conversation, memory, personality and settings, for $days days in the trash';
+  }
+
+  @override
+  String get retireKeepsGroupMessages =>
+      'Its activity and its messages in groups, with its name and look, until your retention removes them';
+
+  @override
+  String get activityKindDeletion => 'Deletion';
+
+  @override
+  String activityOnDevice(String device) {
+    return 'On $device';
+  }
+
+  @override
+  String activitySayMovedToTrash(String what, String name) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': 'Moved the work “$name” to the trash',
+      'pot': 'Moved the pot “$name” to the trash',
+      'group': 'Moved the group “$name” to the trash',
+      'other': 'Moved “$name” to the trash',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayBroughtBack(String what, String name) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': 'Brought back the work “$name”',
+      'pot': 'Brought back the pot “$name”',
+      'group': 'Brought back the group “$name”',
+      'other': 'Brought back “$name”',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayRemovedForGood(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': 'Removed a work from the trash for good',
+      'pot': 'Removed a pot from the trash for good',
+      'group': 'Removed a group from the trash for good',
+      'other': 'Removed something from the trash for good',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayRemovedByTime(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': 'Removed a work whose time in the trash was over',
+      'pot': 'Removed a pot whose time in the trash was over',
+      'group': 'Removed a group whose time in the trash was over',
+      'other': 'Removed something whose time in the trash was over',
+    });
+    return '$_temp0';
+  }
 }

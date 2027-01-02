@@ -252,8 +252,9 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 
   Future<void> _pickKind() async {
     final l10n = AppLocalizations.of(context);
-    final updates =
-        ref.read(knownCapabilitiesProvider)?.listsUpdateActivity ?? false;
+    final capabilities = ref.read(knownCapabilitiesProvider);
+    final updates = capabilities?.listsUpdateActivity ?? false;
+    final deletions = capabilities?.keepsTrash ?? false;
     final picked = await showPircSheet<String>(
       context,
       title: l10n.activityFilterKind,
@@ -273,6 +274,11 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             // Updates are about no pot: not offered with one chosen.
             if (updates && _potId == null)
               (activityKindLabel(l10n, updateActivityKind), updateActivityKind),
+            if (deletions)
+              (
+                activityKindLabel(l10n, deletionActivityKind),
+                deletionActivityKind,
+              ),
           ])
             PircOptionRow(
               key: ValueKey('kind-filter-${value.isEmpty ? 'all' : value}'),
@@ -425,6 +431,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
         final tone = activityKindTone(entry.kind);
         final note = waiting
             ? l10n.savedStateWaiting
+            : entry.kind == deletionActivityKind
+            ? deletionDevice(l10n, entry)
             : activityProvenance(l10n, entry);
         final timeLabel = DateFormat.Hm(locale).format(time);
         final quote = entry.summary.isEmpty
@@ -436,7 +444,9 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             (context) => LogRow(
               key: ValueKey('activity-${entry.id}'),
               avatar: entry.kind == updateActivityKind
-                  ? const _UpdateAvatar()
+                  ? const _IconAvatar(LucideIcons.refreshCw)
+                  : entry.kind == deletionActivityKind
+                  ? const _IconAvatar(LucideIcons.trash2)
                   : summary != null
                   ? PotAvatar(pot: summary, size: AvatarSize.sm)
                   : Avatar(
@@ -446,6 +456,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
                     ),
               who: entry.kind == updateActivityKind
                   ? 'pirc'
+                  : entry.kind == deletionActivityKind
+                  ? deletionActor(l10n, entry)
                   : summary?.name ?? entry.potName,
               target: target,
               time: timeLabel,
@@ -640,10 +652,12 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 }
 
 /// `c-sec`: a day or the "Noticed" title (12.5/600, muted).
-/// In a pot avatar's place on a row about an update of pirc: the update
-/// icon on a neutral disc.
-class _UpdateAvatar extends StatelessWidget {
-  const _UpdateAvatar();
+/// In a pot avatar's place on a row about an update of pirc or about what
+/// was deleted: [icon] on a neutral disc.
+class _IconAvatar extends StatelessWidget {
+  const _IconAvatar(this.icon);
+
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -655,11 +669,7 @@ class _UpdateAvatar extends StatelessWidget {
         color: colors['fill.hoverStrong'],
         shape: BoxShape.circle,
       ),
-      child: Icon(
-        LucideIcons.refreshCw,
-        size: 16,
-        color: colors['text.secondary'],
-      ),
+      child: Icon(icon, size: 16, color: colors['text.secondary']),
     );
   }
 }

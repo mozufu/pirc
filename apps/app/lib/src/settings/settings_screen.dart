@@ -5,9 +5,11 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../cache/snapshot_reads.dart';
 import 'basic_pages.dart';
 import 'pots_page.dart';
 import 'settings_widgets.dart';
+import 'trash_page.dart';
 
 /// Settings (E22), opened from the drawer. A row is shown only when it does
 /// something.
@@ -19,6 +21,9 @@ class SettingsScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final account = ref.watch(
       connectionProvider.select((s) => s.connection?.account),
+    );
+    final keepsTrash = ref.watch(
+      knownCapabilitiesProvider.select((c) => c?.keepsTrash ?? false),
     );
     return SettingsPage(
       title: l10n.settings,
@@ -85,6 +90,18 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+        if (keepsTrash) ...[
+          GroupLabel(l10n.settingsData),
+          GroupedList(
+            children: [
+              SettingsLink(
+                icon: LucideIcons.trash2,
+                label: l10n.trashTitle,
+                path: trashLocation,
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: PircSpacing.stackLg),
         GroupedList(
           children: [

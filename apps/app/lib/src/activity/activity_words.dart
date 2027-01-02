@@ -240,9 +240,27 @@ String? activityWords(
     'pirc_updated' => l10n.activitySayPircUpdated(s('version'), s('from')),
     'pirc_returned' => l10n.activitySayPircReturned(s('version'), s('from')),
     'update_undone' => l10n.activitySayUpdateUndone(s('version'), s('to')),
+    'moved_to_trash' => l10n.activitySayMovedToTrash(s('what'), s('name')),
+    'brought_back' => l10n.activitySayBroughtBack(s('what'), s('name')),
+    'removed_for_good' => l10n.activitySayRemovedForGood(s('what')),
+    'removed_by_time' => l10n.activitySayRemovedByTime(s('what')),
     _ => null,
   };
 }
+
+/// Who did what an entry about a deletion tells: the user, or pirc once the
+/// time in the trash was over.
+String deletionActor(AppLocalizations l10n, ActivityEntry entry) =>
+    entry.words?.key == 'removed_by_time' ? 'pirc' : l10n.chatAuthorYou;
+
+/// The device it was done on; null for a browser and for one that is gone.
+String? deletionDevice(AppLocalizations l10n, ActivityEntry entry) =>
+    switch (entry.words?.args['device']) {
+      final String device when device.isNotEmpty => l10n.activityOnDevice(
+        device,
+      ),
+      _ => null,
+    };
 
 /// The causes the Gateway gives in words of their own, which its error codes
 /// do not tell apart.

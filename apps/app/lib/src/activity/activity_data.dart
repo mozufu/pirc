@@ -7,6 +7,7 @@ import '../cache/snapshot_reads.dart';
 import '../chat/chat_data.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../settings/trash_page.dart' show trashLocation;
 import 'activity_kinds.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
@@ -164,6 +165,9 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
       includeUpdates:
           (capabilities?.listsUpdateActivity ?? false) ||
           _kinds.contains(updateActivityKind),
+      includeDeletions:
+          (capabilities?.keepsTrash ?? false) ||
+          _kinds.contains(deletionActivityKind),
     );
   }
 
@@ -175,7 +179,10 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
     );
     ref.listen(
       knownCapabilitiesProvider.select(
-        (capabilities) => capabilities?.listsUpdateActivity ?? false,
+        (capabilities) => (
+          capabilities?.listsUpdateActivity ?? false,
+          capabilities?.keepsTrash ?? false,
+        ),
       ),
       (_, _) => refresh(),
     );
@@ -423,6 +430,11 @@ ActivityOpen? activityOpenOf(
   final refs = entry.refs;
   final kind = entry.kind;
   if (kind == updateActivityKind) return const OpenAbout();
+  if (kind == deletionActivityKind) {
+    return entry.words?.key == 'moved_to_trash'
+        ? const OpenLocation(trashLocation)
+        : null;
+  }
   if ((kind == 'awaiting_approval' || kind == 'approval_answered') &&
       refs.approval != null) {
     return OpenApproval(refs.approval!);

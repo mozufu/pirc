@@ -30,6 +30,7 @@ export 'src/api/reader_model_api.dart';
 export 'src/api/run_checks_api.dart';
 export 'src/api/sessions_api.dart';
 export 'src/api/threads_api.dart';
+export 'src/api/trash_api.dart';
 export 'src/api/update_plan_api.dart';
 export 'src/api/updates_api.dart';
 export 'src/api/usage_api.dart';

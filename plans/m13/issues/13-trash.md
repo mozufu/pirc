@@ -38,3 +38,19 @@ thing and when, by ID, without content. The app cannot remove these entries befo
 retention ends.
 
 **Done when.** Tests of the entries.
+
+## Comments
+
+- What the Gateway runs of something ends in the transaction that deletes it. Its host is
+  asked to stop the rest twice at once and again whenever it connects; an older host gets
+  the stop it knows and keeps the folder of a standalone Work.
+- The memories of a conversation in the trash are hidden and come back with it.
+- A pot that is removed for good takes its direct conversation with it. Its messages in
+  groups keep its name and look until the retention.
+- Work whose project was removed meanwhile can be restored after the project is added
+  again.
+- A host that could not delete a folder is named, and the user can keep the folder
+  instead. A host that is no longer configured is not waited for.
+- Entries of deletions stay at least 90 days, also with a shorter retention, and hold no
+  name once the thing is gone.
+- With an older Gateway the app says, as before, that deleting is final.

@@ -362,8 +362,9 @@ class ActivityApi {
   /// Newest first. [kinds] are joined with commas; [since] is inclusive and
   /// [until] exclusive (epoch ms); [before] is the previous page's
   /// [ActivityPage.nextBefore]. [includeUpdates] also lists the entries
-  /// about updates of pirc (kind `update`); ask only a Gateway that lists
-  /// them.
+  /// about updates of pirc (kind `update`), [includeDeletions] the ones
+  /// about what was deleted and brought back (kind `deletion`); ask only a
+  /// Gateway that lists them.
   Future<ActivityPage> activity({
     String? potId,
     List<String> kinds = const [],
@@ -372,6 +373,7 @@ class ActivityApi {
     String? before,
     int? limit,
     bool includeUpdates = false,
+    bool includeDeletions = false,
   }) async => ActivityPage.fromJson(
     await api.get(
       '/api/activity',
@@ -383,6 +385,7 @@ class ActivityApi {
         'before': ?before,
         'limit': ?limit?.toString(),
         if (includeUpdates) 'includeUpdates': '1',
+        if (includeDeletions) 'includeDeletions': '1',
       },
     ),
   );

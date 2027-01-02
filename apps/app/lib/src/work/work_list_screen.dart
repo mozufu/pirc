@@ -18,6 +18,7 @@ import '../list_ui.dart';
 import '../search_scaffold.dart';
 import '../chat/decision_sheet.dart';
 import '../chat/effect_sheet.dart';
+import '../settings/trash_page.dart';
 import '../shell/app_drawer.dart';
 import 'not_sent.dart';
 import 'project_screen.dart';
@@ -800,21 +801,37 @@ Future<WorkActionFailure?> showWorkRowActions(
     case 'settle':
       return run(() => sessions.update(session.id, settled: !session.settled));
     case 'delete':
+      final trash = ref.read(knownCapabilitiesProvider)?.keepsTrash ?? false;
+      // A scheduled run in it ends with it (P86).
+      final running =
+          session.origin != null &&
+          const {'running', 'waiting_input'}.contains(session.runStatus);
+      final standalone = (ref.read(workspacesProvider).value ?? const []).any(
+        (workspace) =>
+            workspace.id == session.workspaceId && workspace.standalone,
+      );
+      final folder = ValueNotifier(false);
       final sure = await showPircConfirmSheet(
         context,
         title: l10n.deleteWorkTitle,
-        // A scheduled run in it ends with it (P86).
-        message:
-            session.origin != null &&
-                const {'running', 'waiting_input'}.contains(session.runStatus)
-            ? l10n.deleteWorkRunBody
-            : l10n.deleteWorkBody,
+        message: switch ((trash, running)) {
+          (true, true) => l10n.deleteWorkTrashRunBody,
+          (true, false) => l10n.deleteWorkTrashBody,
+          (false, true) => l10n.deleteWorkRunBody,
+          (false, false) => l10n.deleteWorkBody,
+        },
         cancelLabel: l10n.cancel,
         confirmLabel: l10n.delete,
         danger: true,
+        child: trash && standalone ? WorkFolderRow(folder) : null,
       );
       if (!sure || !context.mounted) return null;
-      return run(() => sessions.delete(session.id));
+      return run(() async {
+        await sessions.delete(session.id, removeFolder: folder.value);
+        if (trash && context.mounted) {
+          showPircToast(context, l10n.trashMoved(session.name));
+        }
+      });
   }
   return null;
 }

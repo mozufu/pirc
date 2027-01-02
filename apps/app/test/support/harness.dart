@@ -70,6 +70,10 @@ Map<String, Object?> capabilitiesJson({
   /// version 1).
   bool hostFolders = false,
 
+  /// What is deleted stays in the trash for a time (`features.trash`,
+  /// version 1).
+  bool trash = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -169,6 +173,7 @@ Map<String, Object?> capabilitiesJson({
       'customColors': {'supported': true, 'enabled': true, 'version': 1},
     if (hostFolders)
       'hostFolders': {'supported': true, 'enabled': true, 'version': 1},
+    if (trash) 'trash': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)
       'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
     if (projectMemory)

@@ -177,6 +177,12 @@ void main() {
       'seconds': 'i64',
       'reason': 'String',
     });
+    const deletions = {
+      'moved_to_trash',
+      'brought_back',
+      'removed_for_good',
+      'removed_by_time',
+    };
     final problems = <String>[];
     for (final MapEntry(:key, value: fields) in declared.entries) {
       Map<String, Object?> sample() => {
@@ -193,8 +199,17 @@ void main() {
         problems.add('$key: no words');
         continue;
       }
+      // What was deleted is told by its kind and name; its ID is for other
+      // clients, and the device has a line of its own ([deletionDevice]).
+      final elsewhere = deletions.contains(key)
+          ? const {'id', 'device'}
+          : const <String>{};
       if (chinese.read.difference(fields.keys.toSet()).isNotEmpty ||
-          fields.keys.toSet().difference(chinese.read).isNotEmpty) {
+          fields.keys
+              .toSet()
+              .difference(chinese.read)
+              .difference(elsewhere)
+              .isNotEmpty) {
         problems.add('$key: reads ${chinese.read}, sent ${fields.keys}');
       }
       if (words == activityWords(en, key, sample(), time: time)) {

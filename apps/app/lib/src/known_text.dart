@@ -276,6 +276,7 @@ String handoverReason(AppLocalizations l10n, String text) {
     (r'stays with the archived pot', (_) => l10n.retireResponsibilityStays),
     (r'is removed', (_) => l10n.retireResponsibilityRemoved),
     (r'is cancelled', (_) => l10n.retireReminderCancelled),
+    (r'goes to the trash with it', (_) => l10n.retireItemToTrash),
     (r'goes on without a pot; you take it over', (_) => l10n.retireWorkGoesOn),
     (r'the group has no host', (_) => l10n.retireGroupNoHost),
     (r'Choose a new host for the group first', (_) => l10n.retireNeedsHost),
@@ -300,6 +301,18 @@ String handoverReason(AppLocalizations l10n, String text) {
     (
       r'(.+) takes no wakes and does nothing until restored',
       (v) => l10n.retireTakesNoWakes(v),
+    ),
+    (
+      r'(.+) stops at once and goes to the trash',
+      (v) => l10n.retireStopsToTrash(v),
+    ),
+    (
+      r'Its conversation, memory, personality and settings, for (\d+) days in the trash',
+      (v) => l10n.retireKeptInTrash(v),
+    ),
+    (
+      r'Its activity and its messages in groups, with its name and look, until your retention removes them',
+      (_) => l10n.retireKeepsGroupMessages,
     ),
     (
       r'Its session, memory, personality and settings are deleted',

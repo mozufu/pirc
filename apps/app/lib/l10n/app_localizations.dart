@@ -16435,6 +16435,300 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The browser did not open. You can copy the address.'**
   String get linkFailed;
+
+  /// No description provided for @settingsData.
+  ///
+  /// In en, this message translates to:
+  /// **'Data'**
+  String get settingsData;
+
+  /// No description provided for @trashTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash'**
+  String get trashTitle;
+
+  /// No description provided for @trashNote.
+  ///
+  /// In en, this message translates to:
+  /// **'What you delete stays here for {days} days and does nothing meanwhile. After that it is removed for good.'**
+  String trashNote(int days);
+
+  /// No description provided for @trashNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'The trash is empty'**
+  String get trashNothing;
+
+  /// No description provided for @trashNothingNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Work, pots and groups that you delete can be brought back from here for {days} days.'**
+  String trashNothingNote(int days);
+
+  /// No description provided for @trashKindWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Work'**
+  String get trashKindWork;
+
+  /// No description provided for @trashKindPot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pot'**
+  String get trashKindPot;
+
+  /// No description provided for @trashKindGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get trashKindGroup;
+
+  /// No description provided for @trashGoes.
+  ///
+  /// In en, this message translates to:
+  /// **'removed on {date}'**
+  String trashGoes(String date);
+
+  /// No description provided for @trashWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Being removed. Waiting for the host {host}'**
+  String trashWaiting(String host);
+
+  /// No description provided for @trashWaitingHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Being removed. Waiting for the host'**
+  String get trashWaitingHost;
+
+  /// No description provided for @trashRemoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Being removed'**
+  String get trashRemoving;
+
+  /// No description provided for @trashFolderKept.
+  ///
+  /// In en, this message translates to:
+  /// **'Its host could not delete the folder'**
+  String get trashFolderKept;
+
+  /// No description provided for @trashProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Its host could not remove it yet; pirc tries again'**
+  String get trashProblem;
+
+  /// No description provided for @trashKeepFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the folder'**
+  String get trashKeepFolder;
+
+  /// No description provided for @trashRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get trashRestore;
+
+  /// No description provided for @trashRestoreNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore {name}'**
+  String trashRestoreNamed(String name);
+
+  /// No description provided for @trashDeleteNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {name} now'**
+  String trashDeleteNamed(String name);
+
+  /// No description provided for @trashDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete now'**
+  String get trashDelete;
+
+  /// No description provided for @trashDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {name} for good?'**
+  String trashDeleteTitle(String name);
+
+  /// No description provided for @trashDeleteWorkBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its conversation is removed for good. This cannot be undone.'**
+  String get trashDeleteWorkBody;
+
+  /// No description provided for @trashDeletePotBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its conversation, memory, personality and settings are removed for good. This cannot be undone.'**
+  String get trashDeletePotBody;
+
+  /// No description provided for @trashDeleteGroupBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its messages are removed for good. This cannot be undone.'**
+  String get trashDeleteGroupBody;
+
+  /// No description provided for @trashEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty the trash'**
+  String get trashEmpty;
+
+  /// No description provided for @trashEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty the trash?'**
+  String get trashEmptyTitle;
+
+  /// No description provided for @trashEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 item is} other{{count} items are}} removed for good. This cannot be undone.'**
+  String trashEmptyBody(int count);
+
+  /// No description provided for @trashEmptyFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{The folder of 1 work goes} other{The folders of {count} works go}} too, as you chose.'**
+  String trashEmptyFolders(int count);
+
+  /// No description provided for @trashEmptyAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty'**
+  String get trashEmptyAction;
+
+  /// No description provided for @trashMoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is in the trash'**
+  String trashMoved(String name);
+
+  /// No description provided for @trashRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is back'**
+  String trashRestored(String name);
+
+  /// No description provided for @trashRestoredPot.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is back and paused'**
+  String trashRestoredPot(String name);
+
+  /// No description provided for @trashUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure this reached the Gateway. Check the trash; it was not sent again.'**
+  String get trashUnknown;
+
+  /// No description provided for @trashFolderToo.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete its folder too'**
+  String get trashFolderToo;
+
+  /// No description provided for @trashFolderNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder goes when the work is removed for good. Otherwise it stays.'**
+  String get trashFolderNote;
+
+  /// No description provided for @deleteWorkTrashBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It stops at once. You can bring it back from the trash for 30 days.'**
+  String get deleteWorkTrashBody;
+
+  /// No description provided for @deleteWorkTrashRunBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It stops at once, with the scheduled run in it. The task goes on. You can bring it back from the trash for 30 days.'**
+  String get deleteWorkTrashRunBody;
+
+  /// No description provided for @groupDeleteTrashBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its replies and waiting messages stop at once. You can bring it back with its messages from the trash for 30 days. The member pots and their works stay.'**
+  String get groupDeleteTrashBody;
+
+  /// No description provided for @retireDeleteTrashNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete: it stops at once and stays in the trash for 30 days, with its personality, memory and settings.'**
+  String get retireDeleteTrashNote;
+
+  /// No description provided for @retireDeleteTrashBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It stops at once. You can bring it back from the trash for 30 days; what you hand over stays with its new owner. Type {name} to confirm.'**
+  String retireDeleteTrashBody(String name);
+
+  /// No description provided for @retireItemToTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'goes to the trash with it'**
+  String get retireItemToTrash;
+
+  /// No description provided for @retireStopsToTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} stops at once and goes to the trash'**
+  String retireStopsToTrash(String name);
+
+  /// No description provided for @retireKeptInTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'Its conversation, memory, personality and settings, for {days} days in the trash'**
+  String retireKeptInTrash(String days);
+
+  /// No description provided for @retireKeepsGroupMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'Its activity and its messages in groups, with its name and look, until your retention removes them'**
+  String get retireKeepsGroupMessages;
+
+  /// No description provided for @activityKindDeletion.
+  ///
+  /// In en, this message translates to:
+  /// **'Deletion'**
+  String get activityKindDeletion;
+
+  /// No description provided for @activityOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On {device}'**
+  String activityOnDevice(String device);
+
+  /// No description provided for @activitySayMovedToTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, work{Moved the work “{name}” to the trash} pot{Moved the pot “{name}” to the trash} group{Moved the group “{name}” to the trash} other{Moved “{name}” to the trash}}'**
+  String activitySayMovedToTrash(String what, String name);
+
+  /// No description provided for @activitySayBroughtBack.
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, work{Brought back the work “{name}”} pot{Brought back the pot “{name}”} group{Brought back the group “{name}”} other{Brought back “{name}”}}'**
+  String activitySayBroughtBack(String what, String name);
+
+  /// No description provided for @activitySayRemovedForGood.
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, work{Removed a work from the trash for good} pot{Removed a pot from the trash for good} group{Removed a group from the trash for good} other{Removed something from the trash for good}}'**
+  String activitySayRemovedForGood(String what);
+
+  /// No description provided for @activitySayRemovedByTime.
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, work{Removed a work whose time in the trash was over} pot{Removed a pot whose time in the trash was over} group{Removed a group whose time in the trash was over} other{Removed something whose time in the trash was over}}'**
+  String activitySayRemovedByTime(String what);
 }
 
 class _AppLocalizationsDelegate

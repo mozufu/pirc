@@ -9572,6 +9572,10 @@ class AppLocalizationsZh extends AppLocalizations {
       'redirect_refused': 'Gateway 回應了重新導向，沒有跟隨',
       'gateway_timeout': 'Gateway 沒有回應',
       'unknown_operation': '不認得的操作',
+      'being_removed': '它正在移除，已經無法還原',
+      'in_trash': '這個對話在垃圾桶裡，請先還原',
+      'project_removed': '它的專案已經移除。請先把專案加回來',
+      'work_folder_kept': '主機無法刪除這個對話的資料夾',
       'other': '$message',
     });
     return '$_temp0';
@@ -9880,4 +9884,216 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get linkFailed => '沒有成功開啟瀏覽器，可以改成複製網址。';
+
+  @override
+  String get settingsData => '資料';
+
+  @override
+  String get trashTitle => '垃圾桶';
+
+  @override
+  String trashNote(int days) {
+    return '刪除的東西會在這裡放 $days 天，期間完全停止。時間到就會永久移除。';
+  }
+
+  @override
+  String get trashNothing => '垃圾桶是空的';
+
+  @override
+  String trashNothingNote(int days) {
+    return '刪除的工作、pot 和群組，$days 天內都可以從這裡還原。';
+  }
+
+  @override
+  String get trashKindWork => '工作';
+
+  @override
+  String get trashKindPot => 'pot';
+
+  @override
+  String get trashKindGroup => '群組';
+
+  @override
+  String trashGoes(String date) {
+    return '$date移除';
+  }
+
+  @override
+  String trashWaiting(String host) {
+    return '移除中，等待主機 $host';
+  }
+
+  @override
+  String get trashWaitingHost => '移除中，等待主機';
+
+  @override
+  String get trashRemoving => '移除中';
+
+  @override
+  String get trashFolderKept => '主機無法刪除它的資料夾';
+
+  @override
+  String get trashProblem => '主機還沒能移除，pirc 會再試';
+
+  @override
+  String get trashKeepFolder => '保留資料夾';
+
+  @override
+  String get trashRestore => '還原';
+
+  @override
+  String trashRestoreNamed(String name) {
+    return '還原「$name」';
+  }
+
+  @override
+  String trashDeleteNamed(String name) {
+    return '立即刪除「$name」';
+  }
+
+  @override
+  String get trashDelete => '立即刪除';
+
+  @override
+  String trashDeleteTitle(String name) {
+    return '永久刪除「$name」？';
+  }
+
+  @override
+  String get trashDeleteWorkBody => '對話會永久移除，無法復原。';
+
+  @override
+  String get trashDeletePotBody => '它的對話、記憶、個性和設定會永久移除，無法復原。';
+
+  @override
+  String get trashDeleteGroupBody => '它的訊息會永久移除，無法復原。';
+
+  @override
+  String get trashEmpty => '清空垃圾桶';
+
+  @override
+  String get trashEmptyTitle => '清空垃圾桶？';
+
+  @override
+  String trashEmptyBody(int count) {
+    return '$count 個項目會永久移除，無法復原。';
+  }
+
+  @override
+  String trashEmptyFolders(int count) {
+    return '依照你的選擇，其中 $count 個工作的資料夾會一起刪除。';
+  }
+
+  @override
+  String get trashEmptyAction => '清空';
+
+  @override
+  String trashMoved(String name) {
+    return '「$name」已移到垃圾桶';
+  }
+
+  @override
+  String trashRestored(String name) {
+    return '「$name」已還原';
+  }
+
+  @override
+  String trashRestoredPot(String name) {
+    return '「$name」已還原，目前暫停中';
+  }
+
+  @override
+  String get trashUnknown => '不確定 Gateway 有沒有收到。請查看垃圾桶；沒有重送。';
+
+  @override
+  String get trashFolderToo => '一起刪除它的資料夾';
+
+  @override
+  String get trashFolderNote => '工作永久移除時，資料夾也會刪除；不選就會留著。';
+
+  @override
+  String get deleteWorkTrashBody => '它會立刻停止。30 天內可以從垃圾桶還原。';
+
+  @override
+  String get deleteWorkTrashRunBody => '它和裡面的排程執行會立刻停止；任務本身照常。30 天內可以從垃圾桶還原。';
+
+  @override
+  String get groupDeleteTrashBody =>
+      '裡面的回覆和等待中的訊息會立刻停止。30 天內可以連同訊息從垃圾桶還原；成員 pots 和它們的工作都會留著。';
+
+  @override
+  String get retireDeleteTrashNote => '刪除：立刻停止，連同個性、記憶與設定在垃圾桶放 30 天。';
+
+  @override
+  String retireDeleteTrashBody(String name) {
+    return '它會立刻停止。30 天內可以從垃圾桶還原；交接出去的項目會留在新的負責者那裡。輸入「$name」確認。';
+  }
+
+  @override
+  String get retireItemToTrash => '會跟著移到垃圾桶';
+
+  @override
+  String retireStopsToTrash(String name) {
+    return '$name 會立刻停止並移到垃圾桶';
+  }
+
+  @override
+  String retireKeptInTrash(String days) {
+    return '它的對話、記憶、個性和設定，在垃圾桶保留 $days 天';
+  }
+
+  @override
+  String get retireKeepsGroupMessages => '它的活動和群組裡的訊息（含名稱和外觀），保留到你的保存期限為止';
+
+  @override
+  String get activityKindDeletion => '刪除';
+
+  @override
+  String activityOnDevice(String device) {
+    return '在 $device 上';
+  }
+
+  @override
+  String activitySayMovedToTrash(String what, String name) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': '把工作「$name」移到垃圾桶',
+      'pot': '把 pot「$name」移到垃圾桶',
+      'group': '把群組「$name」移到垃圾桶',
+      'other': '把「$name」移到垃圾桶',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayBroughtBack(String what, String name) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': '還原了工作「$name」',
+      'pot': '還原了 pot「$name」',
+      'group': '還原了群組「$name」',
+      'other': '還原了「$name」',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayRemovedForGood(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': '從垃圾桶永久刪除了一個工作',
+      'pot': '從垃圾桶永久刪除了一個 pot',
+      'group': '從垃圾桶永久刪除了一個群組',
+      'other': '從垃圾桶永久刪除了一個項目',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayRemovedByTime(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'work': '移除了一個在垃圾桶到期的工作',
+      'pot': '移除了一個在垃圾桶到期的 pot',
+      'group': '移除了一個在垃圾桶到期的群組',
+      'other': '移除了一個在垃圾桶到期的項目',
+    });
+    return '$_temp0';
+  }
 }

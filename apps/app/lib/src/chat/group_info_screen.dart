@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../leave_guard.dart';
@@ -123,10 +124,11 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     if (!mounted || _deleteBlocked) return;
     final l10n = AppLocalizations.of(context);
+    final trash = ref.read(knownCapabilitiesProvider)?.keepsTrash ?? false;
     final sure = await showPircConfirmSheet(
       context,
       title: l10n.groupDeleteTitle(thread.name),
-      message: l10n.groupDeleteBody,
+      message: trash ? l10n.groupDeleteTrashBody : l10n.groupDeleteBody,
       cancelLabel: l10n.cancel,
       confirmLabel: l10n.delete,
       confirmKey: const ValueKey('confirm-delete-group'),
@@ -144,7 +146,10 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
       await ThreadsApi(api).delete(thread.id);
       if (!mounted) return;
       ref.invalidate(threadsProvider);
-      if (context.mounted) context.go('/chat');
+      if (context.mounted) {
+        if (trash) showPircToast(context, l10n.trashMoved(thread.name));
+        context.go('/chat');
+      }
     } on PircException catch (error) {
       if (!mounted) return;
       final routed = ref.read(connectionProvider.notifier).report(error);

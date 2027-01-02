@@ -75,7 +75,6 @@ void main() {
     ].join();
     for (final (sentence, written) in [
       ('stays with the archived pot', null),
-      ('is removed', null),
       ('is cancelled', null),
       ('goes on without a pot; you take it over', null),
       ('the group has no host', null),
@@ -99,7 +98,22 @@ void main() {
         'Mo takes no wakes and does nothing until restored',
         '{} takes no wakes and does nothing until restored',
       ),
-      ('Its session, memory, personality and settings are deleted', null),
+      ('goes to the trash with it', null),
+      (
+        'Mo stops at once and goes to the trash',
+        '{} stops at once and goes to the trash',
+      ),
+      (
+        'Its conversation, memory, personality and settings, for 30 days in '
+            'the trash',
+        'Its conversation, memory, personality and settings, for {} days in '
+            'the trash',
+      ),
+      (
+        'Its activity and its messages in groups, with its name and look, '
+            'until your retention removes them',
+        null,
+      ),
       (
         'Its activity and its messages in threads, with its name and look, '
             'until your retention removes them',
@@ -114,6 +128,14 @@ void main() {
       expect(source, contains('"${written ?? sentence}'), reason: sentence);
       expect(handoverReason(zh, sentence), matches(chinese), reason: sentence);
       expect(handoverReason(en, sentence), sentence);
+    }
+    // What a Gateway without the trash writes.
+    for (final sentence in [
+      'is removed',
+      'Its session, memory, personality and settings are deleted',
+    ]) {
+      expect(source, isNot(contains('"$sentence')), reason: sentence);
+      expect(handoverReason(zh, sentence), matches(chinese), reason: sentence);
     }
     expect(handoverReason(zh, 'Anything else'), 'Anything else');
   });

@@ -267,6 +267,16 @@ class Capabilities {
     return standaloneWork.usable && version != null && version >= 1;
   }
 
+  Feature get trash => features['trash'] ?? const Feature();
+
+  /// Whether what is deleted stays in the trash for a time and can be brought
+  /// back (`features.trash` version 1 or later, P86). Otherwise deleting is
+  /// final.
+  bool get keepsTrash {
+    final version = trash.version;
+    return trash.usable && version != null && version >= 1;
+  }
+
   Feature get customColors => features['customColors'] ?? const Feature();
 
   /// Whether a pot, a group and the user may have any colour beside the given

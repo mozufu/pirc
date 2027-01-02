@@ -33,7 +33,10 @@ class SessionsApi {
   }
 
   /// The Gateway refuses this for modes that cannot delete sessions.
-  Future<void> delete(String id) => api.delete(path(id));
+  /// [removeFolder] has the folder of Work without a project go with its final
+  /// removal; ask it only of a Gateway with [Capabilities.keepsTrash].
+  Future<void> delete(String id, {bool removeFolder = false}) =>
+      api.delete(path(id), query: {if (removeFolder) 'folder': 'remove'});
 
   /// Stores a file on the session's node; returns the upload ID for a
   /// `prompt`'s `uploadIds`.

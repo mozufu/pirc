@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../known_text.dart';
 import '../work/work_data.dart';
@@ -46,6 +47,9 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
   /// The last preview read, shown while the next one loads.
   RetirePreview? _shown;
 
+  /// Whether a deleted pot can be brought back for a time.
+  bool get _trash => ref.read(knownCapabilitiesProvider)?.keepsTrash ?? false;
+
   HandoverTo _targetOf(HeldItem item) =>
       _targets[heldKey(item)] ??
       (item.kind == 'work' ? const HandoverTo.user() : const HandoverTo.none());
@@ -83,7 +87,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       context,
       useRootNavigator: true,
       title: l10n.retireDeleteTitle(name),
-      builder: (context) => _DeleteConfirmSheet(name: name),
+      builder: (context) => _DeleteConfirmSheet(name: name, trash: _trash),
     );
     return sure == true;
   }
@@ -119,6 +123,9 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       // read-only there.
       if (mounted) {
         PircHaptics.light(context);
+        if (mode == 'delete' && _trash) {
+          showPircToast(context, AppLocalizations.of(context).trashMoved(name));
+        }
         context.go('/chat');
       }
     } on PircException catch (error) {
@@ -149,6 +156,9 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
     final name = full?.name ?? potNamed(pots, potId)?.name ?? '';
     // An archived pot can only be deleted.
     final archived = full?.state == 'archived';
+    final trash = ref.watch(
+      knownCapabilitiesProvider.select((c) => c?.keepsTrash ?? false),
+    );
     final mode = archived ? 'delete' : _mode;
     final heldValue = ref.watch(heldProvider(potId));
     final held = heldValue.value;
@@ -319,6 +329,8 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
               GroupNote(
                 mode == 'archive'
                     ? l10n.retireArchiveNote
+                    : trash
+                    ? l10n.retireDeleteTrashNote
                     : l10n.retireDeleteNote,
                 padding: const EdgeInsets.fromLTRB(32, 8, 32, 4),
               ),
@@ -731,8 +743,9 @@ class _PickRow extends StatelessWidget {
 
 /// Delete asks once more: the pot's name must be typed.
 class _DeleteConfirmSheet extends StatefulWidget {
-  const _DeleteConfirmSheet({required this.name});
+  const _DeleteConfirmSheet({required this.name, required this.trash});
   final String name;
+  final bool trash;
 
   @override
   State<_DeleteConfirmSheet> createState() => _DeleteConfirmSheetState();
@@ -755,7 +768,9 @@ class _DeleteConfirmSheetState extends State<_DeleteConfirmSheet> {
         _field.text.trim() == widget.name.trim();
     return PircConfirmSheet(
       key: const ValueKey('retire-delete-dialog'),
-      message: l10n.retireDeleteBody(widget.name),
+      message: widget.trash
+          ? l10n.retireDeleteTrashBody(widget.name)
+          : l10n.retireDeleteBody(widget.name),
       cancelLabel: l10n.cancel,
       confirmLabel: l10n.retireDelete,
       danger: true,

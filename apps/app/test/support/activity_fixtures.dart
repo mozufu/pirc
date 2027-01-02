@@ -1,4 +1,5 @@
 import 'harness.dart';
+import 'trash.dart';
 import 'chat_fixtures.dart';
 import 'work_fixtures.dart';
 
@@ -159,6 +160,41 @@ class ActivityFixture extends ConversationFixture {
   }
 
   bool _updates = false;
+
+  /// The Gateway keeps a trash and has these entries about deletions, among
+  /// the others by time.
+  void withDeletions() {
+    _deletions = true;
+    Map<String, Object?> entry(
+      String id,
+      int at,
+      String key,
+      Map<String, Object?> args,
+    ) => {..._update(id, at, key, args, key), 'kind': 'deletion'};
+    activity = [
+      entry('d4', at(10, 42), 'moved_to_trash', {
+        'what': 'work',
+        'id': 's-old',
+        'name': 'Try the new parser',
+        'device': 'Pixel 9',
+      }),
+      entry('d3', at(10, 40), 'brought_back', {
+        'what': 'pot',
+        'id': 'p-scout',
+        'name': 'Scout',
+        'device': '',
+      }),
+      entry('d2', at(10, 20), 'removed_for_good', {
+        'what': 'group',
+        'id': 't-old',
+        'device': 'Pixel 9',
+      }),
+      entry('d1', at(10, 5), 'removed_by_time', {'what': 'work', 'id': 's-1'}),
+      ...activity,
+    ]..sort((a, b) => (b['at']! as int).compareTo(a['at']! as int));
+  }
+
+  bool _deletions = false;
 
   static Map<String, Object?> _update(
     String id,
@@ -361,6 +397,7 @@ class ActivityFixture extends ConversationFixture {
         },
       };
     }
+    if (_deletions) withTrash(g);
     // The DM's first message in the fixture threads list is updated.
     threads[threads.indexWhere((t) => t['id'] == 't-dm')] = dm;
     g.json['GET /api/activity'] = (request) {
@@ -375,6 +412,8 @@ class ActivityFixture extends ConversationFixture {
         'activity': [
           for (final row in activity)
             if ((includeUpdates || row['kind'] != 'update') &&
+                (request.query['includeDeletions'] == '1' ||
+                    row['kind'] != 'deletion') &&
                 (potId == null || row['potId'] == potId) &&
                 (kinds == null || kinds.contains(row['kind'])))
               row,

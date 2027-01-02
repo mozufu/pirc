@@ -636,7 +636,10 @@ class SessionController extends Notifier<SessionView> {
       case HintReceived():
         break;
       case StreamStopped(:final error):
-        if (error is ApiError && error.status == 404) return _gone();
+        if (error is ApiError &&
+            (error.status == 404 || error.code == 'in_trash')) {
+          return _gone();
+        }
         ref.read(connectionProvider.notifier).report(error);
     }
   }
