@@ -296,6 +296,28 @@ void main() {
       });
     });
 
+    test('the length of answers is read, and sent only when known', () {
+      PotAnswerLength? read(Object? length) => PotProfile.fromJson({
+        'name': 'Ada',
+        'answerLength': length,
+      }).answerLength;
+      expect(read('detailed'), PotAnswerLength.detailed);
+      // An older Gateway, and a newer one.
+      expect(read(null), isNull);
+      expect(read('endless'), isNull);
+      expect(
+        const PotProfile(name: 'Ada').toJson().containsKey('answerLength'),
+        isFalse,
+      );
+      expect(
+        const PotProfile(
+          name: 'Ada',
+          answerLength: PotAnswerLength.normal,
+        ).toJson()['answerLength'],
+        'normal',
+      );
+    });
+
     test('pause, resume and restore send the revision', () async {
       final (api, transport) = _answering({'pot': _potJson()});
       final pots = PotsApi(api);

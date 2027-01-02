@@ -674,83 +674,89 @@ abstract class AppLocalizations {
   /// **'Loading Chinese text…'**
   String get languageLoading;
 
-  /// No description provided for @questionLanguageGroup.
+  /// No description provided for @replyLanguageGroup.
   ///
   /// In en, this message translates to:
-  /// **'Agents\' questions'**
-  String get questionLanguageGroup;
+  /// **'Replies'**
+  String get replyLanguageGroup;
 
-  /// No description provided for @questionLanguage.
+  /// No description provided for @replyLanguage.
   ///
   /// In en, this message translates to:
-  /// **'Question language'**
-  String get questionLanguage;
+  /// **'Reply language'**
+  String get replyLanguage;
 
-  /// No description provided for @questionLanguageRow.
+  /// No description provided for @replyLanguageRow.
   ///
   /// In en, this message translates to:
-  /// **'Ask me in'**
-  String get questionLanguageRow;
+  /// **'Write to me in'**
+  String get replyLanguageRow;
 
-  /// No description provided for @questionLanguageNote.
+  /// No description provided for @replyLanguageNote.
   ///
   /// In en, this message translates to:
-  /// **'The language agents ask you questions in, on every device. It applies when an agent next starts and does not change the app\'s language.'**
-  String get questionLanguageNote;
+  /// **'The language pots and agents write to you in, on every device. Pots use it from their next reply, Work from when its agent next starts. Write in another language, or ask for one, and they use that.'**
+  String get replyLanguageNote;
 
-  /// No description provided for @questionLanguageConversation.
+  /// No description provided for @replyLanguageElsewhere.
   ///
   /// In en, this message translates to:
-  /// **'Match conversation'**
-  String get questionLanguageConversation;
+  /// **'The app was last set to {language}, on another device. To use the language of this one, choose “Same as the app” again.'**
+  String replyLanguageElsewhere(String language);
 
-  /// No description provided for @questionLanguageTraditionalChinese.
+  /// No description provided for @replyLanguageApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Same as the app'**
+  String get replyLanguageApp;
+
+  /// No description provided for @replyLanguageTraditionalChinese.
   ///
   /// In en, this message translates to:
   /// **'Traditional Chinese'**
-  String get questionLanguageTraditionalChinese;
+  String get replyLanguageTraditionalChinese;
 
-  /// No description provided for @questionLanguageEnglish.
+  /// No description provided for @replyLanguageEnglish.
   ///
   /// In en, this message translates to:
   /// **'English'**
-  String get questionLanguageEnglish;
+  String get replyLanguageEnglish;
 
-  /// No description provided for @questionLanguageLoading.
+  /// No description provided for @replyLanguageLoading.
   ///
   /// In en, this message translates to:
   /// **'Loading the setting'**
-  String get questionLanguageLoading;
+  String get replyLanguageLoading;
 
-  /// No description provided for @questionLanguageSaving.
+  /// No description provided for @replyLanguageSaving.
   ///
   /// In en, this message translates to:
   /// **'Saving'**
-  String get questionLanguageSaving;
+  String get replyLanguageSaving;
 
-  /// No description provided for @questionLanguageLoadFailed.
+  /// No description provided for @replyLanguageLoadFailed.
   ///
   /// In en, this message translates to:
   /// **'This setting could not be read.'**
-  String get questionLanguageLoadFailed;
+  String get replyLanguageLoadFailed;
 
-  /// No description provided for @questionLanguageOffline.
+  /// No description provided for @replyLanguageOffline.
   ///
   /// In en, this message translates to:
   /// **'Can be changed when the Gateway is reachable.'**
-  String get questionLanguageOffline;
+  String get replyLanguageOffline;
 
-  /// No description provided for @questionLanguageSaveFailed.
+  /// No description provided for @replyLanguageSaveFailed.
   ///
   /// In en, this message translates to:
   /// **'The change was not saved.'**
-  String get questionLanguageSaveFailed;
+  String get replyLanguageSaveFailed;
 
-  /// No description provided for @questionLanguageUnknown.
+  /// No description provided for @replyLanguageUnknown.
   ///
   /// In en, this message translates to:
   /// **'Not sure the change reached the Gateway. The current setting was read again.'**
-  String get questionLanguageUnknown;
+  String get replyLanguageUnknown;
 
   /// No description provided for @compactionGroup.
   ///
@@ -7915,6 +7921,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Personality only changes how it talks; it gives no permissions.'**
   String get potPersonalityNote;
+
+  /// No description provided for @potGroupAnswers.
+  ///
+  /// In en, this message translates to:
+  /// **'Answers'**
+  String get potGroupAnswers;
+
+  /// No description provided for @potAnswersShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Short'**
+  String get potAnswersShort;
+
+  /// No description provided for @potAnswersNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get potAnswersNormal;
+
+  /// No description provided for @potAnswersDetailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Detailed'**
+  String get potAnswersDetailed;
+
+  /// No description provided for @potAnswersShortNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A few sentences. Long material comes as a file.'**
+  String get potAnswersShortNote;
+
+  /// No description provided for @potAnswersNormalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'One or two paragraphs with the reasons that matter.'**
+  String get potAnswersNormalNote;
+
+  /// No description provided for @potAnswersDetailedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The result, then reasons, alternatives and what to watch for.'**
+  String get potAnswersDetailedNote;
 
   /// No description provided for @potGroupPreview.
   ///

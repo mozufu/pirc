@@ -405,6 +405,50 @@ void main() {
       expect(find.text('Preview, not a real reply'), findsOneWidget);
     });
 
+    appTest('a pot answers briefly until another length is chosen', (
+      tester,
+    ) async {
+      final (gateway, _, _) = await _pump(tester);
+      // A Gateway without the setting has no such choice.
+      expect(find.text('Answers'), findsNothing);
+      gateway.capabilities = capabilitiesJson(potAnswerLength: true);
+      await disposeApp(tester);
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat?open=new-pot',
+        reduceMotion: true,
+      );
+      bool chosen(String length) => tester
+          .widget<PillChip>(find.byKey(ValueKey('answers-$length')))
+          .selected;
+      expect(chosen('short'), isTrue);
+      await _tap(tester, find.byKey(const ValueKey('answers-detailed')));
+      expect((chosen('short'), chosen('detailed')), (false, true));
+      expect(
+        find.text(
+          'The result, then reasons, alternatives and what to watch for.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    test('a draft keeps the length of a saved pot and sends a chosen one', () {
+      expect(
+        const PotDraft(
+          name: 'Ada',
+        ).profile.toJson().containsKey('answerLength'),
+        isFalse,
+      );
+      final json = potJson('p-1', 'Ada');
+      (json['profile']! as Map)['answerLength'] = 'normal';
+      final draft = PotDraft.fromPot(Pot.fromJson(json));
+      expect(draft.profile.answerLength, PotAnswerLength.normal);
+      final changed = draft.copyWith(answerLength: PotAnswerLength.detailed);
+      expect(changed.profile.toJson()['answerLength'], 'detailed');
+    });
+
     appTest('a picked picture is uploaded at once; the colour stays', (
       tester,
     ) async {

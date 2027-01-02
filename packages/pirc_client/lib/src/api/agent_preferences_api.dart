@@ -5,25 +5,47 @@ import 'package:meta/meta.dart';
 import '../api_client.dart';
 import '../json.dart';
 
-/// The language agents ask the owner questions in.
-enum QuestionLanguage {
-  /// The language of the conversation.
-  conversation('conversation'),
+/// The language the user chose for what pots and agents write to them.
+enum ReplyLanguage {
+  /// The one the app is shown in ([ReplyPreference.appLanguage]).
+  app('app'),
   traditionalChinese('zh-Hant'),
   english('en');
 
-  const QuestionLanguage(this.wire);
+  const ReplyLanguage(this.wire);
 
   /// The name the Gateway uses.
   final String wire;
 
   /// The language named [wire], or null for one this app does not know.
-  static QuestionLanguage? fromWire(String? wire) {
+  static ReplyLanguage? fromWire(String? wire) {
     for (final language in values) {
       if (language.wire == wire) return language;
     }
     return null;
   }
+}
+
+/// What the Gateway keeps about the language of replies, for one user.
+@immutable
+class ReplyPreference {
+  const ReplyPreference({this.language, this.appLanguage});
+
+  /// Null when it is one this app does not know.
+  final ReplyLanguage? language;
+
+  /// The language of the user's app as the Gateway was last told: never
+  /// [ReplyLanguage.app], and null until an app said one this app knows.
+  final ReplyLanguage? appLanguage;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReplyPreference &&
+      other.language == language &&
+      other.appLanguage == appLanguage;
+
+  @override
+  int get hashCode => Object.hash(language, appLanguage);
 }
 
 /// How full a model's context window gets before a conversation is compacted:
@@ -89,15 +111,26 @@ class AgentPreferencesApi {
   static const compactionPercentMax = 95;
   static const compactionPercentStep = 5;
 
-  /// The saved language; null when it is one this app does not know.
-  Future<QuestionLanguage?> questionLanguage() async =>
-      QuestionLanguage.fromWire(
-        str(field(await api.get(_path), 'questionLanguage')),
-      );
+  /// The language of replies. Only a Gateway with `features.agentPreferences`
+  /// version 3 keeps it.
+  Future<ReplyPreference> replyLanguage() async {
+    final json = await api.get(_path);
+    return ReplyPreference(
+      language: ReplyLanguage.fromWire(str(field(json, 'replyLanguage'))),
+      appLanguage: ReplyLanguage.fromWire(str(field(json, 'appLanguage'))),
+    );
+  }
 
-  /// Agents that start from now on ask in [language].
-  Future<void> setQuestionLanguage(QuestionLanguage language) async {
-    await api.put(_path, {'questionLanguage': language.wire});
+  /// Keeps what is given of the choice and of the language the app is shown
+  /// in. Pots use it from their next round, other agents when they start.
+  Future<void> setReplyLanguage({
+    ReplyLanguage? language,
+    ReplyLanguage? appLanguage,
+  }) async {
+    await api.put(_path, {
+      'replyLanguage': ?language?.wire,
+      'appLanguage': ?appLanguage?.wire,
+    });
   }
 
   /// When conversations are compacted; null when the answer does not say. Only

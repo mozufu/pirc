@@ -306,6 +306,16 @@ class PotSummary {
   bool get external => contextTrust == 'external';
 }
 
+/// How long a pot's answers are.
+enum PotAnswerLength {
+  short,
+  normal,
+  detailed;
+
+  static PotAnswerLength? fromWire(String? wire) =>
+      values.where((length) => length.name == wire).firstOrNull;
+}
+
 /// Who a pot is: the first step of the design.
 @immutable
 class PotProfile {
@@ -315,6 +325,7 @@ class PotProfile {
     this.personality = '',
     this.avatarImage,
     this.appearance,
+    this.answerLength,
   });
 
   factory PotProfile.fromJson(Object? json) {
@@ -326,6 +337,7 @@ class PotProfile {
       avatarImage:
           str(field(json, 'avatarImage')) ?? appearance?.image?.thumbnail,
       appearance: appearance,
+      answerLength: PotAnswerLength.fromWire(str(field(json, 'answerLength'))),
     );
   }
 
@@ -350,12 +362,18 @@ class PotProfile {
   /// a Gateway whose `features.pots.version` is below 2.
   final PotAppearance? appearance;
 
+  /// Null from a Gateway without `features.potAnswerLength`, and for a length
+  /// this app does not know. A write without it keeps the stored one (a new
+  /// pot answers briefly).
+  final PotAnswerLength? answerLength;
+
   Map<String, Object?> toJson({bool includeAppearance = true}) => {
     'name': name,
     'avatarColor': avatarColor,
     'personality': personality,
     'avatarImage': ?avatarImage,
     if (includeAppearance) 'appearance': ?appearance?.toJson(),
+    'answerLength': ?answerLength?.name,
   };
 }
 

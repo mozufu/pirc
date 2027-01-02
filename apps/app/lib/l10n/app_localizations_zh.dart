@@ -327,44 +327,49 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageLoading => '正在載入中文文字…';
 
   @override
-  String get questionLanguageGroup => 'agent 的提問';
+  String get replyLanguageGroup => '回覆';
 
   @override
-  String get questionLanguage => '提問語言';
+  String get replyLanguage => '回覆語言';
 
   @override
-  String get questionLanguageRow => '提問時使用';
+  String get replyLanguageRow => '回覆時使用';
 
   @override
-  String get questionLanguageNote =>
-      'agent 向你提問時使用的語言，所有裝置共用，agent 下次啟動起套用。不影響 App 的介面語言。';
+  String get replyLanguageNote =>
+      'pot 和 agent 寫給你時使用的語言，所有裝置共用。pot 從下一次回覆起套用，Work 從 agent 下次啟動起套用。你用其他語言發問或另外要求時，會改用那個語言。';
 
   @override
-  String get questionLanguageConversation => '跟隨對話';
+  String replyLanguageElsewhere(String language) {
+    return 'App 最後一次設定的語言是$language，在另一台裝置上。要改用這台裝置的語言，請再選一次「跟隨 App」。';
+  }
 
   @override
-  String get questionLanguageTraditionalChinese => '繁體中文';
+  String get replyLanguageApp => '跟隨 App';
 
   @override
-  String get questionLanguageEnglish => 'English';
+  String get replyLanguageTraditionalChinese => '繁體中文';
 
   @override
-  String get questionLanguageLoading => '正在載入設定';
+  String get replyLanguageEnglish => 'English';
 
   @override
-  String get questionLanguageSaving => '正在儲存';
+  String get replyLanguageLoading => '正在載入設定';
 
   @override
-  String get questionLanguageLoadFailed => '無法讀取這個設定。';
+  String get replyLanguageSaving => '正在儲存';
 
   @override
-  String get questionLanguageOffline => '連線到 Gateway 後才能變更。';
+  String get replyLanguageLoadFailed => '無法讀取這個設定。';
 
   @override
-  String get questionLanguageSaveFailed => '變更沒有儲存。';
+  String get replyLanguageOffline => '連線到 Gateway 後才能變更。';
 
   @override
-  String get questionLanguageUnknown => '不確定變更是否送達 Gateway，已重新讀取目前的設定。';
+  String get replyLanguageSaveFailed => '變更沒有儲存。';
+
+  @override
+  String get replyLanguageUnknown => '不確定變更是否送達 Gateway，已重新讀取目前的設定。';
 
   @override
   String get compactionGroup => '對話壓縮';
@@ -4429,6 +4434,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potPersonalityNote => '個性只影響說話方式，不會給它任何權限。';
+
+  @override
+  String get potGroupAnswers => '回答長度';
+
+  @override
+  String get potAnswersShort => '簡短';
+
+  @override
+  String get potAnswersNormal => '一般';
+
+  @override
+  String get potAnswersDetailed => '詳細';
+
+  @override
+  String get potAnswersShortNote => '幾句話說完，長的內容會用檔案給你。';
+
+  @override
+  String get potAnswersNormalNote => '一兩段，附上重要的理由。';
+
+  @override
+  String get potAnswersDetailedNote => '先說結果，再說明理由、其他做法和要注意的地方。';
 
   @override
   String get potGroupPreview => '說話預覽';

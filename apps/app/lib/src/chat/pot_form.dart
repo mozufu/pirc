@@ -497,6 +497,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final look = ref.watch(potAppearanceEnabledProvider) ? _draft.look : null;
+    final answers = _draft.answerLength ?? PotAnswerLength.short;
     final savedPicture = look == null
         ? null
         : watchAvatarImage(ref, look.image?.thumbnail);
@@ -607,6 +608,35 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
         ),
         ..._errors(l10n, widget.issues, const [PotIssue.personalityTooLong]),
         GroupNote(l10n.potPersonalityNote),
+        if (ref.watch(potAnswerLengthEnabledProvider)) ...[
+          GroupLabel(l10n.potGroupAnswers),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (length, label) in [
+                  (PotAnswerLength.short, l10n.potAnswersShort),
+                  (PotAnswerLength.normal, l10n.potAnswersNormal),
+                  (PotAnswerLength.detailed, l10n.potAnswersDetailed),
+                ])
+                  PillChip(
+                    key: ValueKey('answers-${length.name}'),
+                    label: label,
+                    selected: answers == length,
+                    onTap: () =>
+                        widget.onChanged(_draft.copyWith(answerLength: length)),
+                  ),
+              ],
+            ),
+          ),
+          GroupNote(switch (answers) {
+            PotAnswerLength.short => l10n.potAnswersShortNote,
+            PotAnswerLength.normal => l10n.potAnswersNormalNote,
+            PotAnswerLength.detailed => l10n.potAnswersDetailedNote,
+          }),
+        ],
         GroupLabel(l10n.potGroupPreview),
         _Preview(
           avatar: PotAvatarView(

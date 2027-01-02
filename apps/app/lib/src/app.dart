@@ -33,6 +33,7 @@ import 'platform/web_page.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
+import 'settings/app_language_report.dart';
 import 'shell/hosts.dart';
 import 'web_cjk_fonts.dart';
 
@@ -146,8 +147,10 @@ class PircApp extends ConsumerWidget {
                           child: RefreshRateSync(
                             child: _WorkerLanguage(
                               language: language,
-                              child: PairingSuccessFeedback(
-                                child: ConnectionFrame(child: child!),
+                              child: AppLanguageReport(
+                                child: PairingSuccessFeedback(
+                                  child: ConnectionFrame(child: child!),
+                                ),
                               ),
                             ),
                           ),

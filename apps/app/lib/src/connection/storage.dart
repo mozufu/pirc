@@ -21,6 +21,10 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
 /// Keys in [SharedPreferences].
 abstract final class PrefKeys {
   static const language = 'language';
+
+  /// The language of the app the Gateway was last told from this device, for
+  /// replies that follow it.
+  static const toldLanguage = 'toldLanguage';
   static const appearance = 'appearance';
   static const textScale = 'textScale';
   static const startTab = 'startTab';

@@ -51,6 +51,13 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.agentPreferences`, version 2).
   bool compactionPercent = false,
 
+  /// The Gateway also keeps each user's language of replies
+  /// (`features.agentPreferences`, version 3).
+  bool replyLanguage = false,
+
+  /// A pot has a length for its answers (`features.potAnswerLength`).
+  bool potAnswerLength = false,
+
   /// Both of a pot's limits may be turned off (`features.potNoLimits`).
   bool potNoLimits = false,
 
@@ -164,11 +171,17 @@ Map<String, Object?> capabilitiesJson({
         'minBytes': 1024 * 1024 * 1024,
         'maxBytes': 1024 * 1024 * 1024 * 1024,
       },
-    if (agentPreferences || compactionPercent)
+    if (potAnswerLength)
+      'potAnswerLength': {'supported': true, 'enabled': true, 'version': 1},
+    if (agentPreferences || compactionPercent || replyLanguage)
       'agentPreferences': {
         'supported': true,
         'enabled': true,
-        'version': compactionPercent ? 2 : 1,
+        'version': replyLanguage
+            ? 3
+            : compactionPercent
+            ? 2
+            : 1,
       },
     if (claudeCode)
       'claudeCode': {'supported': true, 'enabled': false, 'version': 1},

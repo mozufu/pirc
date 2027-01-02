@@ -249,6 +249,16 @@ class Capabilities {
     return potNoLimits.usable && version != null && version >= 1;
   }
 
+  Feature get potAnswerLength => features['potAnswerLength'] ?? const Feature();
+
+  /// Whether a pot has `profile.answerLength` (`features.potAnswerLength`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get supportsPotAnswerLength {
+    final version = potAnswerLength.version;
+    return potAnswerLength.usable && version != null && version >= 1;
+  }
+
   Feature get hostFolders => features['hostFolders'] ?? const Feature();
 
   /// Whether the Gateway shows the folders of a host and lets the host make
@@ -392,12 +402,12 @@ class Capabilities {
   Feature get agentPreferences =>
       features['agentPreferences'] ?? const Feature();
 
-  /// Whether the Gateway has that setting (`features.agentPreferences`
-  /// version 1 or later). A missing, below 1 or malformed version counts as
-  /// no.
-  bool get supportsAgentPreferences {
+  /// Whether the Gateway keeps the language of replies for each user
+  /// (`features.agentPreferences` version 3 or later). A missing, below 3 or
+  /// malformed version counts as no.
+  bool get supportsReplyLanguage {
     final version = agentPreferences.version;
-    return agentPreferences.usable && version != null && version >= 1;
+    return agentPreferences.usable && version != null && version >= 3;
   }
 
   /// Whether the Gateway keeps the share of the context window at which

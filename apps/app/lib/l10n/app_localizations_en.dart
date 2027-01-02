@@ -333,45 +333,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageLoading => 'Loading Chinese text…';
 
   @override
-  String get questionLanguageGroup => 'Agents\' questions';
+  String get replyLanguageGroup => 'Replies';
 
   @override
-  String get questionLanguage => 'Question language';
+  String get replyLanguage => 'Reply language';
 
   @override
-  String get questionLanguageRow => 'Ask me in';
+  String get replyLanguageRow => 'Write to me in';
 
   @override
-  String get questionLanguageNote =>
-      'The language agents ask you questions in, on every device. It applies when an agent next starts and does not change the app\'s language.';
+  String get replyLanguageNote =>
+      'The language pots and agents write to you in, on every device. Pots use it from their next reply, Work from when its agent next starts. Write in another language, or ask for one, and they use that.';
 
   @override
-  String get questionLanguageConversation => 'Match conversation';
+  String replyLanguageElsewhere(String language) {
+    return 'The app was last set to $language, on another device. To use the language of this one, choose “Same as the app” again.';
+  }
 
   @override
-  String get questionLanguageTraditionalChinese => 'Traditional Chinese';
+  String get replyLanguageApp => 'Same as the app';
 
   @override
-  String get questionLanguageEnglish => 'English';
+  String get replyLanguageTraditionalChinese => 'Traditional Chinese';
 
   @override
-  String get questionLanguageLoading => 'Loading the setting';
+  String get replyLanguageEnglish => 'English';
 
   @override
-  String get questionLanguageSaving => 'Saving';
+  String get replyLanguageLoading => 'Loading the setting';
 
   @override
-  String get questionLanguageLoadFailed => 'This setting could not be read.';
+  String get replyLanguageSaving => 'Saving';
 
   @override
-  String get questionLanguageOffline =>
+  String get replyLanguageLoadFailed => 'This setting could not be read.';
+
+  @override
+  String get replyLanguageOffline =>
       'Can be changed when the Gateway is reachable.';
 
   @override
-  String get questionLanguageSaveFailed => 'The change was not saved.';
+  String get replyLanguageSaveFailed => 'The change was not saved.';
 
   @override
-  String get questionLanguageUnknown =>
+  String get replyLanguageUnknown =>
       'Not sure the change reached the Gateway. The current setting was read again.';
 
   @override
@@ -4689,6 +4694,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get potPersonalityNote =>
       'Personality only changes how it talks; it gives no permissions.';
+
+  @override
+  String get potGroupAnswers => 'Answers';
+
+  @override
+  String get potAnswersShort => 'Short';
+
+  @override
+  String get potAnswersNormal => 'Normal';
+
+  @override
+  String get potAnswersDetailed => 'Detailed';
+
+  @override
+  String get potAnswersShortNote =>
+      'A few sentences. Long material comes as a file.';
+
+  @override
+  String get potAnswersNormalNote =>
+      'One or two paragraphs with the reasons that matter.';
+
+  @override
+  String get potAnswersDetailedNote =>
+      'The result, then reasons, alternatives and what to watch for.';
 
   @override
   String get potGroupPreview => 'Speech preview';

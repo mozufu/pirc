@@ -29,8 +29,9 @@ void main() {
       );
     }
     expect(Capabilities.fromJson(const {}).supportsCompactionPercent, isFalse);
-    // Version 2 still has the question language.
-    expect(of(2).supportsAgentPreferences, isTrue);
+    // The language of replies came later.
+    expect(of(2).supportsReplyLanguage, isFalse);
+    expect(of(3).supportsReplyLanguage, isTrue);
   });
 
   test('reads the percentage, with or without the field', () async {
@@ -49,12 +50,16 @@ void main() {
     expect(await read({'compactionPercent': '70'}), isNull);
     // The language is still read beside it.
     final (api, _) = _answering({
-      'questionLanguage': 'en',
+      'replyLanguage': 'app',
+      'appLanguage': 'zh-Hant',
       'compactionPercent': 70,
     });
     expect(
-      await AgentPreferencesApi(api).questionLanguage(),
-      QuestionLanguage.english,
+      await AgentPreferencesApi(api).replyLanguage(),
+      const ReplyPreference(
+        language: ReplyLanguage.app,
+        appLanguage: ReplyLanguage.traditionalChinese,
+      ),
     );
   });
 
@@ -87,13 +92,18 @@ void main() {
     final preferences = AgentPreferencesApi(api);
     await preferences.setCompactionPoint(const CompactionPoint(65));
     await preferences.setCompactionPoint(const CompactionPoint.automatic());
-    await preferences.setQuestionLanguage(QuestionLanguage.english);
+    await preferences.setReplyLanguage(language: ReplyLanguage.english);
+    await preferences.setReplyLanguage(
+      language: ReplyLanguage.app,
+      appLanguage: ReplyLanguage.traditionalChinese,
+    );
     expect(
       [for (final request in transport.requests) request.json],
       [
         {'compactionPercent': 65},
         {'compactionPercent': null},
-        {'questionLanguage': 'en'},
+        {'replyLanguage': 'en'},
+        {'replyLanguage': 'app', 'appLanguage': 'zh-Hant'},
       ],
     );
     expect(

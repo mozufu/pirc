@@ -20,10 +20,11 @@ void main() {
       appTest('settings_general ${width.toInt()} ${mode.name}', (tester) async {
         await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
         final gateway = FakeGateway(
-          capabilities: capabilitiesJson(agentPreferences: true),
+          capabilities: capabilitiesJson(replyLanguage: true),
         );
         gateway.json['GET /api/agent-preferences'] = (_) => {
-          'questionLanguage': 'conversation',
+          'replyLanguage': 'app',
+          'appLanguage': 'en',
         };
         final container = await pumpApp(
           tester,

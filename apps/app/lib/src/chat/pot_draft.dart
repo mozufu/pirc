@@ -77,6 +77,7 @@ class PotDraft {
     this.avatarBytes,
     this.look,
     this.personality = '',
+    this.answerLength,
     this.template = PersonalityTemplate.custom,
     this.intro = '',
     this.description = '',
@@ -123,6 +124,7 @@ class PotDraft {
           ? null
           : potLookFromAppearance(pot.profile.appearance!),
       personality: personality,
+      answerLength: pot.profile.answerLength,
       template: template,
       intro: pot.work.intro,
       description: pot.work.description,
@@ -165,6 +167,10 @@ class PotDraft {
   /// [avatarImage] instead.
   final PotLook? look;
   final String personality;
+
+  /// Null until one is chosen for a new pot, which then answers briefly, and
+  /// for a Gateway without the setting.
+  final PotAnswerLength? answerLength;
 
   /// The last template chip chosen; picks the speech preview line.
   final PersonalityTemplate template;
@@ -239,6 +245,7 @@ class PotDraft {
     Object? avatarBytes = _keep,
     Object? look = _keep,
     String? personality,
+    PotAnswerLength? answerLength,
     PersonalityTemplate? template,
     String? intro,
     String? description,
@@ -274,6 +281,7 @@ class PotDraft {
         : avatarBytes as Uint8List?,
     look: identical(look, _keep) ? this.look : look as PotLook?,
     personality: personality ?? this.personality,
+    answerLength: answerLength ?? this.answerLength,
     template: template ?? this.template,
     intro: intro ?? this.intro,
     description: description ?? this.description,
@@ -350,6 +358,7 @@ class PotDraft {
         name: name.trim(),
         avatarColor: avatarColor,
         personality: personality.trim(),
+        answerLength: answerLength,
         avatarImage: avatarImage,
       );
     }
@@ -358,6 +367,7 @@ class PotDraft {
       name: name.trim(),
       avatarColor: potLegacyAvatarColor(appearance),
       personality: personality.trim(),
+      answerLength: answerLength,
       appearance: appearance,
     );
   }
@@ -452,6 +462,7 @@ class PotDraft {
       avatarBytes: other.avatarBytes,
       look: other.look,
       personality: other.personality,
+      answerLength: other.answerLength,
       template: other.template,
     ),
     PotStep.work => copyWith(
@@ -584,6 +595,15 @@ final potNoLimitsEnabledProvider = Provider<bool>((ref) {
     connectionProvider.select((status) => status.connection?.capabilities),
   );
   return capabilities?.supportsPotNoLimits ?? false;
+});
+
+/// Whether the connected Gateway keeps how long a pot's answers are
+/// (`features.potAnswerLength`).
+final potAnswerLengthEnabledProvider = Provider<bool>((ref) {
+  final capabilities = ref.watch(
+    connectionProvider.select((status) => status.connection?.capabilities),
+  );
+  return capabilities?.supportsPotAnswerLength ?? false;
 });
 
 /// The creature a new pot starts with before the existing pots are read.

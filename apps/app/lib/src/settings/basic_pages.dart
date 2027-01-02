@@ -14,7 +14,7 @@ import '../platform/app_icon.dart';
 import '../platform/refresh_rate.dart';
 import '../preferences.dart';
 import '../web_cjk_fonts.dart';
-import 'question_language_group.dart';
+import 'reply_language_group.dart';
 import 'settings_widgets.dart';
 import 'shared_computer.dart';
 import 'traditional_chinese_label.dart';
@@ -111,7 +111,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
             ),
           ],
         ),
-        const QuestionLanguageGroup(),
+        const ReplyLanguageGroup(),
         GroupLabel(l10n.appearance),
         GroupedList(
           children: [

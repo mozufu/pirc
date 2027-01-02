@@ -4,54 +4,43 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
+import 'app_language_report.dart';
 import 'settings_widgets.dart';
 
-/// Whether the Gateway keeps the language agents ask questions in.
-final _supportedProvider = Provider<bool>(
-  (ref) => ref.watch(
-    knownCapabilitiesProvider.select(
-      (capabilities) => capabilities?.supportsAgentPreferences ?? false,
-    ),
-  ),
-);
-
-/// The saved language; null when a newer Gateway has one this app does not
-/// know.
-final questionLanguageProvider = FutureProvider.autoDispose<QuestionLanguage?>(
-  (ref) => AgentPreferencesApi(requireApi(ref)).questionLanguage(),
-);
-
-/// Settings → General, below the app's language: the language agents ask the
-/// owner questions in. One setting for every node and device, kept by the
+/// Settings → General, below the app's language: the language pots and agents
+/// write to the user in. One setting for every node and device, kept by the
 /// Gateway; nothing is shown for a Gateway without it.
-class QuestionLanguageGroup extends ConsumerStatefulWidget {
-  const QuestionLanguageGroup({super.key});
+class ReplyLanguageGroup extends ConsumerStatefulWidget {
+  const ReplyLanguageGroup({super.key});
 
   @override
-  ConsumerState<QuestionLanguageGroup> createState() =>
-      _QuestionLanguageGroupState();
+  ConsumerState<ReplyLanguageGroup> createState() => _ReplyLanguageGroupState();
 }
 
-class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
+class _ReplyLanguageGroupState extends ConsumerState<ReplyLanguageGroup> {
   /// The choice being saved.
-  QuestionLanguage? _saving;
+  ReplyLanguage? _saving;
   ShownError? _failure;
   bool _failureUnknown = false;
 
-  Future<void> _save(QuestionLanguage language) async {
+  Future<void> _save(ReplyLanguage language) async {
     final api = ref.read(apiProvider);
     if (api == null || _saving != null) return;
+    final here = shownLanguage(context);
     setState(() {
       _saving = language;
       _failure = null;
     });
     try {
-      await AgentPreferencesApi(api).setQuestionLanguage(language);
+      await AgentPreferencesApi(api).setReplyLanguage(
+        language: language,
+        // To follow the app is to follow it as it is here.
+        appLanguage: language == ReplyLanguage.app ? here : null,
+      );
     } on PircException catch (error) {
       if (!mounted) return;
       if (!ref.read(connectionProvider.notifier).report(error) && mounted) {
@@ -61,17 +50,17 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
           _failure = ShownError.of(
             error,
             _failureUnknown
-                ? l10n.questionLanguageUnknown
-                : l10n.questionLanguageSaveFailed,
+                ? l10n.replyLanguageUnknown
+                : l10n.replyLanguageSaveFailed,
           );
         });
       }
     }
     if (!mounted) return;
     // What the Gateway has now, whatever happened to the request.
-    ref.invalidate(questionLanguageProvider);
+    ref.invalidate(replyLanguageProvider);
     try {
-      await ref.read(questionLanguageProvider.future);
+      await ref.read(replyLanguageProvider.future);
     } catch (_) {
       // The row shows that it could not be read.
     }
@@ -80,54 +69,61 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ref.watch(_supportedProvider)) return const SizedBox.shrink();
+    if (!ref.watch(replyLanguageSupportedProvider)) {
+      return const SizedBox.shrink();
+    }
     final l10n = AppLocalizations.of(context);
-    final saved = ref.watch(questionLanguageProvider);
+    final saved = ref.watch(replyLanguageProvider);
     final online =
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     final failed = saved.hasError && !saved.isLoading;
-    final value = _saving ?? saved.value;
+    final value = _saving ?? saved.value?.language;
+    final told = saved.value?.appLanguage;
+    // The app was last shown in another language, on another device.
+    final elsewhere =
+        _saving == null &&
+        value == ReplyLanguage.app &&
+        told != null &&
+        told != shownLanguage(context);
     final loading = !saved.hasValue && saved.isLoading;
     final Widget? control;
     if (failed) {
       control = TextButton(
-        key: const ValueKey('question-language-retry'),
-        onPressed: online
-            ? () => ref.invalidate(questionLanguageProvider)
-            : null,
+        key: const ValueKey('reply-language-retry'),
+        onPressed: online ? () => ref.invalidate(replyLanguageProvider) : null,
         child: Text(l10n.retry),
       );
     } else if (loading) {
       control = PircProgress(
         size: PircProgressSize.inline,
-        semanticLabel: l10n.questionLanguageLoading,
+        semanticLabel: l10n.replyLanguageLoading,
       );
     } else {
-      final select = PircSelectField<QuestionLanguage>(
-        key: const ValueKey('question-language'),
+      final select = PircSelectField<ReplyLanguage>(
+        key: const ValueKey('reply-language'),
         variant: PircSelectFieldVariant.settings,
         enabled: online && _saving == null,
         value: value,
-        semanticLabel: l10n.questionLanguage,
-        title: l10n.questionLanguage,
+        semanticLabel: l10n.replyLanguage,
+        title: l10n.replyLanguage,
         closeLabel: l10n.close,
         barrierLabel: l10n.close,
         options: [
           PircSelectOption(
-            value: QuestionLanguage.conversation,
-            label: l10n.questionLanguageConversation,
+            value: ReplyLanguage.app,
+            label: l10n.replyLanguageApp,
           ),
           PircSelectOption(
-            value: QuestionLanguage.traditionalChinese,
-            label: l10n.questionLanguageTraditionalChinese,
+            value: ReplyLanguage.traditionalChinese,
+            label: l10n.replyLanguageTraditionalChinese,
           ),
           PircSelectOption(
-            value: QuestionLanguage.english,
-            label: l10n.questionLanguageEnglish,
+            value: ReplyLanguage.english,
+            label: l10n.replyLanguageEnglish,
           ),
         ],
         onChanged: (next) {
-          if (next != value) _save(next);
+          if (next != value || elsewhere) _save(next);
         },
       );
       control = _saving == null
@@ -138,7 +134,7 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
               children: [
                 PircProgress(
                   size: PircProgressSize.inline,
-                  semanticLabel: l10n.questionLanguageSaving,
+                  semanticLabel: l10n.replyLanguageSaving,
                 ),
                 Flexible(child: select),
               ],
@@ -148,12 +144,12 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GroupLabel(l10n.questionLanguageGroup),
+        GroupLabel(l10n.replyLanguageGroup),
         GroupedList(
           children: [
             SettingsControlRow(
-              key: const ValueKey('question-language-row'),
-              title: l10n.questionLanguageRow,
+              key: const ValueKey('reply-language-row'),
+              title: l10n.replyLanguageRow,
               // The values are longer than the title, unlike most rows.
               controlFraction: scale >= 1.3 ? 0.55 : 0.64,
               control: control,
@@ -162,16 +158,22 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
         ),
         GroupNote(
           failed
-              ? l10n.questionLanguageLoadFailed
+              ? l10n.replyLanguageLoadFailed
               : online
-              ? l10n.questionLanguageNote
-              : l10n.questionLanguageOffline,
+              ? elsewhere
+                    ? l10n.replyLanguageElsewhere(
+                        told == ReplyLanguage.english
+                            ? l10n.replyLanguageEnglish
+                            : l10n.replyLanguageTraditionalChinese,
+                      )
+                    : l10n.replyLanguageNote
+              : l10n.replyLanguageOffline,
         ),
         if (_failure != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: PircInlineNotice(
-              key: const ValueKey('question-language-error'),
+              key: const ValueKey('reply-language-error'),
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
