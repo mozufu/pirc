@@ -68,6 +68,7 @@ pub(crate) mod launch_guard;
 pub mod linux;
 pub mod macos;
 pub mod network;
+pub mod own_folder;
 pub mod processes;
 pub mod proxy;
 pub mod srt;
@@ -128,6 +129,10 @@ pub struct PrepareInput {
     /// The session owner's command domains, added to that narrower network
     /// ([`crate::command_domains`]).
     pub command_domains: Vec<String>,
+    /// Work without a project: of the host's files only its own folder, the
+    /// granted ones, the system's programs and the usual tools can be read
+    /// ([`own_folder`]).
+    pub own_folder_only: bool,
 }
 
 /// A host command to run read-only ([`Sandbox::prepare_readonly`]).

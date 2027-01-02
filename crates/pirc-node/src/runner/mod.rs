@@ -86,7 +86,7 @@ mod stderr;
 mod trace;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -490,7 +490,7 @@ impl RunnerManager {
                 .into_iter()
                 .filter(|session| {
                     db.get_session(session)
-                        .and_then(|row| db.get_workspace(&row.workspace_id))
+                        .and_then(|row| db.session_workspace(&row))
                         .is_ok_and(|workspace| {
                             let workspace = std::fs::canonicalize(&workspace.canonical_path)
                                 .unwrap_or_else(|_| (&workspace.canonical_path).into());
@@ -1754,7 +1754,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
         session
     };
     let started = async {
-        let workspace = node.db.lock().get_workspace(&session.workspace_id)?;
+        let workspace = node.db.lock().session_workspace(&session)?;
         let mode = node.workspace_mode(&workspace)?;
         let root = crate::chat::session_root(&workspace, session_id, &mode)?;
         let recovery = crate::checkpoints::continuation::runner_ticket(
@@ -1838,6 +1838,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
                 recovery: None,
                 network_scope,
                 command_domains,
+                own_folder_only: crate::standalone::is(&workspace.id),
             }
         };
         let prepared = match launch {
@@ -2172,18 +2173,28 @@ fn file_attachments(
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let workspace = {
+    let (workspace, private) = {
         let db = node.db.lock();
         let session = db.get_session(session_id)?;
-        db.get_workspace(&session.workspace_id)?
+        (
+            db.session_workspace(&session)?,
+            PathBuf::from(&session.private_session_path),
+        )
     };
     // Written from outside the sandbox: no symlink below the session root
     // is followed (a cloned repository may track one).
     let mode = node.workspace_mode(&workspace)?;
     let root = crate::chat::session_root(&workspace, session_id, &mode)?;
-    let dest_dir = crate::private_dir::open_dir(&root, &[".pirc", "uploads"]).map_err(|error| {
-        Failure::Other(format!("{}: {error}", root.join(".pirc/uploads").display()))
-    })?;
+    // A folder of the conversation's own holds only what the work made.
+    let standalone = crate::standalone::is(&workspace.id);
+    let (root, parts): (PathBuf, &[&str]) = if standalone {
+        (private, &["uploads"])
+    } else {
+        (root, &[".pirc", "uploads"])
+    };
+    let dest = root.join(parts.join("/"));
+    let dest_dir = crate::private_dir::open_dir(&root, parts)
+        .map_err(|error| Failure::Other(format!("{}: {error}", dest.display())))?;
     let mut notes = Vec::new();
     for upload in files {
         let name = upload
@@ -2198,7 +2209,8 @@ fn file_attachments(
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => {
                 return Err(Failure::Other(format!(
-                    ".pirc/uploads/{dest_name}: {error}"
+                    "{}: {error}",
+                    dest.join(&dest_name).display()
                 )));
             }
             Ok(mut dest) => {
@@ -2210,7 +2222,11 @@ fn file_attachments(
                 }
             }
         }
-        notes.push(format!(".pirc/uploads/{dest_name}"));
+        notes.push(if standalone {
+            dest.join(&dest_name).display().to_string()
+        } else {
+            format!(".pirc/uploads/{dest_name}")
+        });
     }
     Ok(notes)
 }

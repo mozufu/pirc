@@ -57,6 +57,7 @@ fn a_synthetic_older_store_steps_up_through_the_fixture_harness() {
             .replace(POT_GATE, "")
             .replace(POT_BROWSER, "")
             .replace(QUEUED_MESSAGES, "")
+            .replace(STANDALONE, "")
     ))
     .unwrap();
     let text = fixture::dump(&old).unwrap();

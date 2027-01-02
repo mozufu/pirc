@@ -84,3 +84,7 @@ INSERT INTO creation_admission_voids (owner_user,operation_id,command_id,session
 VALUES ('session_creations-owner_user','session_creations-operation_id','creation_admission_voids-command_id','creation_admission_voids-session_id','creation_admission_voids-input_hash',1);
 INSERT INTO execution_fence_voids (owner_user,operation_id,session_id,plan_hash,created_at)
 VALUES ('execution_fence_voids-owner_user','execution_fence_voids-operation_id','execution_fence_voids-session_id','execution_fence_voids-plan_hash',1);
+INSERT INTO standalone_folders (session_id,path)
+VALUES ('s1','standalone_folders-path');
+INSERT INTO standalone_place (id,path)
+VALUES (1,'standalone_place-path');

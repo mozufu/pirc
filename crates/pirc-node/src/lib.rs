@@ -91,6 +91,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod services;
 pub mod session_creation;
+pub mod standalone;
 pub mod store;
 pub mod streams;
 pub mod terminals;

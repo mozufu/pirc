@@ -285,7 +285,7 @@ impl Streams {
         let (session, workspace) = {
             let db = node.db.lock();
             let session = db.claim_session(session_id, user, false)?;
-            let workspace = db.get_workspace(&session.workspace_id)?;
+            let workspace = db.session_workspace(&session)?;
             (session, workspace)
         };
         let mode = node.workspace_mode(&workspace)?;

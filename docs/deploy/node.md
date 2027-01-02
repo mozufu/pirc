@@ -158,6 +158,16 @@ An entry without `id` is matched to its workspace by canonical path, so reorderi
 
 Workspaces are an execution allowlist: sessions only ever run in a listed directory. Several sessions may share a workspace; concurrent writes are serialized by the node's write broker (a second session gets `workspace_busy` until the first run ends).
 
+### Work without a project
+
+A node that takes projects also has one workspace for **Standalone** Work, with the ID `standalone-work` (an entry of `PIRC_WORKSPACES` cannot use that ID). Each conversation in it has a folder of its own, `~/pirc/work/<date>-<short id>`, which the node makes when the first message arrives; opening the page makes nothing. **Settings → General** in the app sets another place for each host. That is for new ones: folders that exist stay where they are. When the place is on a disk that is not there, no standalone Work starts, and nothing is made in its stead.
+
+- The folder is private to the node's account (0700). It is an ordinary folder and stays when the conversation is deleted. An empty, write-protected `.pirc` folder can remain in it from the sandbox.
+- What an agent can open there is narrower than in a project: see [Standalone Work sees only its folder](sandbox-and-browser.md#standalone-work-sees-only-its-folder).
+- There is no project config, no memory of the project, no recap and no checkpoint for it, and it cannot be moved to another workspace or host.
+- A folder that was removed by hand is not made again by itself. The conversation says so and offers an empty one.
+- It does not count toward the limit below. A node that already has 200 projects offers standalone Work once one of them is archived.
+
 A node accepts at most 200 workspaces and a workspace at most 100 roles.
 Conversations do not count: any number of them share a workspace's one place.
 Removing a workspace in the app only hides it (see

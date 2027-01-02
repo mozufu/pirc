@@ -420,6 +420,9 @@ pub trait Store {
     fn list_workspaces(&self) -> ApiResult<Vec<Workspace>>;
     /// 404 "Workspace not found"; 409 while it is being deleted.
     fn get_workspace(&self, workspace_id: &str) -> ApiResult<Workspace>;
+    /// The workspace `session` works in. For Work without a project, its path
+    /// is the conversation's own folder (see [`crate::standalone`]).
+    fn session_workspace(&self, session: &SessionRow) -> ApiResult<Workspace>;
     /// By canonical path; 409 while the matching workspace is being deleted.
     fn find_workspace_by_path(&self, canonical_path: &str) -> ApiResult<Option<Workspace>>;
     /// The workspace even while it is being deleted (the deletion's own lookups).
@@ -1063,6 +1066,14 @@ impl Store for Connection {
             return Err(ApiError::conflict(
                 "This project is being deleted. Retry Delete to finish cleanup.",
             ));
+        }
+        Ok(workspace)
+    }
+
+    fn session_workspace(&self, session: &SessionRow) -> ApiResult<Workspace> {
+        let mut workspace = self.get_workspace(&session.workspace_id)?;
+        if crate::standalone::is(&workspace.id) {
+            workspace.canonical_path = crate::standalone::folder_of(self, &session.id)?;
         }
         Ok(workspace)
     }

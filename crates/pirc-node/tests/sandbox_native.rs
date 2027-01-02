@@ -279,6 +279,7 @@ impl Fixture {
         fs::create_dir_all(&session_dir).unwrap();
         self.sandbox
             .prepare(PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 session_id: session.to_owned(),
                 workspace_root: self.root.join("workspace"),
@@ -434,6 +435,7 @@ async fn a_read_only_parent_grant_leaves_the_workspace_writable() {
     let prepared = f
         .sandbox
         .prepare(PrepareInput {
+            own_folder_only: false,
             grants: vec![
                 grant(f.root.clone()),
                 grant(f.root.join("workspace/vendor")),
@@ -985,6 +987,7 @@ async fn opens_only_its_own_workspace_memory_ledger() {
     let prepared = f
         .sandbox
         .prepare(PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "pi_ledger".to_owned(),
             workspace_root: f.root.join("workspace"),
@@ -1494,6 +1497,7 @@ async fn isolated_work_terminal_guards_start_and_retires_detached_writers() {
         .sandbox
         .prepare_terminal(
             PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 recovery: None,
                 network_scope: Default::default(),

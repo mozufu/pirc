@@ -244,6 +244,12 @@ pub struct SessionPolicy {
     /// one link are listed; see [`session_policy`] for which entries.
     #[serde(skip)]
     pub linked_denies: Vec<LinkedPath>,
+    /// Never serialized either: symbolic links that are followed although
+    /// the folder they are in is closed, because what they lead to is open
+    /// (`~/.cargo` kept on another disk, in a closed home folder). They show
+    /// where they lead and nothing else.
+    #[serde(skip)]
+    pub opened_links: Vec<String>,
 }
 
 /// A deny entry spelled through symlinks ([`SessionPolicy::linked_denies`]).
@@ -1260,6 +1266,7 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
     Ok(SessionPolicy {
         paths,
         linked_denies,
+        opened_links: Vec::new(),
         network: NetworkPolicy {
             allowed_domains: match input.network_scope {
                 NetworkScope::Session => unique(

@@ -114,7 +114,7 @@ pub(crate) fn scope(db: &Connection, session_id: &str, args: &Value, now: i64) -
         .optional()
         .map_err(recap_failed)?
         .ok_or_else(|| ApiError::not_found("Workspace not found"))?;
-    if kind != "directory" {
+    if kind != "directory" || crate::standalone::is(&workspace_id) {
         return Err(ApiError::bad_request(
             "Recap requires a directory workspace",
         ));

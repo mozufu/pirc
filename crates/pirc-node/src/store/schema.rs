@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the node schema. Databases from releases through
 /// 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 2105;
+pub const SCHEMA_VERSION: i64 = 2106;
 /// The development schema before pot work sessions were kept
 /// (`pot_gate.sql`); stepped up in place.
 pub(super) const POT_GATE_STEP_FROM: i64 = 2102;
@@ -23,6 +23,10 @@ pub(super) const POT_BROWSER: &str = include_str!("../pot_browser.sql");
 /// (`queued_messages.sql`); stepped up in place.
 pub(super) const QUEUED_MESSAGES_STEP_FROM: i64 = 2104;
 pub(super) const QUEUED_MESSAGES: &str = include_str!("../queued_messages.sql");
+/// The development schema before Work without a project (`standalone.sql`);
+/// stepped up in place.
+pub(super) const STANDALONE_STEP_FROM: i64 = 2105;
+pub(super) const STANDALONE: &str = include_str!("../standalone.sql");
 /// The pirc 2 gateway's `user_version`, recognized to give a clear error.
 pub(super) const GATEWAY_SCHEMA_VERSION: i64 = 1100;
 pub(super) const SCHEMA: &str = concat!(
@@ -58,7 +62,8 @@ pub(super) const SCHEMA: &str = concat!(
     include_str!("../execution_fences/voids.sql"),
     include_str!("../pot_gate.sql"),
     include_str!("../pot_browser.sql"),
-    include_str!("../queued_messages.sql")
+    include_str!("../queued_messages.sql"),
+    include_str!("../standalone.sql")
 );
 
 /// The node store: unreleased development schemas from 2102 step up one
@@ -79,6 +84,10 @@ pub(super) static NODE_SCHEMA: Schema = Schema {
         Step {
             from: QUEUED_MESSAGES_STEP_FROM,
             sql: QUEUED_MESSAGES,
+        },
+        Step {
+            from: STANDALONE_STEP_FROM,
+            sql: STANDALONE,
         },
     ],
 };

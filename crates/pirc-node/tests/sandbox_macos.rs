@@ -302,6 +302,7 @@ impl Fixture {
         fs::create_dir_all(&session_dir).unwrap();
         self.sandbox
             .prepare(PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 session_id: session.to_owned(),
                 workspace_root: self.workspace.clone(),
@@ -501,6 +502,7 @@ async fn opens_only_its_own_workspace_memory_ledger() {
     let prepared = f
         .sandbox
         .prepare(PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "pi_ledger".to_owned(),
             workspace_root: f.workspace.clone(),
@@ -1716,6 +1718,7 @@ async fn an_antigravity_conversation_has_its_home_and_no_keychain_or_project_set
             .sandbox
             .prepare_antigravity(
                 PrepareInput {
+                    own_folder_only: false,
                     grants: Vec::new(),
                     session_id: "agy".to_owned(),
                     workspace_root: f.workspace.clone(),

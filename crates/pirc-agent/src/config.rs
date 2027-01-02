@@ -149,6 +149,9 @@ pub struct AgentConfig {
     pub path_policy: PathPolicy,
     /// Inside the node's OS sandbox (`PIRC_SANDBOX=srt`).
     pub sandboxed: bool,
+    /// The sandbox opens only the conversation's own folder and what was
+    /// added to it (`PIRC_SANDBOX_READS=own-folder`, Work without a project).
+    pub own_folder_only: bool,
     pub env: Vec<(String, String)>,
     pub hooks: HooksConfig,
     pub limits: Limits,
@@ -766,6 +769,7 @@ pub fn load_agent_config(
         warnings,
         path_policy,
         sandboxed,
+        own_folder_only: sandboxed && env("PIRC_SANDBOX_READS").as_deref() == Some("own-folder"),
         env: commands_env,
         hooks,
         limits,

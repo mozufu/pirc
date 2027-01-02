@@ -78,13 +78,13 @@ pub(crate) fn private_paths(node: &Node, home: &Path) -> Vec<String> {
 
 /// What may be shown: inside `home`, and not inside a private path.
 #[derive(Clone)]
-struct Scope {
-    home: PathBuf,
+pub(crate) struct Scope {
+    pub(crate) home: PathBuf,
     private: Vec<String>,
 }
 
 impl Scope {
-    fn of(node: &Node) -> ApiResult<Self> {
+    pub(crate) fn of(node: &Node) -> ApiResult<Self> {
         let home = home(node)?;
         let mut private = private_paths(node, &home);
         private.push(pirc_policy::real_resolve(
@@ -116,19 +116,59 @@ impl Scope {
                 .any(|item| pirc_policy::is_inside(item, &text))
     }
 
+    /// The folder in which Work without a project gets its folders, resolved.
+    /// Unlike a project, it may lie outside the home folder, on another disk.
+    pub(crate) fn takes_work(&self, path: &Path) -> ApiResult<PathBuf> {
+        let real = path.canonicalize().map_err(|_| missing())?;
+        let text = real.to_string_lossy();
+        if !real.is_dir() || self.is_private(&real) {
+            return Err(missing());
+        }
+        if self.home.starts_with(&real)
+            || self
+                .private
+                .iter()
+                .any(|item| pirc_policy::is_inside(item, &text))
+        {
+            return Err(ApiError::new(
+                403,
+                "folder_too_wide",
+                "This folder holds more than work: choose one inside it",
+            ));
+        }
+        Ok(real)
+    }
+
+    /// An absolute path, where `~` is the home folder.
+    pub(crate) fn expand(&self, path: &str) -> ApiResult<PathBuf> {
+        let expanded = PathBuf::from(pirc_policy::expand_home_path(
+            path,
+            &self.home.to_string_lossy(),
+        ));
+        if expanded.is_absolute() {
+            Ok(expanded)
+        } else {
+            Err(ApiError::invalid_input())
+        }
+    }
+
+    /// How a path is shown: with `~` for the home folder.
+    pub(crate) fn display(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => path.display().to_string(),
+        }
+    }
+
     /// The folder a request names, resolved: `~`, `~/rest` or an absolute
     /// path. A private one is answered like one that is not there.
     fn folder(&self, path: &str) -> ApiResult<PathBuf> {
-        let expanded = pirc_policy::expand_home_path(path, &self.home.to_string_lossy());
-        if !Path::new(&expanded).is_absolute() {
-            return Err(ApiError::invalid_input());
-        }
-        let real = Path::new(&expanded)
+        let expanded = self.expand(path)?;
+        let real = expanded
             .canonicalize()
             .map_err(|error| match error.kind() {
-                ErrorKind::PermissionDenied if !self.is_private(Path::new(&expanded)) => {
-                    unreadable()
-                }
+                ErrorKind::PermissionDenied if !self.is_private(&expanded) => unreadable(),
                 _ => missing(),
             })?;
         if !real.starts_with(&self.home) {
@@ -274,14 +314,9 @@ fn list(
 /// What a client needs to show where it is. `path` names the folder in the
 /// next request; `display` has `~` for the home folder.
 fn place(scope: &Scope, folder: &Path) -> Value {
-    let display = |path: &Path| match path.strip_prefix(&scope.home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    };
     let mut place = json!({
         "path": folder,
-        "display": display(folder),
+        "display": scope.display(folder),
         "takesProject": scope.takes_project(folder),
     });
     if folder != scope.home

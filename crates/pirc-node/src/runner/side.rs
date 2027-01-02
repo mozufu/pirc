@@ -1134,7 +1134,7 @@ impl Runner {
         db.require_session_available(&self.session_id)?;
         crate::execution_fences::require_open(&db, &self.session_id)?;
         let row = db.get_session(&self.session_id)?;
-        let workspace = db.get_workspace(&row.workspace_id)?;
+        let workspace = db.session_workspace(&row)?;
         if row.runner_epoch != self.epoch
             || row.workspace_id != self.workspace.id
             || workspace.canonical_path != self.workspace.canonical_path
@@ -1160,14 +1160,12 @@ impl Runner {
             .get(&workspace.mode)
             .cloned()
             .ok_or_else(|| ApiError::conflict("The approved mode is unavailable"))?;
-        if node
+        let recovered = node
             .recovery_roots
             .read()
             .unwrap_or_else(|error| error.into_inner())
-            .contains_key(&workspace.id)
-        {
-            installed.workspace_memory = false;
-        }
+            .contains_key(&workspace.id);
+        crate::services::mode_in(&mut installed, &workspace.id, recovered);
         if installed != self.mode {
             return Err(ApiError::conflict("The approved execution mode changed"));
         }

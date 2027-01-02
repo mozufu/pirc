@@ -46,7 +46,7 @@ impl Terminals {
             db.validate_lease(session, control.0, control.1)?;
             Binding::capture(&node, &db, session, cwd)?;
             let row = db.get_session(session)?;
-            let workspace = db.get_workspace(&row.workspace_id)?;
+            let workspace = db.session_workspace(&row)?;
             let mode = node.workspace_mode(&workspace)?;
             (workspace, row, mode)
         };
@@ -88,6 +88,7 @@ impl Terminals {
                     inference_socket: None,
                     protected_paths: Vec::new(),
                     workspace_memory_file: None,
+                    own_folder_only: crate::standalone::is(&workspace.id),
                 },
                 PathBuf::from(&shell),
             )
@@ -101,9 +102,10 @@ impl Terminals {
             crate::execution_fences::require_open(&db, session)?;
             let binding = Binding::capture(&node, &db, session, cwd)?;
             // An environment replacement during prepare must not inherit this plan.
-            if db.get_session(session)?.workspace_id != workspace.id
-                || db.get_workspace(&workspace.id)?.mode != workspace.mode
-                || db.get_workspace(&workspace.id)?.canonical_path != workspace.canonical_path
+            let current = db.get_session(session)?;
+            if current.workspace_id != workspace.id
+                || db.session_workspace(&current)?.mode != workspace.mode
+                || db.session_workspace(&current)?.canonical_path != workspace.canonical_path
                 || node.workspace_mode(&workspace)? != mode
             {
                 return Err(ApiError::conflict(
@@ -163,7 +165,11 @@ async fn release(
             if snapshot.state != State::Observing {
                 let workspace = db.get_workspace(&binding.workspace)?;
                 let modes = node.modes.read().unwrap_or_else(|e| e.into_inner());
-                if modes.get(&workspace.mode) != Some(&binding.mode) {
+                let mut mode = modes.get(&workspace.mode).cloned();
+                if let Some(mode) = &mut mode {
+                    crate::services::mode_in(mode, &workspace.id, false);
+                }
+                if mode.as_ref() != Some(&binding.mode) {
                     return Err(ApiError::conflict(
                         "The work terminal mode changed before launch permission",
                     ));

@@ -11,7 +11,7 @@ pub(super) fn origin(f: &Fixture, session: &str, request: &str) -> Origin {
             .node
             .db
             .lock()
-            .get_workspace(&row.workspace_id)
+            .session_workspace(&row)
             .unwrap()
             .canonical_path
             .into(),

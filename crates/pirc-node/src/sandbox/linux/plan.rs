@@ -180,7 +180,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use pirc_policy::session::walk_links;
-use pirc_policy::{PathPolicy, is_inside, read_allowed, resolve_path, write_allowed};
+use pirc_policy::{PathPolicy, is_inside, read_allowed, real_resolve, resolve_path, write_allowed};
 
 use super::scan;
 
@@ -557,6 +557,9 @@ pub struct Options {
     pub bound_sockets: Option<String>,
     /// The Unix sockets the agent may reach ([`Options::bound_sockets`]).
     pub allowed_sockets: Vec<String>,
+    /// `SessionPolicy::opened_links`: made again in the empty folder that
+    /// hides the one they are in.
+    pub opened_links: Vec<String>,
 }
 
 /// A protected path the plan cannot protect: it is reached through a
@@ -950,6 +953,16 @@ pub fn plan(paths: &PathPolicy, options: &Options) -> Result<Plan, Refusal> {
             }
         }
         placed.push((point, want));
+    }
+    for link in &options.opened_links {
+        // In an open folder the link itself is there.
+        if access(&effective, &parent(link)) != Access::Hidden {
+            continue;
+        }
+        let target = real_resolve(link);
+        if target != *link {
+            args.extend(["--symlink".to_owned(), target, link.clone()]);
+        }
     }
     for point in read_only {
         args.extend(["--remount-ro".to_owned(), point]);

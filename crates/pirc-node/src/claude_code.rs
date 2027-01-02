@@ -235,6 +235,7 @@ async fn probe(node: &Node, user: &str, program: &Path) -> ApiResult<NodeStatus>
         .sandbox
         .prepare_claude(
             PrepareInput {
+                own_folder_only: false,
                 recovery: None,
                 session_id: "claude-code-status".to_owned(),
                 workspace_root: root.clone(),

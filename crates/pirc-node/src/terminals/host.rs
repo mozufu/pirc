@@ -75,7 +75,7 @@ fn capture(
     crate::execution_fences::require_open(db, session)?;
     Binding::capture(node, db, session, cwd)?;
     let row = db.get_session(session)?;
-    let workspace = db.get_workspace(&row.workspace_id)?;
+    let workspace = db.session_workspace(&row)?;
     let mode = node.workspace_mode(&workspace)?;
     let shell = default_shell(node.config.terminal_shell.as_deref(), node.env.get("SHELL"));
     let details = json!({"version":1,"executionPath":"host_management","workspaceId":workspace.id,"cwd":cwd,"shell":shell,"cols":size.0,"rows":size.1,"runnerEpoch":row.runner_epoch,

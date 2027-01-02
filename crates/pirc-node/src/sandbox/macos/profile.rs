@@ -191,7 +191,7 @@ struct Entry {
 /// escapes (Seatbelt reads them alike), and every other control character
 /// and DEL is written `\xHH` (Seatbelt reads exactly two hex digits). A
 /// string without such characters is spelled as srt spelled it.
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

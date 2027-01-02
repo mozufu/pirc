@@ -12,7 +12,7 @@ fn runner(f: &Fixture) -> Arc<Runner> {
     Arc::new(Runner {
         node: Arc::downgrade(&f.node),
         session_id: row.id.clone(),
-        workspace: f.node.db.lock().get_workspace(&row.workspace_id).unwrap(),
+        workspace: f.node.db.lock().session_workspace(&row).unwrap(),
         mode: f.mode.clone(),
         epoch: row.runner_epoch,
         pid: None,

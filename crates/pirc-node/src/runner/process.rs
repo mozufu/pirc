@@ -1533,6 +1533,9 @@ fn spawn_child(
     );
     // This node answers sandbox_request; the file tools mirror the policy.
     set("PIRC_SANDBOX", "srt".into());
+    if crate::standalone::is(&workspace.id) {
+        set("PIRC_SANDBOX_READS", "own-folder".into());
+    }
     set(
         "PIRC_SANDBOX_POLICY",
         serde_json::to_string(&prepared.policy.paths).unwrap_or_default(),
@@ -1856,7 +1859,7 @@ async fn release_guarded_launch(
             }
             _ => {
                 let db = node.db.lock();
-                let current = db.get_workspace(&workspace.id)?;
+                let current = db.session_workspace(&db.get_session(&launch.session)?)?;
                 if current.canonical_path != workspace.canonical_path
                     || node.workspace_mode(&current)? != *mode
                 {
@@ -2072,7 +2075,7 @@ mod memory_concurrency_tests {
         let runner = Arc::new(Runner {
             node: Arc::downgrade(&f.node),
             session_id: row.id.clone(),
-            workspace: f.node.db.lock().get_workspace(&row.workspace_id).unwrap(),
+            workspace: f.node.db.lock().session_workspace(&row).unwrap(),
             mode: f.mode.clone(),
             epoch: row.runner_epoch,
             pid: None,

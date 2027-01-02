@@ -31,7 +31,7 @@ pub(super) fn node_gate(node: WeakNode) -> Gate {
                     "Runner environment changed",
                 ));
             }
-            let workspace = db.get_workspace(&session.workspace_id)?;
+            let workspace = db.session_workspace(&session)?;
             if node.workspace_mode(&workspace)? != identity.mode {
                 return Err(crate::error::ApiError::conflict("Runner mode changed"));
             }

@@ -138,7 +138,7 @@ impl External {
         if Self::of_session(&session.private_session_path) == Some(self) {
             return Ok(());
         }
-        let workspace = node.db.lock().get_workspace(&session.workspace_id)?;
+        let workspace = node.db.lock().session_workspace(&session)?;
         let root = crate::chat::session_root(&workspace, session_id, &mode)?;
         let failed = |_: String| {
             crate::log::error_event("session_record_failed", "cannot record a session's model")

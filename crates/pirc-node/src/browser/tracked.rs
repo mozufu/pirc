@@ -83,7 +83,7 @@ impl Inner {
         crate::execution_fences::require_open(&db, &target.session_id)?;
         db.require_session_available(&target.session_id)?;
         let session = db.get_session(&target.session_id)?;
-        let workspace = db.get_workspace(&session.workspace_id)?;
+        let workspace = db.session_workspace(&session)?;
         let mode = node.workspace_mode(&workspace)?;
         if workspace.id != target.workspace_id
             || crate::chat::session_root(&workspace, &target.session_id, &mode)? != target.root
@@ -147,7 +147,7 @@ impl Inner {
             crate::execution_fences::require_open(&db, &group.target.session_id)?;
             db.require_session_available(&group.target.session_id)?;
             let row = db.get_session(&group.target.session_id)?;
-            let workspace = db.get_workspace(&row.workspace_id)?;
+            let workspace = db.session_workspace(&row)?;
             if workspace.id != group.target.workspace_id
                 || node.workspace_mode(&workspace)? != group.mode
                 || crate::chat::session_root(&workspace, &row.id, &group.mode)? != group.target.root
@@ -168,9 +168,11 @@ impl Inner {
                 .get(&workspace.mode)
                 .cloned()
                 .ok_or_else(unavailable)?;
-            if recovery.contains_key(&workspace.id) {
-                mode.workspace_memory = false;
-            }
+            crate::services::mode_in(
+                &mut mode,
+                &workspace.id,
+                recovery.contains_key(&workspace.id),
+            );
             if mode != group.mode {
                 return Err(unavailable());
             }

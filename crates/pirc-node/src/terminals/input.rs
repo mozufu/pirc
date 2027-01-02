@@ -54,7 +54,7 @@ impl Binding {
         }
         db.require_session_available(session)?;
         let row = db.get_session(session)?;
-        let workspace = db.get_workspace(&row.workspace_id)?;
+        let workspace = db.session_workspace(&row)?;
         let mode = node.workspace_mode(&workspace)?;
         let root = crate::chat::session_root(&workspace, session, &mode)?;
         if root != cwd {
@@ -78,7 +78,7 @@ impl Binding {
         if row.workspace_id != self.workspace {
             return Err(stale_environment());
         }
-        let workspace = db.get_workspace(&row.workspace_id)?;
+        let workspace = db.session_workspace(&row)?;
         if workspace.canonical_path != self.path || node.workspace_mode(&workspace)? != self.mode {
             return Err(stale_environment());
         }

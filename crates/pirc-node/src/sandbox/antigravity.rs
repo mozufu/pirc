@@ -155,6 +155,15 @@ impl AntigravityAccess {
             push(&mut policy.network.allowed_domains, host.to_owned());
         }
     }
+
+    /// The program where a session reads little else
+    /// ([`super::own_folder`]).
+    pub(super) fn open_program(&self, policy: &mut SessionPolicy) {
+        if let Some(program) = &self.program {
+            let program = real_resolve(&program.display().to_string());
+            push(&mut policy.paths.allow_read, program);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -167,6 +176,7 @@ mod tests {
 
     fn input(root: &Path, workspace: &Path) -> PrepareInput {
         PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "s".into(),
             workspace_root: workspace.to_path_buf(),

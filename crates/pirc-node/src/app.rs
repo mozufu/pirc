@@ -63,6 +63,9 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         post("/api/workspaces", create_workspace),
         get("/api/host-folders", crate::host_folders::get),
         post("/api/host-folders", crate::host_folders::create),
+        get("/api/standalone-work", crate::standalone::place),
+        put("/api/standalone-work", crate::standalone::set_place),
+        post("/api/sessions/:id/work-folder", crate::standalone::restore),
         get("/api/workspaces/:id/removal-check", workspace_removal_check),
         get("/api/workspaces/:id/project-config", project_config),
         post("/api/workspaces/:id/project-trust", project_trust),
@@ -443,7 +446,11 @@ pub(crate) fn ensure_workspace_capacity(
     let count = store
         .list_workspaces()?
         .into_iter()
-        .filter(|workspace| workspace.host_id == host_id && !archive.contains_id(&workspace.id))
+        .filter(|workspace| {
+            workspace.host_id == host_id
+                && !archive.contains_id(&workspace.id)
+                && !crate::standalone::is(&workspace.id)
+        })
         .count();
     if count >= crate::link::MAX_WORKSPACES {
         return Err(ApiError::new(
@@ -627,9 +634,10 @@ async fn add_directory(
 async fn workspace_removal_check(node: Node, request: Request) -> ApiResult<Response> {
     let db = node.db.lock();
     let workspace = db.get_workspace(param(&request, "id"))?;
-    if node
-        .mode(&workspace.mode)
-        .is_ok_and(|mode| mode.workdir != Workdir::Workspace)
+    if crate::standalone::is(&workspace.id)
+        || node
+            .mode(&workspace.mode)
+            .is_ok_and(|mode| mode.workdir != Workdir::Workspace)
     {
         return Err(ApiError::bad_request(
             "Only repository workspaces can be removed",
@@ -705,7 +713,7 @@ pub(crate) async fn delete_owned_session(
             }
         }
         let session = db.claim_session(&session_id, &user, true)?;
-        let workspace = db.get_workspace(&session.workspace_id)?;
+        let workspace = db.session_workspace(&session)?;
         if check_mode && !node.workspace_mode(&workspace)?.delete_sessions {
             return Err(ApiError::bad_request(
                 "Conversations in this workspace cannot be deleted",
@@ -982,7 +990,7 @@ async fn new_transcript(node: Node, request: Request) -> ApiResult<Response> {
     let db = node.db.lock();
     let session = db.get_session(&session.id)?;
     if crate::transcript::missing(&*db, &session)?.is_some() {
-        let workspace = db.get_workspace(&session.workspace_id)?;
+        let workspace = db.session_workspace(&session)?;
         let mode = node.workspace_mode(&workspace)?;
         let root = chat::session_root(&workspace, &session.id, &mode)?;
         crate::transcript::start_anew(&session, &root.to_string_lossy())?;
@@ -1114,6 +1122,9 @@ pub(crate) async fn snapshot(node: Node, request: Request) -> ApiResult<Response
         "partialOutputLost": session.partial_output_lost,
         "sandbox": sandbox,
     });
+    if let Some(folder) = crate::standalone::gone(&node, &claimed) {
+        body["workFolderMissing"] = json!(folder);
+    }
     if let Some(file) = transcript_missing {
         body["transcriptMissing"] = json!(file.to_string_lossy());
     }
@@ -1131,7 +1142,7 @@ fn next_agent_settings(
     session: &SessionRow,
     branch: &[pirc_agent::session_store::SessionEntry],
 ) -> Option<Value> {
-    let workspace = node.db.lock().get_workspace(&session.workspace_id).ok()?;
+    let workspace = node.db.lock().session_workspace(session).ok()?;
     let mode = node.workspace_mode(&workspace).ok()?;
     let root = chat::session_root(&workspace, &session.id, &mode).ok()?;
     let mode_json = serde_json::to_string(&mode).ok()?;
@@ -1958,7 +1969,7 @@ async fn upload(node: Node, request: Request) -> ApiResult<Response> {
         let db = node.db.lock();
         if let Err(error) = db
             .require_session_available(&session.id)
-            .and_then(|()| db.get_workspace(&session.workspace_id).map(drop))
+            .and_then(|()| db.session_workspace(&session).map(drop))
             .and_then(|()| db.create_upload(&upload))
         {
             let _ = std::fs::remove_file(&file);

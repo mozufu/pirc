@@ -133,6 +133,7 @@ async fn native_state_custody() {
     );
     let mut prepared = sandbox
         .prepare(PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "pi_custody".into(),
             workspace_root: cwd.clone(),

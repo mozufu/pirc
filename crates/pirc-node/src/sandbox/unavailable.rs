@@ -59,6 +59,7 @@ mod tests {
         ));
         let error = sandbox
             .prepare(PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 session_id: "s".into(),
                 workspace_root: "/w".into(),

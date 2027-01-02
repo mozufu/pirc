@@ -183,6 +183,7 @@ fn config(workspace: &Path) -> AgentConfig {
             ..PathPolicy::default()
         },
         sandboxed: false,
+        own_folder_only: false,
         env: Vec::new(),
         hooks: HooksConfig::default(),
         limits: Limits::default(),

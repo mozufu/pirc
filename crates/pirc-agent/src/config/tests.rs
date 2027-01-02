@@ -538,7 +538,13 @@ fn applies_the_node_sandbox_policy_it_is_given() {
         &setup.workspace,
         &[("PIRC_SANDBOX", "srt"), ("PIRC_SANDBOX_POLICY", &policy)],
     );
-    assert!(config.sandboxed);
+    assert!(config.sandboxed && !config.own_folder_only);
+    let narrow = [
+        ("PIRC_SANDBOX", "srt"),
+        ("PIRC_SANDBOX_READS", "own-folder"),
+    ];
+    assert!(load(&setup, &setup.workspace, &narrow).own_folder_only);
+    assert!(!load(&setup, &setup.workspace, &narrow[1..]).own_folder_only);
     assert_eq!(
         config.path_policy,
         PathPolicy {

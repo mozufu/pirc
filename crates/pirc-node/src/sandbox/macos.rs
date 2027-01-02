@@ -259,7 +259,7 @@ pub fn policy_profile(policy: &SessionPolicy, settings: &Settings<'_>) -> Result
             move_blocks.push(link.clone());
         }
     }
-    profile::generate_native(&ProfileInput {
+    let mut profile = profile::generate_native(&ProfileInput {
         deny_read: &paths.deny_read,
         allow_read: &paths.allow_read,
         allow_write: &paths.allow_write,
@@ -278,7 +278,15 @@ pub fn policy_profile(policy: &SessionPolicy, settings: &Settings<'_>) -> Result
         readonly: settings.readonly,
         literal_roots: &literal_roots,
         temp_parent: settings.temp_parent,
-    })
+    })?;
+    // The last rule decides: these links are followed in a closed folder.
+    for link in &policy.opened_links {
+        profile.push_str(&format!(
+            "\n(allow file-read-metadata (literal {}))",
+            profile::escape(link)
+        ));
+    }
+    Ok(profile)
 }
 
 /// srt's environment for the sandboxed command (`generateProxyEnvVars`
@@ -510,6 +518,9 @@ impl MacSandbox {
                 nix::unistd::getuid().as_raw(),
                 true,
             );
+            if input.own_folder_only {
+                access.open_program(&mut policy);
+            }
         }
         let (listener, port) = match ProxyListener::loopback().await {
             Ok(bound) => bound,

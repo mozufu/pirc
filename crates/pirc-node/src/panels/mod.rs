@@ -295,7 +295,7 @@ pub fn routes() -> Vec<Route> {
             node.db
                 .lock()
                 .validate_lease(&session.id, &client_id, generation)?;
-            let workspace = node.db.lock().get_workspace(&session.workspace_id)?;
+            let workspace = node.db.lock().session_workspace(&session)?;
             let cwd = crate::chat::session_root(
                 &workspace,
                 &session.id,
@@ -419,7 +419,7 @@ fn local(node: &Node, request: &Request) -> ApiResult<Local> {
         false,
     )?;
     crate::execution_fences::require_open(&db, &session.id)?;
-    let workspace = db.get_workspace(&session.workspace_id)?;
+    let workspace = db.session_workspace(&session)?;
     let mode = node.workspace_mode(&workspace)?;
     let access = access::Access::new(
         node.clone(),

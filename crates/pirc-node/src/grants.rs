@@ -220,12 +220,7 @@ fn access_view(node: &Node, db: &Connection, session: &str) -> ApiResult<Value> 
     let mut view = effective(&grants);
     // A read-only folder around the workspace does not take the workspace's
     // own write access away; say so beside it.
-    let workspace_id: String = db.query_row(
-        "SELECT workspace_id FROM sessions WHERE id=?1",
-        [session],
-        |r| r.get(0),
-    )?;
-    let workspace = db.get_workspace(&workspace_id)?;
+    let workspace = db.session_workspace(&db.get_session(session)?)?;
     let root = std::fs::canonicalize(&workspace.canonical_path).ok();
     for (entry, grant) in view["grants"]
         .as_array_mut()
@@ -317,7 +312,7 @@ pub async fn create(node: Node, request: Request) -> ApiResult<Response> {
         let session = session_and_lease(&db, &request, &body, access == Access::Deny)?;
         let grants = active(&db, &session.id)?;
         let under_root = roots.iter().any(|root| path.starts_with(root));
-        let workspace = db.get_workspace(&session.workspace_id)?;
+        let workspace = db.session_workspace(&session)?;
         let mode = node.workspace_mode(&workspace)?;
         let cwd = crate::chat::session_root(&workspace, &session.id, &mode)?;
         let inside_workspace = std::fs::canonicalize(&cwd).is_ok_and(|cwd| path.starts_with(cwd));

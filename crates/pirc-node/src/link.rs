@@ -1790,7 +1790,7 @@ async fn tell_chromium_change(node: &Node, told: &mut Option<pirc_protocol::Chro
 /// The `register` frame: protocol, role and this node's workspaces, each
 /// directory workspace with the roles its agents can start in.
 pub(crate) async fn registration(node: &Node) -> Registration {
-    let workspaces: Vec<_> = node
+    let mut workspaces: Vec<_> = node
         .db
         .lock()
         .list_workspaces()
@@ -1800,6 +1800,11 @@ pub(crate) async fn registration(node: &Node) -> Registration {
             workspace.host_id == node.config.node_id && !node.archive.contains_id(&workspace.id)
         })
         .collect();
+    // A Gateway refuses a node with more than the limit, so one that is full
+    // of projects goes without Work that has none.
+    if workspaces.len() > MAX_WORKSPACES {
+        workspaces.retain(|workspace| !crate::standalone::is(&workspace.id));
+    }
     if workspaces.len() > MAX_WORKSPACES {
         crate::log::error(&workspace_state_limit_message(workspaces.len()));
     }
@@ -1832,6 +1837,14 @@ pub(crate) async fn registration(node: &Node) -> Registration {
                     ledger_key,
                 },
             )
+            .map(|mut workspace| {
+                // It has no folder that all its conversations share.
+                if crate::standalone::is(&workspace.id) {
+                    workspace.repo = None;
+                    workspace.ledger_key = None;
+                }
+                workspace
+            })
             .collect(),
     }
 }

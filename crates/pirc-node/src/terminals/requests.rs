@@ -79,7 +79,7 @@ fn capture(
     crate::execution_fences::require_open(db, &permit.session)?;
     Binding::capture(node, db, &permit.session, cwd)?;
     let row = db.get_session(&permit.session)?;
-    let workspace = db.get_workspace(&row.workspace_id)?;
+    let workspace = db.session_workspace(&row)?;
     let hash = payload_hash(
         &json!({"version":1,"path":"isolated_work","owner":permit.owner,"session":permit.session,"request":permit.request,"incarnation":node.incarnation,"workspace":workspace.id,"workspacePath":workspace.canonical_path,"cwd":cwd,"epoch":row.runner_epoch,"sessionPath":row.private_session_path,"mode":node.workspace_mode(&workspace)?,"shell":default_shell(node.config.terminal_shell.as_deref(),node.env.get("SHELL")),"client":permit.client,"generation":permit.generation,"cols":permit.cols,"rows":permit.rows}),
     );

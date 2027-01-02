@@ -18,6 +18,9 @@ use crate::{
 
 /// The chat node's workspace that holds each pot's own session.
 pub const POTS_WORKSPACE_ID: &str = "pots";
+/// The workspace of every Work without a project on a node that takes
+/// projects (P90). Each conversation in it has a folder of its own.
+pub const STANDALONE_WORKSPACE_ID: &str = "standalone-work";
 
 /// Default longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`).
 pub const DEFAULT_RPC_MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -334,6 +337,11 @@ pub fn parse_workspaces(env: &Env) -> Result<Vec<ConfigWorkspace>, ConfigError> 
         let explicit_id = optional_string("id")?.map(str::to_owned);
         if explicit_id.as_deref().is_some_and(|id| !valid_node_id(id)) {
             return Err(invalid("id must match ^[a-zA-Z0-9_-]{1,100}$"));
+        }
+        if explicit_id.as_deref() == Some(STANDALONE_WORKSPACE_ID) {
+            return Err(invalid(&format!(
+                "id {STANDALONE_WORKSPACE_ID:?} is pirc's own, for Work without a project"
+            )));
         }
         let mode = ModeId::new(optional_string("mode")?.unwrap_or("directory"))
             .map_err(|error| invalid(&error))?;
@@ -808,6 +816,10 @@ mod tests {
             (
                 serde_json::json!([{ "path": alpha }, { "path": alpha }]),
                 "PIRC_WORKSPACES[1]: path",
+            ),
+            (
+                serde_json::json!([{ "id": STANDALONE_WORKSPACE_ID, "path": alpha }]),
+                "PIRC_WORKSPACES[0]: id \"standalone-work\" is pirc's own",
             ),
         ] {
             let error = load(workspaces).unwrap_err().to_string();

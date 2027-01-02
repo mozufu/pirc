@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::{ApiError, ApiResult};
+use crate::host_folders::Scope;
 use crate::router::{Request, Response};
 use crate::services::Node;
 use crate::store::{DeletionStatus, PLACEHOLDER_SESSION_NAME, Store};
@@ -182,11 +183,24 @@ fn storage_error() -> ApiError {
     )
 }
 
+#[cfg(test)]
 fn initialize(
     db: &mut Connection,
     owner: &str,
     input: &Input,
     sessions_dir: &Path,
+) -> ApiResult<Creation> {
+    initialize_in(db, owner, input, sessions_dir, None)
+}
+
+/// `folders`: where a conversation that has a folder of its own gets it
+/// ([`crate::standalone`]); only needed for those.
+fn initialize_in(
+    db: &mut Connection,
+    owner: &str,
+    input: &Input,
+    sessions_dir: &Path,
+    folders: Option<&Scope>,
 ) -> ApiResult<Creation> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     cancellation::require_live(&tx, owner, input)?;
@@ -221,6 +235,21 @@ fn initialize(
             "INSERT INTO sessions(id,workspace_id,private_session_path,name,name_source,owner_user,created_at,updated_at) VALUES(?1,?2,?3,?4,'auto',?5,?6,?6)",
             params![row.session_id, row.workspace_id, storage.to_string_lossy(), PLACEHOLDER_SESSION_NAME, owner, stamp],
         )?;
+        if crate::standalone::is(&row.workspace_id) {
+            // The time of the reservation, so a repeated attempt finds the
+            // folder that a cut one made.
+            let reserved: i64 = tx.query_row(
+                "SELECT created_at FROM session_creations WHERE owner_user=?1 AND operation_id=?2",
+                params![owner, input.operation_id],
+                |row| row.get(0),
+            )?;
+            crate::standalone::make_folder(
+                &tx,
+                folders.ok_or_else(ApiError::internal)?,
+                &row.session_id,
+                reserved,
+            )?;
+        }
         tx.execute(
             "UPDATE session_creations SET state='ready' WHERE owner_user=?1 AND operation_id=?2",
             params![owner, input.operation_id],
@@ -238,9 +267,16 @@ fn initialize(
     Ok(row)
 }
 
+fn folders(node: &Node, workspace_id: &str) -> ApiResult<Option<Scope>> {
+    crate::standalone::is(workspace_id)
+        .then(|| Scope::of(node))
+        .transpose()
+}
+
 pub(crate) async fn prepare(node: Node, request: Request) -> ApiResult<Response> {
     let input: Input = request.parse_body()?;
     input.validate()?;
+    let folders = folders(&node, &input.workspace_id)?;
     let mut db = node.db.lock();
     cancellation::require_live(&db, &request.user, &input)?;
     // Check identity conflicts and tombstones before attempting any new work.
@@ -253,7 +289,13 @@ pub(crate) async fn prepare(node: Node, request: Request) -> ApiResult<Response>
     }
     node.workspace_mode(&db.get_workspace(&input.workspace_id)?)?;
     reserve(&mut db, &request.user, &input)?;
-    let row = initialize(&mut db, &request.user, &input, &node.config.sessions_dir)?;
+    let row = initialize_in(
+        &mut db,
+        &request.user,
+        &input,
+        &node.config.sessions_dir,
+        folders.as_ref(),
+    )?;
     Ok(Response::json(json!({ "creation": row })))
 }
 
@@ -289,6 +331,7 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
     )?;
     let workspace = node.db.lock().get_workspace(&input.workspace_id)?;
     node.workspace_mode(&workspace)?;
+    let folders = folders(&node, &workspace.id)?;
     let key = request.query("key");
     if key.is_some_and(|key| !valid_id(key)) {
         return Err(ApiError::invalid_input());
@@ -318,8 +361,14 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
                 json!({ "session": db.get_session(&id)? }),
             ));
         }
-        let session =
-            db.create_session(&workspace.id, &storage.to_string_lossy(), &request.user)?;
+        let session = crate::store::atomic(&db, |db| {
+            let session =
+                db.create_session(&workspace.id, &storage.to_string_lossy(), &request.user)?;
+            if let Some(folders) = &folders {
+                crate::standalone::make_folder(db, folders, &session.id, session.created_at)?;
+            }
+            Ok(session)
+        })?;
         // Marked when it is created: its browser never uses a workspace's
         // profile, even before the pot's first instruction.
         if let Some(pot_id) = &input.pot_id {

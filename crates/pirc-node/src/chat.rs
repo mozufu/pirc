@@ -80,6 +80,9 @@ fn basename(text: &str) -> &str {
 
 /// `sessionRoot`: where the session's agent, terminals and panels work.
 pub fn session_root(workspace: &Workspace, session_id: &str, mode: &Mode) -> ApiResult<PathBuf> {
+    if crate::standalone::is(&workspace.id) {
+        return crate::standalone::root(workspace);
+    }
     let root = PathBuf::from(&workspace.canonical_path);
     if mode.workdir != Workdir::PerSession {
         return Ok(root);

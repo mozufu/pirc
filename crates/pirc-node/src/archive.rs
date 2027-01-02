@@ -472,12 +472,13 @@ fn workspace_row(db: &Connection, id: &str) -> Result<Option<WorkspaceRow>, Stri
 fn all_workspace_rows(db: &Connection) -> Result<Vec<WorkspaceRow>, String> {
     let mut statement = db
         .prepare(
+            // Work without a project is part of the node, not one to archive.
             "SELECT id,host_id,display_name,canonical_path,defaults_json,kind FROM workspaces \
-             ORDER BY id",
+             WHERE id<>?1 ORDER BY id",
         )
         .map_err(db_error)?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map([pirc_config::STANDALONE_WORKSPACE_ID], |row| {
             Ok(WorkspaceRow {
                 id: row.get(0)?,
                 host_id: row.get(1)?,
@@ -1449,7 +1450,10 @@ mod tests {
         assert!(node.archive.contains_id(&workspace_id));
         let registered = crate::link::registration(&node).await;
         assert!(
-            registered.workspaces.is_empty(),
+            registered
+                .workspaces
+                .iter()
+                .all(|workspace| crate::standalone::is(&workspace.id)),
             "archived workspace must not register"
         );
         for (method, url, payload) in [
@@ -1522,6 +1526,7 @@ mod tests {
                 .workspaces
                 .iter()
                 .map(|workspace| workspace.id.as_str())
+                .filter(|id| !crate::standalone::is(id))
                 .collect::<Vec<_>>(),
             [workspace_id.as_str()]
         );
@@ -1788,8 +1793,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(stored.id, active_id);
-            let all = db.list_workspaces().unwrap();
-            assert_eq!(all.len(), 2);
+            assert_eq!(all_workspace_rows(&db).unwrap().len(), 2);
         }
         let registered = crate::link::registration(&node).await;
         assert_eq!(
@@ -1797,6 +1801,7 @@ mod tests {
                 .workspaces
                 .iter()
                 .map(|workspace| workspace.id.as_str())
+                .filter(|id| !crate::standalone::is(id))
                 .collect::<Vec<_>>(),
             [active_id.as_str()]
         );
@@ -1870,7 +1875,7 @@ mod tests {
         );
         {
             let db = node.db.lock();
-            assert_eq!(db.list_workspaces().unwrap().len(), 3);
+            assert_eq!(all_workspace_rows(&db).unwrap().len(), 3);
             assert!(
                 db.find_workspace_by_path(&alpha.canonicalize().unwrap().to_string_lossy())
                     .unwrap()
@@ -1894,6 +1899,7 @@ mod tests {
             .workspaces
             .into_iter()
             .map(|workspace| workspace.id)
+            .filter(|id| !crate::standalone::is(id))
             .collect();
         assert_eq!(
             registered,

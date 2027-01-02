@@ -52,7 +52,7 @@ fn unavailable() -> ApiError {
 /// The old owner/workspace exception and first-send session restriction remain.
 pub fn authorize(db: &Connection, session_id: &str, user: &str, id: &str) -> ApiResult<UploadRow> {
     let session = db.claim_session(session_id, user, false)?;
-    db.get_workspace(&session.workspace_id)?;
+    db.session_workspace(&session)?;
     let upload = db.get_upload(id)?;
     if upload.owner_user != user {
         return Err(ApiError::forbidden("Upload belongs to another user"));

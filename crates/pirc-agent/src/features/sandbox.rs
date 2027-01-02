@@ -26,8 +26,17 @@ pub fn feature() -> Rc<dyn Feature> {
     Rc::new(SandboxFeature)
 }
 
+/// What is read in a conversation with a project, and in one without.
+const READS: &str = "Reads work anywhere except credential stores (~/.ssh, cloud and git credentials, keychains, browser profiles) and pirc's own state.";
+const OWN_FOLDER_READS: &str = "Reads work only in this conversation's own folder, folders the user added to it, the system's programs and libraries, common developer tools and temporary directories. The rest of the home folder is closed. When the task needs a folder there, ask the user to add it to this conversation.";
+
 /// `sandboxPrompt(shells)`.
-fn sandbox_prompt(shells: &[&str]) -> String {
+fn sandbox_prompt(shells: &[&str], own_folder_only: bool) -> String {
+    let reads = if own_folder_only {
+        OWN_FOLDER_READS
+    } else {
+        READS
+    };
     let shells = if shells.is_empty() {
         String::new()
     } else {
@@ -37,7 +46,7 @@ fn sandbox_prompt(shells: &[&str]) -> String {
         "## Sandbox
 
 Your shell commands{shells} run in an OS sandbox on this node:
-- Reads work anywhere except credential stores (~/.ssh, cloud and git credentials, keychains, browser profiles) and pirc's own state.
+- {reads}
 - Writes work only in the workspace, temporary directories and build caches. Git hooks and .git/config are read-only.
 - Network reaches only allowlisted hosts (common code hosts and package registries). A blocked host fails with \"CONNECT tunnel failed, response 403\" or a proxy error.
 
@@ -88,7 +97,10 @@ impl Feature for SandboxFeature {
                 .filter(|name| names.iter().any(|have| have == name))
                 .collect();
             Ok(Some(BeforeStart {
-                system_prompt: Some(PromptAddition::Text(sandbox_prompt(&shells))),
+                system_prompt: Some(PromptAddition::Text(sandbox_prompt(
+                    &shells,
+                    agent.config().own_folder_only,
+                ))),
                 messages: Vec::new(),
             }))
         })
@@ -359,12 +371,18 @@ mod tests {
     #[test]
     fn names_the_shell_tools_it_has() {
         assert!(
-            sandbox_prompt(&["bash"]).contains("Your shell commands (bash) run in an OS sandbox")
+            sandbox_prompt(&["bash"], false)
+                .contains("Your shell commands (bash) run in an OS sandbox")
         );
         assert!(
-            sandbox_prompt(&["bash", "background_task"])
+            sandbox_prompt(&["bash", "background_task"], false)
                 .contains("Your shell commands (bash, background_task) run in an OS sandbox")
         );
-        assert!(sandbox_prompt(&[]).contains("Your shell commands run in an OS sandbox"));
+        assert!(sandbox_prompt(&[], false).contains("Your shell commands run in an OS sandbox"));
+        assert!(sandbox_prompt(&[], false).contains("Reads work anywhere except"));
+        let own = sandbox_prompt(&[], true);
+        assert!(
+            own.contains("only in this conversation's own folder") && !own.contains("anywhere")
+        );
     }
 }

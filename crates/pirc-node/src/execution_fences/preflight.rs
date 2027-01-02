@@ -160,7 +160,16 @@ fn observe_at(
             "The source environment changed; refresh the preview",
         ));
     }
-    let source = db.get_workspace(&session.workspace_id)?;
+    if crate::standalone::is(&session.workspace_id)
+        || crate::standalone::is(&input.target_workspace_id)
+    {
+        return Err(ApiError::new(
+            409,
+            "standalone_work_stays",
+            "Work without a project cannot be moved into or out of a project",
+        ));
+    }
+    let source = db.session_workspace(&session)?;
     let target = db.get_workspace(&input.target_workspace_id)?;
     for workspace in [&source, &target] {
         if workspace.host_id != node.config.node_id {

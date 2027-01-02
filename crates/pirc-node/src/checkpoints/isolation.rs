@@ -68,6 +68,7 @@ impl RecoveryIsolation {
         inference_socket: Option<PathBuf>,
     ) -> PrepareInput {
         PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id,
             workspace_root: self.root.clone(),

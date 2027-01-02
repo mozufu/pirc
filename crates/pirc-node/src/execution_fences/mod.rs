@@ -265,7 +265,7 @@ fn accept_with(
                 "The source environment changed; refresh the transition preview",
             ));
         }
-        tx.get_workspace(&current.workspace_id)?;
+        tx.session_workspace(&current)?;
         require_open(tx, session)?;
         resource_check(tx)?;
         let stamp = now_ms();

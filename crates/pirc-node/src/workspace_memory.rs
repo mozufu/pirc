@@ -68,7 +68,7 @@ pub fn scope(
         db.require_session_available(caller)?;
         crate::execution_fences::require_open(&db, caller)?;
         let s = db.get_session(caller)?;
-        let w = db.get_workspace(&s.workspace_id)?;
+        let w = db.session_workspace(&s)?;
         if db.workspace_deletion(&w.id)?.is_some() {
             return Err(ApiError::forbidden("Workspace is being deleted"));
         }

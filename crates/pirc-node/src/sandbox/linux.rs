@@ -278,6 +278,7 @@ async fn plan_for(
         ),
         bound_sockets: None,
         allowed_sockets,
+        opened_links: policy.opened_links.clone(),
         record: None,
     };
     tokio::task::spawn_blocking(move || {
@@ -570,6 +571,10 @@ impl NativeSandbox {
             warnings,
         } = common::spawn_session(&self.config, &self.env, &self.node_tmp, &input).await?;
         // Before the mounts and the proxy's allowlist are built from it.
+        if input.own_folder_only {
+            // The bridge starts first, inside the sandbox.
+            super::own_folder::open_program(&mut policy, &self.helper);
+        }
         match &additions {
             Some(Additions::Claude(access)) => {
                 let denied: Vec<String> = input
@@ -584,13 +589,25 @@ impl NativeSandbox {
                     &self.env.home().display().to_string(),
                     &denied,
                 );
+                if input.own_folder_only {
+                    super::own_folder::open_claude(
+                        &mut policy,
+                        access,
+                        &self.env.home().display().to_string(),
+                    );
+                }
             }
-            Some(Additions::Antigravity(access)) => access.apply(
-                &mut policy,
-                &self.env.home().display().to_string(),
-                nix::unistd::getuid().as_raw(),
-                false,
-            ),
+            Some(Additions::Antigravity(access)) => {
+                access.apply(
+                    &mut policy,
+                    &self.env.home().display().to_string(),
+                    nix::unistd::getuid().as_raw(),
+                    false,
+                );
+                if input.own_folder_only {
+                    access.open_program(&mut policy);
+                }
+            }
             None => {}
         }
         let fail = |tmp: &Path, error: ApiError| {

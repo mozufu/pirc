@@ -39,7 +39,7 @@ impl Access {
         }
         let current = db.claim_session(&self.session.id, &self.owner, false)?;
         crate::execution_fences::require_open(&db, &current.id)?;
-        let workspace = db.get_workspace(&current.workspace_id)?;
+        let workspace = db.session_workspace(&current)?;
         if current.workspace_id != self.session.workspace_id
             || current.runner_epoch != self.session.runner_epoch
             || current.private_session_path != self.session.private_session_path
@@ -59,9 +59,11 @@ impl Access {
             .read()
             .unwrap_or_else(|e| e.into_inner());
         let mut mode = modes.get(&workspace.mode).cloned().ok_or_else(stale)?;
-        if recovery.contains_key(&workspace.id) {
-            mode.workspace_memory = false;
-        }
+        crate::services::mode_in(
+            &mut mode,
+            &workspace.id,
+            recovery.contains_key(&workspace.id),
+        );
         if mode != self.mode {
             return Err(stale());
         }

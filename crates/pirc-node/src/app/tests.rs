@@ -362,7 +362,7 @@ async fn restore_existing_workspace_preserves_identity_history_and_files() {
     assert_eq!(mismatch.status, 409);
     assert_eq!(mismatch.code, "conflict");
     assert_eq!(node.db.lock().total_changes(), changes);
-    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 1);
+    assert_eq!(projects(&node.db), 1);
     assert_eq!(
         serde_json::to_value(node.db.lock().get_workspace(id).unwrap()).unwrap(),
         saved_workspace
@@ -1146,6 +1146,15 @@ fn seed_workspace_rows(node: &Node, count: usize) {
     }
 }
 
+/// How many projects `db` holds; Work without one is not counted.
+fn projects(db: &crate::store::Db) -> usize {
+    let workspaces = db.lock().list_workspaces().unwrap();
+    workspaces
+        .iter()
+        .filter(|workspace| !crate::standalone::is(&workspace.id))
+        .count()
+}
+
 #[tokio::test]
 async fn workspace_limit_rejects_the_201st_workspace_without_persisting() {
     let (_dir, node) = workspace_test_node().await;
@@ -1162,7 +1171,16 @@ async fn workspace_limit_rejects_the_201st_workspace_without_persisting() {
     .await
     .unwrap();
     assert_eq!(created.status, 201);
-    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 200);
+    assert_eq!(projects(&node.db), 200);
+    // A Gateway takes no more than the limit: Work without a project waits
+    // until there is room.
+    let registered = crate::link::registration(&node).await.workspaces;
+    assert_eq!(registered.len(), 200);
+    assert!(
+        registered
+            .iter()
+            .all(|workspace| !crate::standalone::is(&workspace.id))
+    );
     let error = create_workspace(
         node.clone(),
         request(None, json!({ "path": second, "displayName": "Second" })),
@@ -1178,7 +1196,7 @@ async fn workspace_limit_rejects_the_201st_workspace_without_persisting() {
             error.message
         );
     }
-    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 200);
+    assert_eq!(projects(&node.db), 200);
     let second = second.canonicalize().unwrap();
     assert!(
         node.db
@@ -1224,7 +1242,7 @@ async fn concurrent_workspace_creation_cannot_exceed_the_limit() {
         .count();
     assert_eq!(created, 1, "{outcomes:?}");
     assert_eq!(refused, 1, "{outcomes:?}");
-    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 200);
+    assert_eq!(projects(&node.db), 200);
     node.close().await;
 }
 
@@ -1414,7 +1432,7 @@ async fn startup_preflight_counts_new_workspaces_by_path_not_generated_id() {
         assert!(error.contains(needle), "{needle:?} missing from {error:?}");
     }
     let db = crate::store::Db::open(&state.join("gateway.sqlite")).unwrap();
-    assert_eq!(db.lock().list_workspaces().unwrap().len(), 200);
+    assert_eq!(projects(&db), 200);
 }
 
 /// Deleting a pot's session leaves every browser profile on disk that is
@@ -1602,7 +1620,7 @@ async fn pirc_makes_the_folder_of_a_new_project() {
     );
 
     // A refused project leaves no folder behind.
-    let count = node.db.lock().list_workspaces().unwrap().len();
+    let count = self::projects(&node.db);
     seed_workspace_rows(&node, crate::link::MAX_WORKSPACES - count);
     assert_eq!(add("late").await.unwrap_err().code, "limit_reached");
     assert!(!projects.join("late").exists());

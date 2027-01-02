@@ -111,6 +111,10 @@ impl CaptureService {
     }
 
     pub fn enabled(&self, workspace: &str) -> bool {
+        // A checkpoint is of a workspace's one folder; this one has many.
+        if crate::standalone::is(workspace) {
+            return false;
+        }
         self.enabled.contains(workspace)
             || self
                 .inherited

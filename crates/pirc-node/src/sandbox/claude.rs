@@ -105,6 +105,7 @@ mod tests {
         fs::write(&credentials, "{}").unwrap();
         let node_tmp = NodeTmp::new(&config, &env);
         let input = PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "s".into(),
             workspace_root: root.join("workspace"),

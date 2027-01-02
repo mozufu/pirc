@@ -520,12 +520,21 @@ pub fn session(
         network_scope: input.network_scope,
         command_domains: input.command_domains.clone(),
     };
+    if input.own_folder_only {
+        super::own_folder::restrict(&mut policy_input, config, env, Path::new(&root));
+    }
     // C6a: explicit grants join the same policy every backend enforces. A deny
     // closes reads and writes and overrides any overlapping grant.
     for grant in &input.grants {
         let path = text(&grant.path);
         match grant.access {
-            crate::grants::Access::Write => policy_input.allowed_paths.push(path),
+            crate::grants::Access::Write => {
+                // Elsewhere all that is not denied can be read already.
+                if input.own_folder_only {
+                    policy_input.config.filesystem.allow_read.push(path.clone());
+                }
+                policy_input.allowed_paths.push(path);
+            }
             // Around the workspace, a read-only folder only opens reads: it
             // never takes away writes that something else allows.
             crate::grants::Access::Read if grant.contains_workspace(Path::new(&root)) => {
@@ -562,6 +571,12 @@ pub fn session(
     let policy = match session_policy(&policy_input) {
         Ok(mut policy) => {
             close_denied_folders(&mut policy.paths, input, &tmp);
+            if input.own_folder_only {
+                super::own_folder::follow_links(
+                    &mut policy,
+                    policy_input.config.filesystem.allow_read.iter(),
+                );
+            }
             policy
         }
         Err(error) => {
@@ -849,6 +864,7 @@ mod tests {
             created_at: 1,
         };
         let input = super::super::PrepareInput {
+            own_folder_only: false,
             grants: vec![
                 grant(&shared, crate::grants::Access::Write),
                 grant(&secret, crate::grants::Access::Deny),
@@ -901,6 +917,7 @@ mod tests {
             created_at: 1,
         };
         let input = PrepareInput {
+            own_folder_only: false,
             grants: vec![grant(&root.join("projects")), grant(&inside)],
             recovery: None,
             network_scope: Default::default(),
@@ -949,6 +966,7 @@ mod tests {
         }
         let paths = |grants: &[(&Path, crate::grants::Access)]| {
             let input = PrepareInput {
+                own_folder_only: false,
                 grants: grants
                     .iter()
                     .map(|(path, access)| crate::grants::FolderGrant {
@@ -1020,6 +1038,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).unwrap();
         let prepared = |network_scope: NetworkScope| {
             let input = super::super::PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 recovery: None,
                 network_scope,
@@ -1073,6 +1092,7 @@ mod tests {
             NetworkScope::Pot,
         ] {
             let input = super::super::PrepareInput {
+                own_folder_only: false,
                 grants: Vec::new(),
                 recovery: None,
                 network_scope,
@@ -1104,6 +1124,7 @@ mod tests {
         let (config, env) = test_support::node(&root, &[("TMPDIR", "/tmp")]);
         let node_tmp = NodeTmp::new(&config, &env);
         let input = |name: &str| PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: name.to_owned(),
             workspace_root: root.join("workspace"),
@@ -1169,6 +1190,7 @@ mod tests {
         std::fs::write(root.join("config/config.json"), settings.to_string()).unwrap();
         let (config, env) = test_support::node(&root, &[]);
         let input = PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "pi_a".to_owned(),
             workspace_root: root.join("workspace"),
@@ -1211,6 +1233,7 @@ mod tests {
         assert_eq!(config.workspace_memory_dir, memory);
         let node_tmp = NodeTmp::new(&config, &env);
         let input = |file: &str| PrepareInput {
+            own_folder_only: false,
             grants: Vec::new(),
             session_id: "pi_a".to_owned(),
             workspace_root: root.join("workspace"),

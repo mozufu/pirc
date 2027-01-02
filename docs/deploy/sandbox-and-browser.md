@@ -15,6 +15,30 @@ The node opens a new side-panel terminal on one of two paths, which the request 
 
 Agents cannot reach the input or output of either kind.
 
+### Standalone Work sees only its folder
+
+Work in a project can read most of the host except credentials and pirc's own state. Standalone Work (a conversation without a project) is narrower. It can read and write its own folder, and what you add to the conversation with **Add a folder**. Besides that it can read:
+
+- **The system's programs and libraries**: `/bin`, `/sbin`, `/usr`, `/lib*`, `/opt`, `/etc`, `/nix`, `/gnu`, `/snap` and the like; on macOS `/System`, `/Library`, `/Applications` and `/private`. Of `/var` only what programs need (`cache`, `db`, `lib`, `run`, `tmp` and a few more), not the data of services. Folders on the node's `PATH` outside the home folder are open too.
+- **Temporary folders**, such as `/tmp`.
+- **These developer tools in the home folder**, where they exist. What you changed there yourself is not on the list: add the folder to the conversation.
+
+| For              | Folders and files                                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Own programs     | `bin`, `.local/bin`, `.local/lib`, `.asdf`, `.local/share/mise`, `.linuxbrew`, `.nix-profile`, `.local/state/nix`                                                                                |
+| Git              | `.gitconfig`, `.config/git/config`, `.config/git/ignore`, `.config/git/attributes`                                                                                                               |
+| Rust             | `.cargo`, `.rustup`                                                                                                                                                                              |
+| JavaScript       | `.bun`, `.deno`, `.fnm`, `.local/share/fnm`, `.local/share/pnpm`, `Library/pnpm`, `.npm`, `.nvm`, `.volta`                                                                                       |
+| Python           | `.pyenv`, `.local/share/pipx`, `.local/share/uv`, `.cache/pip`, `.cache/uv`, `Library/Python`, `Library/Caches/pip`, `Library/Caches/uv`                                                         |
+| Go               | `go`, `.cache/go-build`, `Library/Caches/go-build`                                                                                                                                               |
+| Java and Android | `.gradle/caches`, `.gradle/jdks`, `.gradle/native`, `.gradle/wrapper`, `.m2/repository`, `.m2/wrapper`, `.sdkman`, `Android/Sdk`, `Library/Android/sdk`                                          |
+| Others           | `.dotnet`, `.nuget/packages`, `.elan`, `.gem/ruby`, `.rbenv`, `.ghcup`, `.juliaup`, `.opam`, `.pub-cache/bin`, `.pub-cache/hosted`, `.pub-cache/global_packages`, and the browsers of Playwright |
+| Agents           | `.agents/skills`, and the installed Claude Code with its settings and skills, but not its records of other conversations                                                                         |
+
+Credentials inside these folders stay closed (`.cargo/credentials.toml` for example), and settings that often hold a password (Gradle's, Maven's and NuGet's) are left out. A tool folder that is a link to another disk is followed. Everything else is closed: the rest of the home folder, other people's, removable disks, and the folders of other standalone Work. `allowRead` in the `sandbox` settings of the node opens more, for all of them; `allowedPaths` of a project does not apply, as there is no project. A file you attach is readable.
+
+`git`, `python3`, `node` and `cargo` are tested this way on Linux and macOS. The list is `TOOLS` in `crates/pirc-node/src/sandbox/own_folder.rs`.
+
 ### Host dependencies
 
 Neither role ships srt, Node or socat. What the host must provide:

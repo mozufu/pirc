@@ -1457,6 +1457,7 @@ fn context(workspace: &str) -> ToolContext {
         warnings: Vec::new(),
         path_policy: policy.clone(),
         sandboxed: false,
+        own_folder_only: false,
         env: Vec::new(),
         hooks: HooksConfig::default(),
         limits: Limits::default(),

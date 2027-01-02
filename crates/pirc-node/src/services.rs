@@ -102,6 +102,16 @@ const _: fn() = || {
     shared::<Services>();
 };
 
+/// What the catalog's `mode` is in one workspace.
+pub(crate) fn mode_in(mode: &mut Mode, workspace_id: &str, recovered: bool) {
+    if recovered {
+        mode.workspace_memory = false;
+    }
+    if crate::standalone::is(workspace_id) {
+        crate::standalone::restrict(mode);
+    }
+}
+
 impl Services {
     pub fn mode(&self, id: &ModeId) -> crate::error::ApiResult<Mode> {
         if !self.config.modes.contains(id) {
@@ -131,14 +141,12 @@ impl Services {
             return Err(error);
         }
         let mut mode = self.mode(&workspace.mode)?;
-        if self
+        let recovered = self
             .recovery_roots
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .contains_key(&workspace.id)
-        {
-            mode.workspace_memory = false;
-        }
+            .contains_key(&workspace.id);
+        mode_in(&mut mode, &workspace.id, recovered);
         let state = self.config.state_dir.canonicalize().map_err(|_| {
             crate::error::ApiError::new(
                 409,
@@ -154,6 +162,7 @@ impl Services {
             pirc_protocol::mode::Workdir::PerSession => managed,
             pirc_protocol::mode::Workdir::Workspace => {
                 !actual.starts_with(&state)
+                    || crate::standalone::is(&workspace.id)
                     || self
                         .recovery_roots
                         .read()
@@ -185,7 +194,7 @@ impl Services {
     ) -> crate::error::ApiResult<Mode> {
         let db = self.db.lock();
         let session = db.get_session(session_id)?;
-        let workspace = db.get_workspace(&session.workspace_id)?;
+        let workspace = db.session_workspace(&session)?;
         let mode = self.workspace_mode(&workspace)?;
         drop(db);
         if self
@@ -302,7 +311,9 @@ impl Services {
             crate::archive::check_config_conflicts(&archive, &config.workspaces)?;
             let active_existing: Vec<_> = existing
                 .iter()
-                .filter(|workspace| !archive.contains_id(&workspace.id))
+                .filter(|workspace| {
+                    !archive.contains_id(&workspace.id) && !crate::standalone::is(&workspace.id)
+                })
                 .cloned()
                 .collect();
             let new_configured =
@@ -332,6 +343,7 @@ impl Services {
                 crate::chat::ensure_pots_with_archive(&config, &connection, &archive)
                     .map_err(failed)?;
             }
+            crate::standalone::ensure(&config, &connection).map_err(failed)?;
             let recovery = connection.recover_startup().map_err(failed)?;
             crate::log::info(&format!(
                 "node startup recovery complete: {}",

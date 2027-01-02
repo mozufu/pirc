@@ -1009,3 +1009,42 @@ fn placeholders_are_removed_when_their_last_sandbox_ends() {
     assert!(!file.exists());
     drop(second);
 }
+
+#[test]
+fn an_opened_link_in_a_closed_folder_still_leads_there() {
+    let (_dir, root) = temp();
+    for dir in ["home/open", "disk/tool", "workspace"] {
+        std::fs::create_dir_all(format!("{root}/{dir}")).unwrap();
+    }
+    let (link, inside) = (
+        format!("{root}/home/.tool"),
+        format!("{root}/home/open/link"),
+    );
+    std::os::unix::fs::symlink(format!("{root}/disk/tool"), &link).unwrap();
+    std::os::unix::fs::symlink(format!("{root}/disk/tool"), &inside).unwrap();
+    let plan = plan(
+        &PathPolicy {
+            allow_write: vec![format!("{root}/workspace")],
+            deny_read: vec![format!("{root}/home"), format!("{root}/disk")],
+            allow_read: vec![format!("{root}/disk/tool"), format!("{root}/home/open")],
+            ..PathPolicy::default()
+        },
+        &Options {
+            opened_links: vec![link.clone(), inside.clone()],
+            ..Options::default()
+        },
+    )
+    .unwrap()
+    .args;
+    let made: Vec<&[String]> = plan
+        .windows(3)
+        .filter(|args| args[0] == "--symlink")
+        .collect();
+    // The other one is in an open folder, which shows it.
+    assert_eq!(
+        made,
+        [strings(&["--symlink", &format!("{root}/disk/tool"), &link])]
+    );
+    let at = |item: &str| plan.iter().position(|arg| arg == item).unwrap();
+    assert!(at("--tmpfs") < at("--symlink") && at("--symlink") < at("--remount-ro"));
+}

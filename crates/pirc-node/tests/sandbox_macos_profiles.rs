@@ -259,6 +259,7 @@ fn production_profile(case: &Case) -> String {
             ..NetworkPolicy::default()
         },
         allow_git_config: case.allow_git_config,
+        opened_links: Vec::new(),
         linked_denies: case
             .linked
             .iter()

@@ -47,7 +47,7 @@ async fn with_ledger_key(workspace: Workspace) -> serde_json::Value {
 fn source(node: &Node, r: &Request) -> ApiResult<(SessionRow, Workspace)> {
     let db = node.db.lock();
     let s = db.claim_session(r.param("id").unwrap_or_default(), &r.user, false)?;
-    let w = db.get_workspace(&s.workspace_id)?;
+    let w = db.session_workspace(&s)?;
     super::continuation::require_workspace_owner(&db, &w.id, &r.user)?;
     Ok((s, w))
 }

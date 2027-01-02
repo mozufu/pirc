@@ -11,7 +11,7 @@ fn register(f: &Fixture) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
     let runner = Arc::new(Runner {
         node: Arc::downgrade(&f.node),
         session_id: row.id.clone(),
-        workspace: f.node.db.lock().get_workspace(&row.workspace_id).unwrap(),
+        workspace: f.node.db.lock().session_workspace(&row).unwrap(),
         mode: f.mode.clone(),
         epoch: row.runner_epoch,
         pid: None,
@@ -46,7 +46,7 @@ fn register_process(f: &Fixture, pid: u32) -> (Arc<Runner>, mpsc::UnboundedRecei
     let runner = Arc::new(Runner {
         node: Arc::downgrade(&f.node),
         session_id: row.id.clone(),
-        workspace: f.node.db.lock().get_workspace(&row.workspace_id).unwrap(),
+        workspace: f.node.db.lock().session_workspace(&row).unwrap(),
         mode: f.mode.clone(),
         epoch: row.runner_epoch,
         pid: Some(pid),
