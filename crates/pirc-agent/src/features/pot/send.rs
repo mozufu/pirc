@@ -1,5 +1,5 @@
-//! `message_send`: the pot sends a message to another pot or into a thread it
-//! belongs to (Gateway operation `pot.message.send`).
+//! `message_send`: the pot sends a message where it was woken from, to another
+//! pot or into a thread it belongs to (Gateway operation `pot.message.send`).
 
 use std::rc::Rc;
 
@@ -44,8 +44,8 @@ impl SendTool {
     }
 
     async fn run(&self, args: Map<String, Value>, ctx: ToolContext) -> Result<ToolResult, String> {
-        if args.contains_key("toPot") == args.contains_key("threadId") {
-            return Ok(ToolResult::error("Give exactly one of toPot or threadId"));
+        if args.contains_key("toPot") && args.contains_key("threadId") {
+            return Ok(ToolResult::error("Give toPot or threadId, not both"));
         }
         let gateway = process_gateway().ok_or("this pot has no Gateway connection")?;
         let sent = gateway

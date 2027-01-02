@@ -1910,6 +1910,37 @@ fn save_pot_post(
     })
 }
 
+/// The last message the pot wrote to the user while it handled the settled wake
+/// `wake_id`, with a tool: in the thread of the wake or in another the user
+/// reads.
+pub fn last_said(conn: &Connection, pot_id: &str, wake_id: &str) -> ApiResult<Option<Message>> {
+    let began: Option<i64> = conn.query_row(
+        "SELECT delivered_at FROM pot_wakes WHERE id=?1",
+        [wake_id],
+        |r| r.get(0),
+    )?;
+    let Some(began) = began else {
+        return Ok(None);
+    };
+    // The newest first, and no further back than the round: the messages of a
+    // pot have no index of their own.
+    let mut newest = conn.prepare(
+        "SELECT m.id,m.created_at,m.author_kind='pot' AND m.author_id=?1
+           AND t.kind IN ('direct','group')
+         FROM messages m CROSS JOIN threads t ON t.id=m.thread_id ORDER BY m.rowid DESC",
+    )?;
+    let mut rows = newest.query([pot_id])?;
+    while let Some(row) = rows.next()? {
+        if row.get::<_, i64>(1)? < began {
+            break;
+        }
+        if row.get::<_, Option<bool>>(2)? == Some(true) {
+            return Ok(Some(message(conn, &row.get::<_, String>(0)?)?));
+        }
+    }
+    Ok(None)
+}
+
 /// The longest reason a failure notice quotes, in characters.
 const FAILURE_REASON_MAX: usize = 400;
 

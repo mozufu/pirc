@@ -1257,8 +1257,18 @@ pub fn start(app: &AppState) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tags of what [`notify`] was given on the thread of a test.
+    pub(crate) static NOTIFIED: std::cell::RefCell<Vec<String>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
 /// Send `message` to every subscription of `user`, in the background.
 pub fn notify(app: &App, user: &str, message: PushMessage) {
+    #[cfg(test)]
+    NOTIFIED.with_borrow_mut(|tags| tags.push(message.tag.clone()));
     let Ok(push) = push_of(app) else {
         return;
     };

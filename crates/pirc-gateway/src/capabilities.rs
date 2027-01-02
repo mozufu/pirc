@@ -113,6 +113,13 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `profile.answerLength` of a pot, `short`, `normal` or
+            // `detailed` (pots/store.rs).
+            "potAnswerLength": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: both of a pot's limits may be `null`, saved with
             // `confirmNoLimits` (pots/store.rs).
             "potNoLimits": {

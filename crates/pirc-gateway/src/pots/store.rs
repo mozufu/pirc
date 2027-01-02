@@ -79,6 +79,16 @@ pub enum Access {
     Write,
 }
 
+/// How long a pot's answers are (P93).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerLength {
+    #[default]
+    Short,
+    Normal,
+    Detailed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelMode {
@@ -111,6 +121,7 @@ text_enum!(ScopeKind {
     Schedules = "schedules",
 });
 text_enum!(Access { Read = "read", Write = "write" });
+text_enum!(AnswerLength { Short = "short", Normal = "normal", Detailed = "detailed" });
 text_enum!(ModelMode { Direct = "direct", Ask = "ask" });
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -133,6 +144,10 @@ pub struct Profile {
     pub avatar_image: Option<String>,
     #[serde(default)]
     pub personality: String,
+    /// A read always has it; a write without it keeps the stored one (a new
+    /// pot answers briefly).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_length: Option<AnswerLength>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -704,9 +719,19 @@ pub fn create_once(
         None => appearance::next_creature(&tx, owner)?,
     };
     tx.execute(
-        "INSERT INTO pots(id,owner_user,name,personality,intro,work_description,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
-        params![id, owner, p.name, p.personality, input.work.intro, input.work.description, stamp],
+        "INSERT INTO pots(id,owner_user,name,personality,intro,work_description,created_at,
+          updated_at,answer_length)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?7,?8)",
+        params![
+            id,
+            owner,
+            p.name,
+            p.personality,
+            input.work.intro,
+            input.work.description,
+            stamp,
+            p.answer_length.unwrap_or_default()
+        ],
     )?;
     appearance::write(&tx, owner, &id, &look)?;
     write_sections(&tx, &id, &input, false)?;
@@ -752,6 +777,7 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
                     avatar_image: None,
                     appearance: Some(look),
                     personality: row.get(7)?,
+                    answer_length: Some(row.get(33)?),
                 },
                 work: Work {
                     intro: row.get(8)?,
@@ -808,7 +834,7 @@ const SELECT: &str = concat!(
     "p.avatar_kind,p.avatar_swatch,p.avatar_shape,p.avatar_seed,
   p.avatar_image_original,p.avatar_image_thumbnail,p.avatar_image_center_x,
   p.avatar_image_center_y,p.avatar_image_scale,p.avatar_image_brightness,
-  p.avatar_custom_color
+  p.avatar_custom_color,p.answer_length
   FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id"
 );
 
@@ -1036,6 +1062,9 @@ pub fn update_checked(
         if profile.appearance.is_none() {
             profile.appearance = current.input.profile.appearance.clone();
         }
+        profile.answer_length = profile
+            .answer_length
+            .or(current.input.profile.answer_length);
         input.profile = profile;
     }
     if let Some(work) = patch.work {
@@ -1068,7 +1097,7 @@ pub fn update_checked(
     let p = &input.profile;
     tx.execute(
         "UPDATE pots SET name=?1,personality=?2,intro=?3,work_description=?4,
-          revision=revision+1,updated_at=?5 WHERE id=?6 AND owner_user=?7",
+          revision=revision+1,updated_at=?5,answer_length=?8 WHERE id=?6 AND owner_user=?7",
         params![
             p.name,
             p.personality,
@@ -1076,7 +1105,8 @@ pub fn update_checked(
             input.work.description,
             now_ms(),
             id,
-            owner
+            owner,
+            p.answer_length.unwrap_or_default()
         ],
     )?;
     if let Some(look) = &p.appearance {

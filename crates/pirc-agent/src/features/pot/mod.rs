@@ -137,6 +137,26 @@ fn confirmed_notes(context: &Value) -> String {
     )
 }
 
+/// What the user's choice of a pot's answer length asks of it. A Gateway that
+/// does not send the choice gets the default, "short".
+fn answer_length(choice: &str) -> &'static str {
+    match choice {
+        "normal" => {
+            "The user chose normal answers: as long as the question needs, usually one or two \
+             short paragraphs, with the reasons that matter."
+        }
+        "detailed" => {
+            "The user chose detailed answers: after the result, explain the reasons, the \
+             alternatives you considered and what to watch for. Leave out what repeats."
+        }
+        _ => {
+            "The user chose short answers: usually one to three sentences, as in a message to a \
+             colleague. Write more only when the user asks for it, or when a shorter answer \
+             would mislead."
+        }
+    }
+}
+
 /// The prompt section built from a `pot.context` answer. Do not use the
 /// optional `memory` field older Gateways sent: it contains model-written
 /// notes. Only the notes the user promoted (`confirmedNotes`) are shown.
@@ -179,6 +199,10 @@ pub fn identity_section(context: &Value) -> Result<PromptSection, String> {
             ));
         }
     }
+    out.push_str(&format!(
+        "\n\n## How long you answer\n\n{}",
+        answer_length(&text(pot, "answerLength"))
+    ));
     let permissions = text(pot, "permissions");
     if !permissions.is_empty() {
         out.push_str(&format!("\n\n## What you may do\n\n{permissions}"));
@@ -380,7 +404,19 @@ mod tests {
         // None, or an empty list: no section.
         let bare =
             identity_section(&json!({ "pot": { "name": "Bare" }, "confirmedNotes": [] })).unwrap();
-        assert_eq!(bare.text, "You are Bare, one of the user's pots.");
+        assert!(bare.text.ends_with(answer_length("short")), "{}", bare.text);
+    }
+
+    #[test]
+    fn the_length_the_user_chose_for_answers_is_asked_for() {
+        let asked = |length: &str| {
+            identity_section(&json!({ "pot": { "name": "Tester", "answerLength": length } }))
+                .unwrap()
+                .text
+        };
+        assert!(asked("short").contains("The user chose short answers: usually one to three"));
+        assert!(asked("normal").contains("The user chose normal answers"));
+        assert!(asked("detailed").contains("The user chose detailed answers"));
     }
 
     #[test]
@@ -407,6 +443,11 @@ mod tests {
                 .contains("## What you may do\n\nYou may only answer when addressed.")
         );
         assert!(section.text.ends_with("The user is alice."));
+        assert!(
+            section
+                .text
+                .contains("## How long you answer\n\nThe user chose short answers:")
+        );
         // Limits at 80 % are named for the pot to act on.
         let tight = identity_section(&json!({
             "pot": { "name": "Tester" },
@@ -420,9 +461,15 @@ mod tests {
             "{}",
             tight.text
         );
-        // A minimal pot has only its name.
+        // A minimal pot has only its name, and answers briefly.
         let bare = identity_section(&json!({ "pot": { "name": "Bare" } })).unwrap();
-        assert_eq!(bare.text, "You are Bare, one of the user's pots.");
+        assert_eq!(
+            bare.text,
+            format!(
+                "You are Bare, one of the user's pots.\n\n## How long you answer\n\n{}",
+                answer_length("short")
+            )
+        );
         assert!(identity_section(&json!({})).is_err());
     }
 }

@@ -69,6 +69,50 @@ fn db() -> Db {
 }
 
 #[test]
+fn the_length_of_answers_is_kept_by_an_app_that_does_not_know_it() {
+    let db = db();
+    let mut conn = db.lock();
+    let mut made = input("Tester");
+    made.profile.answer_length = Some(AnswerLength::Detailed);
+    let pot = create(&mut conn, "alice", made).unwrap();
+    assert_eq!(
+        pot.input.profile.answer_length,
+        Some(AnswerLength::Detailed)
+    );
+    let save = |conn: &mut rusqlite::Connection, revision: i64, length: serde_json::Value| {
+        let mut patch = serde_json::json!({ "revision": revision, "profile": { "name": "Tess" } });
+        if !length.is_null() {
+            patch["profile"]["answerLength"] = length;
+        }
+        update(
+            conn,
+            "alice",
+            &pot.id,
+            serde_json::from_value(patch).unwrap(),
+        )
+        .unwrap()
+    };
+    let renamed = save(&mut conn, 1, serde_json::Value::Null);
+    assert_eq!(renamed.input.profile.name, "Tess");
+    assert_eq!(
+        renamed.input.profile.answer_length,
+        Some(AnswerLength::Detailed)
+    );
+    let changed = save(&mut conn, 2, "normal".into());
+    let wire = serde_json::to_value(&changed).unwrap();
+    assert_eq!(wire["profile"]["answerLength"], "normal");
+    conn.execute(
+        "UPDATE pot_runtime SET session_id='s-tess' WHERE pot_id=?1",
+        [&pot.id],
+    )
+    .unwrap();
+    let context = super::ops::context(&conn, "alice", "s-tess", "UTC").unwrap();
+    assert_eq!(context["pot"]["answerLength"], "normal");
+    let unknown = serde_json::json!({ "name": "Tess", "answerLength": "long" });
+    assert!(serde_json::from_value::<super::store::Profile>(unknown).is_err());
+}
+
+#[test]
 fn a_pot_is_created_with_every_section_and_reads_back_the_same() {
     let db = db();
     let mut conn = db.lock();
@@ -83,6 +127,8 @@ fn a_pot_is_created_with_every_section_and_reads_back_the_same() {
     // kept, and the one it reads is derived from the look.
     expected.profile.appearance = Some(super::appearance::Appearance::creature(1, "blob"));
     expected.profile.avatar_color = Some(1);
+    // A pot answers briefly until the user chooses otherwise.
+    expected.profile.answer_length = Some(AnswerLength::Short);
     // Scopes and models come back in a stable order.
     expected
         .permissions
@@ -2523,6 +2569,8 @@ mod runtime {
     enum Stage {
         Running,
         Answered,
+        /// Over, without a final answer.
+        Ended,
     }
 
     struct Fake {
@@ -2637,10 +2685,16 @@ mod runtime {
                     history.push(json!({ "role": "custom", "customType": "pot-wake",
                         "content": message["content"], "details": message["details"] }));
                 }
-                let running = *fake.stage.lock().unwrap() == Stage::Running;
+                let stage = *fake.stage.lock().unwrap();
+                let running = stage == Stage::Running;
                 if !running {
+                    let text = if stage == Stage::Answered {
+                        "Done: all green."
+                    } else {
+                        ""
+                    };
                     history.push(json!({ "role": "assistant",
-                        "content": [{ "type": "text", "text": "Done: all green." }] }));
+                        "content": [{ "type": "text", "text": text }] }));
                 }
                 ok(
                     200,
@@ -2773,6 +2827,115 @@ mod runtime {
         );
     }
 
+    /// What the pot's own session calls the Gateway with.
+    fn context(app: &crate::app::AppState, pot: &str) -> crate::agent_ops::OpContext {
+        let conn = app.db.lock();
+        let session = super::read(&conn, "alice", pot).unwrap().session_id;
+        let mut mode = pirc_protocol::mode::default_work();
+        mode.pot = true;
+        crate::agent_ops::OpContext {
+            session: conn.get_session(&session.unwrap()).unwrap(),
+            workspace: conn.get_workspace("chat:pots").unwrap(),
+            mode,
+            user: "alice".to_owned(),
+        }
+    }
+
+    async fn say(
+        app: &crate::app::AppState,
+        pot: &str,
+        args: Value,
+    ) -> crate::error::ApiResult<Value> {
+        let op = ops::parse_op("pot.message.send", &args).unwrap().unwrap();
+        ops::run_op(app, &context(app, pot), op).await
+    }
+
+    /// The bodies of the pot's messages in its direct conversation.
+    fn said(app: &crate::app::AppState, thread: &str) -> Vec<String> {
+        threads::messages(&app.db.lock(), "alice", thread, None)
+            .unwrap()
+            .into_iter()
+            .filter(|message| message.author_kind == "pot")
+            .map(|message| message.body)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_messages_of_a_round_arrive_as_written_and_notify_once() {
+        let (app, _dir, fake, pot) = setup();
+        message_with_files(&app, &pot, &[]).await;
+        delivered(&app, &fake, &pot).await;
+        let thread = threads::direct(&app.db.lock(), "alice", &pot).unwrap().id;
+        crate::push::NOTIFIED.with_borrow_mut(Vec::clear);
+        // Without a target: where the pot was woken from, while it still runs.
+        for body in ["The build is fixed.", "Two tests were flaky."] {
+            let sent = say(&app, &pot, json!({ "body": body })).await.unwrap();
+            assert_eq!(sent["message"]["threadId"], thread.as_str(), "{sent}");
+        }
+        assert_eq!(
+            said(&app, &thread),
+            ["The build is fixed.", "Two tests were flaky."]
+        );
+        assert!(crate::push::NOTIFIED.with_borrow(Vec::is_empty));
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            said(&app, &thread),
+            [
+                "The build is fixed.",
+                "Two tests were flaky.",
+                "Done: all green."
+            ]
+        );
+        assert_eq!(
+            crate::push::NOTIFIED.with_borrow(Vec::clone),
+            [format!("thread:{thread}")]
+        );
+    }
+
+    /// A round that said everything on the way notifies with its last message;
+    /// one that said nothing to the user does not.
+    #[tokio::test]
+    async fn a_round_without_a_final_answer_notifies_once_for_what_it_said() {
+        let (app, _dir, fake, pot) = setup();
+        message_with_files(&app, &pot, &[]).await;
+        delivered(&app, &fake, &pot).await;
+        let thread = threads::direct(&app.db.lock(), "alice", &pot).unwrap().id;
+        crate::push::NOTIFIED.with_borrow_mut(Vec::clear);
+        for body in ["The build is fixed.", "Two tests were flaky."] {
+            say(&app, &pot, json!({ "body": body })).await.unwrap();
+        }
+        *fake.stage.lock().unwrap() = Stage::Ended;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            crate::push::NOTIFIED.with_borrow(Vec::clone),
+            [format!("thread:{thread}")]
+        );
+        *fake.delivered.lock().unwrap() = None;
+        *fake.stage.lock().unwrap() = Stage::Running;
+        message_with_files(&app, &pot, &[]).await;
+        delivered(&app, &fake, &pot).await;
+        *fake.stage.lock().unwrap() = Stage::Ended;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(crate::push::NOTIFIED.with_borrow(Vec::len), 1);
+    }
+
+    #[tokio::test]
+    async fn a_message_without_a_target_needs_a_conversation() {
+        let (app, _dir, fake, pot) = setup();
+        wake(&app, &pot, "Look around");
+        delivered(&app, &fake, &pot).await;
+        app.db
+            .lock()
+            .execute("UPDATE pot_wakes SET thread_id=NULL", [])
+            .unwrap();
+        let refused = say(&app, &pot, json!({ "body": "Hello" })).await;
+        assert_eq!(refused.unwrap_err().code, "no_thread");
+        // Two targets are none.
+        let both = json!({ "body": "Hello", "toPot": "p", "threadId": "t" });
+        assert!(ops::parse_op("pot.message.send", &both).unwrap().is_err());
+    }
+
     #[tokio::test]
     async fn a_pot_hands_a_file_over_with_its_message() {
         let (app, _dir, fake, pot) = setup();
@@ -2781,18 +2944,7 @@ mod runtime {
         let thread = threads::direct(&app.db.lock(), "alice", &pot).unwrap().id;
         let report = vec![9; pirc_protocol::FILE_PIECE_BYTES * 2 + 5];
         *fake.gives.lock().unwrap() = report.clone();
-        let context = {
-            let conn = app.db.lock();
-            let session = super::read(&conn, "alice", &pot).unwrap().session_id;
-            let mut mode = pirc_protocol::mode::default_work();
-            mode.pot = true;
-            crate::agent_ops::OpContext {
-                session: conn.get_session(&session.unwrap()).unwrap(),
-                workspace: conn.get_workspace("chat:pots").unwrap(),
-                mode,
-                user: "alice".to_owned(),
-            }
-        };
+        let context = context(&app, &pot);
         let args = |upload: &str, sha256: &str| {
             json!({ "file": { "uploadId": upload, "name": "out.pdf", "sha256": sha256,
                 "mimeType": "application/pdf", "byteSize": report.len() } })

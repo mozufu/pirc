@@ -223,3 +223,5 @@ INSERT INTO deletion_records (id,owner_user,at,action,kind,ref,actor,device_id)
 VALUES ('deletion_records-id','deletion_records-owner_user',1,'trashed','pot','deletion_records-ref','user','deletion_records-device_id');
 INSERT INTO chat_files (id,owner_user,thread_id,message_id,position,pot_id,name,mime_type,byte_size,sha256,trust,width,height,state,created_at,touched_at)
 VALUES ('chat_files-id','alice','t','m2',1,'p','report.pdf','application/pdf',1,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','external',1,1,'ready',1,1);
+INSERT INTO reply_languages (owner_user,choice,app_language)
+VALUES ('reply_languages-owner_user','en','zh-Hant');

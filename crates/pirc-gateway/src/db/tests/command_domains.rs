@@ -75,6 +75,7 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
             "pot_handovers",
             "pot_session_cleanups",
             "pots",
+            "reply_languages",
             "threads",
             "trash",
             "update_activity",

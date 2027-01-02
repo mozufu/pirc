@@ -973,6 +973,19 @@ pub(super) fn reply_push(
     )
 }
 
+/// The push for a round whose final answer is not in a thread the user reads,
+/// when it wrote to the user before.
+fn said_push(
+    conn: &Connection,
+    pot_id: &str,
+    wake_id: &str,
+) -> ApiResult<Option<crate::push::PushMessage>> {
+    match super::threads::last_said(conn, pot_id, wake_id)? {
+        Some(message) => reply_push(conn, pot_id, &message),
+        None => Ok(None),
+    }
+}
+
 /// Whether the user reads `thread` (a direct or group thread, not a pot DM).
 fn user_in_thread(conn: &Connection, thread_id: &str) -> ApiResult<bool> {
     let kind: Option<String> = conn
@@ -1225,7 +1238,8 @@ struct Posted {
 }
 
 impl Posted {
-    /// Post the answer of the settled round, or why it failed without one.
+    /// Post the answer of the settled round, or why it failed without one. The
+    /// user is told of a round once, however many messages it wrote.
     fn of(conn: &Connection, pot_id: &str, wake_id: &str) -> ApiResult<Self> {
         if crate::trash::hides_wake(conn, wake_id)? {
             return Ok(Self::default());
@@ -1234,14 +1248,18 @@ impl Posted {
             return Ok(Self {
                 message: true,
                 answered: true,
-                push: reply_push(conn, pot_id, &message)?,
+                push: match reply_push(conn, pot_id, &message)? {
+                    None => said_push(conn, pot_id, wake_id)?,
+                    push => push,
+                },
             });
         }
         // A run that failed without an answer says so where the user wrote,
         // instead of staying silent.
         Ok(Self {
             message: super::threads::post_wake_failure(conn, wake_id)?.is_some(),
-            ..Self::default()
+            answered: false,
+            push: said_push(conn, pot_id, wake_id)?,
         })
     }
 

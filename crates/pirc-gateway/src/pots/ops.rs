@@ -89,9 +89,9 @@ pub struct WorkStatus {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Send {
-    /// Another pot to message directly, or
+    /// Another pot, a thread this pot belongs to, or neither: where it was
+    /// woken from.
     to_pot: Option<String>,
-    /// a thread this pot belongs to.
     thread_id: Option<String>,
     body: String,
     #[serde(default)]
@@ -197,7 +197,7 @@ fn parse_args(op: &str, args: &Value) -> Option<Result<Op, ()>> {
         "pot.message.send" => Some(
             serde_json::from_value::<Send>(args.clone())
                 .ok()
-                .filter(|send| send.to_pot.is_some() != send.thread_id.is_some())
+                .filter(|send| send.to_pot.is_none() || send.thread_id.is_none())
                 .map(Op::Send)
                 .ok_or(()),
         ),
@@ -378,6 +378,7 @@ pub(super) fn context_at(
             "id": pot.id,
             "name": pot.input.profile.name,
             "personality": pot.input.profile.personality,
+            "answerLength": pot.input.profile.answer_length,
             "intro": work.intro,
             "workDescription": work.description,
             "responsibilities": work.responsibilities,
@@ -612,6 +613,20 @@ fn sent(app: &AppState, owner: &str, posted: &super::threads::Posted) -> Value {
     })
 }
 
+/// The conversation the pot was woken from: where a message or a file without
+/// a target goes, as its final answer does.
+fn woken_from(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<String> {
+    super::roots::handling(conn, owner, pot_id)?
+        .thread_id
+        .ok_or_else(|| {
+            ApiError::new(
+                400,
+                "no_thread",
+                "You were not woken from a conversation: give threadId or toPot",
+            )
+        })
+}
+
 /// A pot hands a file over (P91): its content comes here first, so that the
 /// message never shows a file that is not there. `{"state": "fetching"}`:
 /// the host is to ask again.
@@ -629,17 +644,7 @@ async fn send_file(
         let thread = match (&send.to_pot, send.thread_id) {
             (Some(_), _) => None,
             (None, Some(thread)) => Some(thread),
-            (None, None) => Some(
-                super::roots::handling(&conn, owner, &pot.id)?
-                    .thread_id
-                    .ok_or_else(|| {
-                        ApiError::new(
-                            400,
-                            "no_thread",
-                            "You were not woken from a conversation: give threadId or toPot",
-                        )
-                    })?,
-            ),
+            (None, None) => Some(woken_from(&conn, owner, &pot.id)?),
         };
         if let Some(thread) = &thread
             && !super::threads::get(&conn, owner, thread)?
@@ -851,10 +856,14 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
             let attempted = {
                 let conn = app.db.lock();
                 let pot = pot_of_session(&conn, owner, &context.session.id)?;
-                let target = match (&send.to_pot, &send.thread_id) {
+                let thread = match (&send.to_pot, send.thread_id) {
+                    (None, None) => Some(woken_from(&conn, owner, &pot.id)?),
+                    (_, thread) => thread,
+                };
+                let target = match (&send.to_pot, &thread) {
                     (Some(to), _) => super::threads::Target::Pot(to),
                     (_, Some(thread)) => super::threads::Target::Thread(thread),
-                    _ => unreachable!("parse requires exactly one target"),
+                    (None, None) => return Err(ApiError::invalid_input()),
                 };
                 match super::threads::attempt_post(
                     &conn,
