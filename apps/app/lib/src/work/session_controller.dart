@@ -344,7 +344,10 @@ class SessionController extends Notifier<SessionView> {
       _retries = 0;
       _applyHeld();
       state = _view.copyWith(
-        state: snapshotState(raw),
+        state: keepShownIds(
+          _view.state?.messages ?? const [],
+          snapshotState(raw),
+        ),
         partialOutputLost: snapshot.partialOutputLost,
         transcriptMissing: snapshot.transcriptMissing,
         clearTranscriptMissing: snapshot.transcriptMissing == null,

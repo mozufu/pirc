@@ -145,6 +145,43 @@ Interaction interactionFromJson(Object? raw) {
   }
 }
 
+/// [next] with the IDs its finished replies have in [shown]. A reply that was
+/// opened while it was being written has a provisional ID there, and its own
+/// in the history; the page knows it by the first, for what is unfolded and
+/// where the reader is.
+SessionState keepShownIds(List<Message> shown, SessionState next) {
+  final known = {for (final message in next.messages) message.id};
+  final before = [
+    for (final message in shown)
+      if (message.role == 'assistant' &&
+          message.content.trim().isNotEmpty &&
+          !known.contains(message.id))
+        message,
+  ];
+  if (before.isEmpty) return next;
+  final had = {for (final message in shown) message.id};
+  return next.copyWith(
+    messages: [
+      for (final message in next.messages)
+        if (message.role == 'assistant' &&
+            !message.isPartial &&
+            !had.contains(message.id))
+          message.copyWith(id: _takeShown(before, message)?.id)
+        else
+          message,
+    ],
+  );
+}
+
+Message? _takeShown(List<Message> before, Message message) {
+  final index = before.indexWhere(
+    (it) => it.isPartial
+        ? message.content.startsWith(it.content)
+        : message.content == it.content,
+  );
+  return index < 0 ? null : before.removeAt(index);
+}
+
 /// A `GET /api/sessions/:id/snapshot` reply (decoded JSON) as client state.
 SessionState snapshotState(Object? raw, {Now now = systemNow}) {
   final sessionJson = field(raw, 'session');

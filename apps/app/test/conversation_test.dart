@@ -88,6 +88,63 @@ void main() {
     });
   }
 
+  appTest(
+    'a reply unfolded while it is written stays so after a new snapshot',
+    (tester) async {
+      final session = FixtureSession('joined-mid-stream.json');
+      final gateway = await _open(tester, session, height: 1000);
+      final text = [
+        for (var i = 1; i <= 40; i++) 'Status line $i',
+      ].join('\n\n');
+      _events(gateway).push({
+        'sessionId': session.id,
+        'epoch': 1,
+        'sequence': 5,
+        'type': 'pi_event',
+        'timestamp': 2000,
+        'data': {
+          'type': 'message_update',
+          'assistantMessageEvent': {
+            'type': 'text_delta',
+            'contentIndex': 0,
+            'delta': text,
+          },
+        },
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show full message'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show full message'), findsNothing);
+
+      // The reply is over: the history names it by its time.
+      session.snapshot = {
+        ...session.snapshot,
+        'history': [
+          ...session.snapshot['history']! as List,
+          {
+            'role': 'assistant',
+            'timestamp': 2000,
+            'content': [
+              {'type': 'text', 'text': text},
+            ],
+          },
+        ],
+        'watermark': {'epoch': 2, 'sequence': 1},
+      };
+      _events(gateway).push(session.events.last);
+      await tester.pumpAndSettle();
+      expect(
+        gateway.sent('GET', '/api/sessions/${session.id}/snapshot'),
+        hasLength(2),
+      );
+      expect(find.text('Show full message'), findsNothing);
+      expect(
+        find.textContaining('Status line 40', findRichText: true),
+        findsWidgets,
+      );
+    },
+  );
+
   appTest('tool steps fold into a run card with failures marked', (
     tester,
   ) async {

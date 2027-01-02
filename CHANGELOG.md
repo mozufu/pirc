@@ -18,6 +18,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Edit a picture before you send it.** Tap a waiting picture and choose **Edit**: crop it, turn it or draw on it. Only the edited picture is sent, without the place and camera data of the original, and **Restore original** brings that back until then.
 - When a pot asks you something in a chat, or its reply fails, its avatar shows a question mark or an exclamation mark for a moment.
 - With very large text on a phone held sideways, the keyboard no longer covers Send in Work: the title bar steps aside while you type.
+- A long answer that you open while it is being written stays open when it is finished.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed
