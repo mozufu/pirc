@@ -49,7 +49,18 @@ class ViewerAction {
     required bool Function(ViewerImage image) this.onSelected,
     this.removesImage = false,
   }) : replace = null,
-       appliesTo = null;
+       appliesTo = null,
+       builder = null;
+
+  /// One with a control of its own.
+  const ViewerAction.control(
+    Widget Function(BuildContext context, ViewerImage image) this.builder,
+  ) : icon = null,
+      label = '',
+      onSelected = null,
+      replace = null,
+      appliesTo = null,
+      removesImage = false;
 
   /// One that puts another picture in the place of the one on screen.
   const ViewerAction.replace({
@@ -62,10 +73,12 @@ class ViewerAction {
     this.replace,
     this.appliesTo,
   }) : onSelected = null,
+       builder = null,
        removesImage = false;
 
-  final IconData icon;
+  final IconData? icon;
   final String label;
+  final Widget Function(BuildContext context, ViewerImage image)? builder;
 
   /// Returns false when what the pictures came from is gone: the viewer then
   /// closes.
@@ -271,7 +284,9 @@ class _ImageViewerState extends State<_ImageViewer> {
                                 setState(() => _showsSource = !_showsSource),
                           ),
                         for (final action in widget.actions)
-                          if (action.appliesTo?.call(image) ?? true)
+                          if (action.builder case final control?)
+                            control(context, image)
+                          else if (action.appliesTo?.call(image) ?? true)
                             IconButton(
                               tooltip: action.label,
                               icon: Icon(action.icon),

@@ -28,3 +28,21 @@ download. The Gateway never answers with a type a browser would open.
 
 **Done when.** Tests on each platform's channel; a break continues; an absent host says
 so.
+
+## Comments
+
+- Pieces are 1 MiB: with 2 MiB the memory of the Gateway grew by 54 MiB. The limit of
+  100 MiB is a setting of the Gateway, `PIRC_FILE_MAX_BYTES`.
+- A picture over the limit of one request (10 MiB) goes to the agent as a file and shows
+  as a file card, so pictures for the model stay within the provider's limits.
+- A host needs about twice the size of a file as free space while it arrives. The first
+  message of a conversation also needs room on the Gateway.
+- A zip leaves out `.git` and links, counts the files it could not read, holds at most
+  1 GiB and 60,000 entries, and is kept for an hour.
+- A save that never began, as with a host that is away, fails at once. One under way goes
+  on for about a minute after a break.
+- The app finds the files of a message in the note the host adds for the agent, and shows
+  cards in its place.
+- macOS writes to a temporary file first and moves it to the chosen place when it is
+  complete. On the Web the browser asks for the file itself, with the version of the app
+  in the address, and shows the progress.

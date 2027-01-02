@@ -8,7 +8,11 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../back_resolver.dart';
+import '../../cache/snapshot_reads.dart';
 import '../../connection/connection.dart';
+import '../../connection/data.dart';
+import '../../files/save_button.dart';
+import '../../files/saves.dart';
 import '../../format.dart';
 import '../../shell/app_drawer.dart';
 import 'panel_common.dart';
@@ -55,6 +59,19 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
             generation: generation,
           );
     final value = ref.watch(panelReadProvider(key));
+    final workspace = ref.watch(
+      sessionControllerProvider(
+        widget.sessionId,
+      ).select((view) => view.state?.session.workspaceId),
+    );
+    final project = ref
+        .watch(workspacesProvider)
+        .value
+        ?.where((w) => w.id == workspace)
+        .firstOrNull;
+    final saves = ref.watch(
+      knownCapabilitiesProvider.select((c) => c?.takesLargeFiles ?? false),
+    );
     final parts = [
       for (final part in (_file ?? _dir).split('/'))
         if (part.isNotEmpty) part,
@@ -86,7 +103,26 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
         });
         return true;
       },
-      child: _body(context, l10n, key, value, parts),
+      child: _body(
+        context,
+        l10n,
+        key,
+        value,
+        parts,
+        saves
+            ? _file == null
+                  ? SaveItem.folder(
+                      widget.sessionId,
+                      _dir,
+                      name: _dir.isEmpty
+                          ? project == null || project.standalone
+                                ? 'files'
+                                : project.displayName
+                          : null,
+                    )
+                  : SaveItem.file(widget.sessionId, _file!)
+            : null,
+      ),
     );
   }
 
@@ -96,6 +132,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
     PanelKey key,
     AsyncValue<Object?> value,
     List<String> parts,
+    SaveItem? open,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,6 +168,9 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
                   ],
                 ),
               ),
+              // The open file, or the open folder whole.
+              if (open != null)
+                SaveButton(key: const ValueKey('files-save'), item: open),
               IconButton(
                 tooltip: l10n.refresh,
                 icon: const Icon(LucideIcons.refreshCw, size: 18),
@@ -150,6 +190,16 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
             builder: (data) => _file == null
                 ? _Listing(
                     data: data! as Map,
+                    itemOf: open == null
+                        ? null
+                        : (name, kind) {
+                            final path = _dir.isEmpty ? name : '$_dir/$name';
+                            return switch (kind) {
+                              'dir' => SaveItem.folder(widget.sessionId, path),
+                              'file' => SaveItem.file(widget.sessionId, path),
+                              _ => null,
+                            };
+                          },
                     onOpen: (name, kind) => setState(() {
                       final path = _dir.isEmpty ? name : '$_dir/$name';
                       if (kind == 'dir') {
@@ -168,8 +218,15 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
 }
 
 class _Listing extends StatelessWidget {
-  const _Listing({required this.data, required this.onOpen});
+  const _Listing({
+    required this.data,
+    required this.onOpen,
+    required this.itemOf,
+  });
   final Map data;
+
+  /// What Save takes of an entry; null when nothing can be saved.
+  final SaveItem? Function(String name, String kind)? itemOf;
   final void Function(String name, String kind) onOpen;
 
   @override
@@ -187,9 +244,22 @@ class _Listing extends StatelessWidget {
               _ => LucideIcons.file,
             }, size: 18),
             title: Text('${entry['name']}'),
-            trailing: entry['size'] is num
-                ? Text(formatBytes(entry['size'] as num))
-                : null,
+            contentPadding: const EdgeInsets.only(
+              left: PircSpacing.stackLg,
+              right: PircSpacing.stackXs,
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (entry['size'] is num)
+                  Text(formatBytes(entry['size'] as num)),
+                if (itemOf?.call('${entry['name']}', '${entry['kind']}')
+                    case final item?)
+                  SaveButton(item: item)
+                else
+                  const SizedBox(width: PircSpacing.stackMd),
+              ],
+            ),
             onTap: entry['kind'] == 'dir' || entry['kind'] == 'file'
                 ? () => onOpen('${entry['name']}', '${entry['kind']}')
                 : null,

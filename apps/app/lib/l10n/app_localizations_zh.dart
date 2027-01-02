@@ -9622,6 +9622,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'file_changed': '檔案在儲存途中被改過，請再儲存一次',
       'folder_too_large': '資料夾超過一次能儲存的大小',
       'archive_gone': '這個資料夾的壓縮檔已經不在，請再儲存一次',
+      'invalid_node_response': '主機的回應不正確，請再試一次',
       'picked_file_changed': '這台裝置上的檔案已經改過或不在了，請重新加入',
       'other': '$message',
     });

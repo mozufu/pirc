@@ -12,12 +12,15 @@ import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../agent_words.dart';
 import '../composer/image_viewer.dart';
+import '../files/save_button.dart';
+import '../files/saves.dart';
 import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
 import '../message_fold.dart';
 import '../window_resize.dart';
+import 'sent_files.dart';
 
 /// Builds one timeline entry; the conversation adds its own kinds (results,
 /// pot instructions) through [WorkTimeline.messageBuilder].
@@ -748,7 +751,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
             ? constraints.maxHeight
             : MediaQuery.heightOf(context);
         final stable = _trackStableViewport(context, height);
-        return WorkMessageFoldScope(
+        final timeline = WorkMessageFoldScope(
           scopeKey: foldScope,
           choices: folds.choices,
           stableViewportHeight: stable,
@@ -804,6 +807,10 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
             ],
           ),
         );
+        final session = widget.sessionId;
+        return session == null
+            ? timeline
+            : WorkSessionScope(sessionId: session, child: timeline);
       },
     );
   }
@@ -941,6 +948,7 @@ class UserMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final (text, files) = sentFilesOf(message.content);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -954,7 +962,7 @@ class UserMessage extends StatelessWidget {
             ),
             child: WorkMessageMenu(
               messageId: message.id,
-              source: message.content,
+              source: text,
               borderRadius: BorderRadius.circular(PircRadius.xl),
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -971,10 +979,17 @@ class UserMessage extends StatelessWidget {
                   children: [
                     if (message.images.isNotEmpty)
                       InlineImages(images: message.images),
-                    if (message.content.trim().isNotEmpty)
+                    if (files.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: text.trim().isEmpty ? 0 : PircSpacing.stackSm,
+                        ),
+                        child: SentFiles(files: files),
+                      ),
+                    if (text.trim().isNotEmpty)
                       FoldableMessageBody(
                         messageId: message.id,
-                        source: message.content,
+                        source: text,
                         lineHeight: 24 / 16,
                         crossAxisAlignment: CrossAxisAlignment.end,
                       ),
@@ -1341,6 +1356,13 @@ class InlineImages extends StatelessWidget {
 
   final List<InlineImage> images;
 
+  static String _ending(String mimeType) => switch (mimeType) {
+    'image/jpeg' => 'jpg',
+    'image/gif' => 'gif',
+    'image/webp' => 'webp',
+    _ => 'png',
+  };
+
   static Uint8List? _bytes(InlineImage image) {
     try {
       return base64Decode(image.base64);
@@ -1382,6 +1404,19 @@ class InlineImages extends StatelessWidget {
                     context,
                     images: viewable,
                     initial: viewable.indexWhere((image) => image.id == index),
+                    actions: [
+                      ViewerAction.control(
+                        (_, image) => SaveButton(
+                          key: const ValueKey('viewer-save'),
+                          item: SaveItem.bytes(
+                            key: 'picture:${identityHashCode(image.bytes)}',
+                            name:
+                                'image.${_ending(images[image.id as int].mimeType)}',
+                            bytes: image.bytes!,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(PircRadius.sm),
