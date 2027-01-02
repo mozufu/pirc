@@ -264,3 +264,87 @@ async fn it_cannot_be_removed_or_moved_and_a_deleted_one_leaves_its_folder() {
     assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 1);
     node.close().await;
 }
+
+/// The user deletes `session` for good, with what is to happen to its
+/// folder: the status and the error's code.
+async fn deletes(node: &Node, session: &str, folder: &str) -> (u16, Value) {
+    let answer = crate::router::Router::new(crate::app::routes(&node.config))
+        .handle(
+            node,
+            pirc_protocol::NodeHttpRequest {
+                method: HttpMethod::Delete,
+                url: format!("/api/sessions/{session}?folder={folder}"),
+                user: "test-user".into(),
+                payload: None,
+                body_base64: None,
+                content_type: None,
+            },
+        )
+        .await;
+    let code = answer
+        .body
+        .and_then(|body| body.pointer("/error/code").cloned());
+    (answer.status, code.unwrap_or_default())
+}
+
+#[tokio::test]
+async fn its_folder_goes_with_a_final_deletion_only_when_that_is_asked_for() {
+    let (dir, node) = workspace_test_node().await;
+    let (kept, removed, linked) = (
+        starts(&node, "one").await.unwrap(),
+        starts(&node, "two").await.unwrap(),
+        starts(&node, "three").await.unwrap(),
+    );
+    let folder = |session: &str| works_in(&node, session).unwrap();
+    let (kept_folder, removed_folder, linked_folder) =
+        (folder(&kept), folder(&removed), folder(&linked));
+    for folder in [&kept_folder, &removed_folder] {
+        std::fs::create_dir(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/result.txt"), "x").unwrap();
+    }
+    assert_eq!(
+        deletes(&node, &kept, "all").await,
+        (400, json!("invalid_input"))
+    );
+    assert_eq!(deletes(&node, &kept, "keep").await.0, 204);
+    assert_eq!(deletes(&node, &removed, "remove").await.0, 204);
+    assert!(kept_folder.join("src/result.txt").exists());
+    assert!(!removed_folder.exists());
+
+    // What stands in the folder's place is not the folder.
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("mine.txt"), "x").unwrap();
+    std::fs::remove_dir(&linked_folder).unwrap();
+    std::os::unix::fs::symlink(&other, &linked_folder).unwrap();
+    assert_eq!(deletes(&node, &linked, "remove").await.0, 204);
+    assert!(other.join("mine.txt").exists());
+    assert_eq!(sessions(&node), 0);
+    node.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_that_cannot_be_removed_keeps_the_deletion_open() {
+    let (_dir, node) = workspace_test_node().await;
+    let session = starts(&node, "one").await.unwrap();
+    let folder = works_in(&node, &session).unwrap();
+    std::fs::create_dir(folder.join("locked")).unwrap();
+    std::fs::write(folder.join("locked/file"), "x").unwrap();
+    let mode = |mode| {
+        std::fs::set_permissions(folder.join("locked"), std::fs::Permissions::from_mode(mode))
+            .unwrap();
+    };
+    mode(0o500);
+    // Root may remove it all the same.
+    if std::fs::write(folder.join("locked/probe"), "x").is_err() {
+        assert_eq!(
+            deletes(&node, &session, "remove").await,
+            (409, json!("work_folder_kept"))
+        );
+        assert_eq!(sessions(&node), 1);
+    }
+    mode(0o700);
+    assert_eq!(deletes(&node, &session, "remove").await.0, 204);
+    assert!(!folder.exists());
+    node.close().await;
+}

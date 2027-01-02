@@ -2901,6 +2901,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn halting_a_conversation_ends_its_agent_and_removes_nothing() {
+        let f = mode_fixture(&[]).await;
+        f.node.replace_modes(vec![f.mode.clone()]).await;
+        start_runner(&f.node, &f.current).await;
+        let router = crate::router::Router::new(crate::app::routes(&f.node.config));
+        let halts = async |user: &str| {
+            router
+                .handle(
+                    &f.node,
+                    pirc_protocol::NodeHttpRequest {
+                        method: pirc_protocol::HttpMethod::Post,
+                        url: format!("/api/sessions/{}/halt", f.current),
+                        user: user.into(),
+                        payload: Some(json!({})),
+                        body_base64: None,
+                        content_type: None,
+                    },
+                )
+                .await
+                .status
+        };
+        assert_eq!(halts("mallory").await, 403);
+        assert!(runner_alive(&f.node, &f.current));
+        assert_eq!(halts("alice").await, 200);
+        assert!(!runner_alive(&f.node, &f.current));
+        // Asked for again when nothing runs, it is no error.
+        assert_eq!(halts("alice").await, 200);
+        let session = f.node.db.lock().get_session(&f.current).unwrap();
+        assert!(std::path::Path::new(&session.private_session_path).exists());
+        // Brought back from the trash, it works as before.
+        start_runner(&f.node, &f.current).await;
+    }
+
+    #[tokio::test]
     async fn a_link_drop_keeps_the_last_mode_catalog_and_running_runner() {
         use pirc_protocol::ModeId;
         let f = mode_fixture(&[]).await;

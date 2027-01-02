@@ -203,6 +203,7 @@ async fn outcome_failure_survives_a_new_manager_and_blocks_deletion() {
             "alice".into(),
             Arc::default(),
             false,
+            crate::app::WorkFolder::Keep,
         )
         .await
         .unwrap_err();

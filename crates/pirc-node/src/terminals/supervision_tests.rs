@@ -228,6 +228,7 @@ async fn saved_unresolved_terminal_is_never_settled_by_drain_or_deletion() {
             "alice".into(),
             Arc::default(),
             false,
+            crate::app::WorkFolder::Keep,
         )
         .await
         .unwrap_err();

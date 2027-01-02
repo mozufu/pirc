@@ -163,6 +163,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         delete("/api/sessions/:id", move |node, request| {
             delete_session(node, request, deletions.clone())
         }),
+        post("/api/sessions/:id/halt", halt_session),
         patch("/api/sessions/:id", rename_session),
         get("/api/sessions/:id/snapshot", snapshot),
         post("/api/sessions/:id/transcript", new_transcript),
@@ -689,8 +690,43 @@ async fn delete_session(
 ) -> ApiResult<Response> {
     let session_id = param(&request, "id").to_owned();
     let user = request.user.clone();
-    delete_owned_session(node, session_id, user, deletions, true).await?;
+    let folder = WorkFolder::asked(&request)?;
+    delete_owned_session(node, session_id, user, deletions, true, folder).await?;
     Ok(Response::empty(204))
+}
+
+/// What a deletion does with the folder of Work without a project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkFolder {
+    Keep,
+    Remove,
+}
+
+impl WorkFolder {
+    /// `?folder=remove`; it stays unless that is asked for.
+    pub(crate) fn asked(request: &Request) -> ApiResult<Self> {
+        match request.single_query("folder")? {
+            None | Some("keep") => Ok(Self::Keep),
+            Some("remove") => Ok(Self::Remove),
+            Some(_) => Err(ApiError::invalid_input()),
+        }
+    }
+}
+
+/// `POST /api/sessions/:id/halt`: everything that runs for the conversation
+/// ends, and nothing of it is removed. The Gateway asks for it when the
+/// conversation goes to the trash, and again whenever this node comes back.
+async fn halt_session(node: Node, request: Request) -> ApiResult<Response> {
+    strict(object(request.json())?, &[])?;
+    let session = node
+        .db
+        .lock()
+        .claim_session(param(&request, "id"), &request.user, true)?
+        .id;
+    node.runners.stop_session(&session).await?;
+    node.terminals.stop_live(&session).await?;
+    node.browser.close_session(&session).await?;
+    Ok(Response::json(json!({ "halted": true })))
 }
 /// Only creation cancellation calls this with `check_mode = false`: it can
 /// discard the Node-allocated private session, never the user's workspace.
@@ -700,6 +736,7 @@ pub(crate) async fn delete_owned_session(
     user: String,
     deletions: Arc<Deletions>,
     check_mode: bool,
+    folder: WorkFolder,
 ) -> ApiResult<()> {
     let (session, workspace) = {
         let db = node.db.lock();
@@ -734,6 +771,7 @@ pub(crate) async fn delete_owned_session(
                     session,
                     workspace,
                     deletions.clone(),
+                    folder,
                 ));
                 async move { handle.await.unwrap_or_else(|_| Err(ApiError::internal())) }
                     .boxed()
@@ -749,6 +787,7 @@ async fn finish_deletion(
     session: SessionRow,
     workspace: Workspace,
     deletions: Arc<Deletions>,
+    folder: WorkFolder,
 ) -> ApiResult<()> {
     // Removed on drop, so a panicking cleanup does not leave a finished
     // deletion that every retry would join (TS: `.finally(...)`).
@@ -756,7 +795,7 @@ async fn finish_deletion(
         deletions,
         session_id: session.id.clone(),
     };
-    remove_session(&node, &session, &workspace).await
+    remove_session(&node, &session, &workspace, folder).await
 }
 
 /// Removes a session's [`Deletions`] entry when dropped. The entry is
@@ -777,7 +816,12 @@ impl Drop for DeletionEntry {
     }
 }
 
-async fn remove_session(node: &Node, session: &SessionRow, workspace: &Workspace) -> ApiResult<()> {
+async fn remove_session(
+    node: &Node,
+    session: &SessionRow,
+    workspace: &Workspace,
+    folder: WorkFolder,
+) -> ApiResult<()> {
     node.runners.stop_session(&session.id).await?;
     node.terminals.dispose_session(&session.id).await?;
     // A pot session's temporary browser profile goes with its browser.
@@ -807,6 +851,11 @@ async fn remove_session(node: &Node, session: &SessionRow, workspace: &Workspace
             .delete_session(owner, session.id.clone())
             .await
             .map_err(|error| ApiError::new(409, "checkpoint_retained", error))?;
+    }
+    // While the conversation is still recorded: a folder that could not be
+    // removed is tried again with it.
+    if folder == WorkFolder::Remove {
+        crate::standalone::remove_folder(workspace).await?;
     }
     crate::session_creation::uploads::remove_session_files(node, &session.id)?;
     remove_tree(Path::new(&session.private_session_path))?;

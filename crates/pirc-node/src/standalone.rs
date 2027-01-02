@@ -202,6 +202,35 @@ fn make(folder: &Path) -> ApiResult<()> {
     }
 }
 
+/// Remove the folder of a conversation that is being deleted, with all that
+/// is in it. Only the folder that was made for it: where a link stands in
+/// its place, or its place now leads elsewhere, nothing is touched.
+pub(crate) async fn remove_folder(workspace: &Workspace) -> ApiResult<()> {
+    if !is(&workspace.id) {
+        return Ok(());
+    }
+    let folder = PathBuf::from(&workspace.canonical_path);
+    if std::fs::canonicalize(&folder).ok().as_ref() != Some(&folder) {
+        return Ok(());
+    }
+    let removed = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(folder))
+        .await
+        .map_err(|_| ApiError::internal())?;
+    match removed {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            crate::log::error_event("file_operation_failed", "removing a work folder failed")
+                .code(crate::log::io_code(&error))
+                .emit();
+            Err(ApiError::new(
+                409,
+                "work_folder_kept",
+                "The folder of this conversation could not be removed",
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The folder of `session` as the user reads it, when it was removed.
 pub fn gone(node: &Node, session: &crate::store::SessionRow) -> Option<String> {
     if !is(&session.workspace_id) {

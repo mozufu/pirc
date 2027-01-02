@@ -1,6 +1,6 @@
 //! Owner/operation cancellation, including a request that beats allocation.
 use super::*;
-use crate::app::Deletions;
+use crate::app::{Deletions, WorkFolder};
 use std::sync::Arc;
 
 #[derive(Debug, Serialize)]
@@ -112,6 +112,7 @@ async fn finish(
     owner: String,
     op: String,
     deletions: Arc<Deletions>,
+    folder: WorkFolder,
 ) -> ApiResult<Cancellation> {
     let original = {
         let db = node.db.lock();
@@ -126,6 +127,7 @@ async fn finish(
                 owner.clone(),
                 deletions,
                 false,
+                folder,
             )
             .await
         }
@@ -158,6 +160,7 @@ pub(crate) async fn cancel(
         .filter(|id| valid_id(id))
         .ok_or_else(ApiError::invalid_input)?
         .to_owned();
+    let folder = WorkFolder::asked(&request)?;
     let body: CancelInput = request.parse_body()?;
     let input = Input {
         operation_id: op.clone(),
@@ -169,7 +172,7 @@ pub(crate) async fn cancel(
         row
     } else {
         // Once the fence commits, client disconnect must not drop cleanup.
-        tokio::spawn(finish(node, request.user, op, deletions))
+        tokio::spawn(finish(node, request.user, op, deletions, folder))
             .await
             .map_err(|_| ApiError::internal())??
     };

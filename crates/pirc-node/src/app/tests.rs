@@ -1479,6 +1479,7 @@ async fn deleting_a_pot_session_leaves_the_other_browser_profiles() {
         "alice".into(),
         Arc::default(),
         true,
+        WorkFolder::Keep,
     )
     .await
     .unwrap();
