@@ -226,6 +226,23 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   goldens `apps/app/test/goldens/overlays_notifications_time_picker_375_{light,dark}.png` and CJK `overlays_notifications_time_picker_zh_375_light.png` /
   `overlays_notifications_time_picker_zh_375_dark.png`.
 
+## Picture editor (M13 ticket 30)
+
+`editPicture` (`apps/app/lib/src/composer/picture_editor.dart`) opens over the viewer of a
+waiting picture and is dark in both themes, like the viewer.
+
+- The bar has Cancel, Undo, Redo, Reset and Done; the title shows from 480 px on.
+- Below the picture: the options of the tool above a `Segmented` (Crop, Draw), from 720 px
+  on beside it. Both options take the same height, so the picture does not move when the
+  tool changes.
+- Crop: the frame stays and the picture moves and zooms under it, as in the editor of
+  pots. Corners and sides can be dragged (28 px reach), with a fixed shape only the
+  corners. The mask is `potCropOverlayColor`.
+- Draw: one finger, pen or mouse draws; two fingers, the wheel or the trackpad zoom up to
+  8 times. Six colours and three widths (3, 6 and 12 px on the screen). The colours belong
+  to the picture and not to the theme, so they are not tokens.
+- Golden images: `picture_editor_{375,700,1000,1300}_{light,dark}{,_zh}_{crop,draw}.png`.
+
 ## P0-2g Shared text selection toolbar
 
 - **Exact symbols/behavior:** `PircTextSelectionToolbar` and static `PircTextSelectionToolbar.labelFor(BuildContext, ContextMenuButtonItem)`

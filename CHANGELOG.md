@@ -15,6 +15,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Nothing you changed is lost by accident.** Leaving the settings of a pot, the limits, project checks, the name of this device, your profile or a group with changes asks whether to save or discard them, also when you close the browser tab.
 - **Settings → General** on Android chooses the refresh rate: the system's, 60 Hz or the highest. Android may still use another.
 - **Any colour for avatars.** After the given colours of a pot, a group and your own avatar stands a multicoloured one. It opens a picker, or takes a code such as `#5D7FDB`. Eyes and letters turn light or dark so that they stay readable. An older app shows the nearest given colour.
+- **Edit a picture before you send it.** Tap a waiting picture and choose **Edit**: crop it, turn it or draw on it. Only the edited picture is sent, without the place and camera data of the original, and **Restore original** brings that back until then.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed
