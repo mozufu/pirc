@@ -1334,11 +1334,11 @@ fn checks_catalogs_as_the_models_schema_does() {
     let language = |value: &str| {
         parse_models(&json!({ "questionLanguage": value }))
             .unwrap()
-            .question_language
+            .reply_language
     };
     assert_eq!(
         language("zh-Hant"),
-        Some(pirc_protocol::QuestionLanguage::TraditionalChinese)
+        Some(pirc_protocol::ReplyLanguage::TraditionalChinese)
     );
     assert_eq!(language("fr"), None);
 }

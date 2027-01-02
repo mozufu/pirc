@@ -258,10 +258,12 @@ fn features(app: &AppState) -> Map<String, Value> {
             // Version 1: the language agents ask questions in
             // (`GET|PUT /api/agent-preferences`). Version 2 adds
             // `compactionPercent` there, and a `PUT` may hold either field.
+            // Version 3: `replyLanguage` in place of `questionLanguage`, each
+            // user's own, with `appLanguage`.
             "agentPreferences": {
                 "supported": true,
                 "enabled": true,
-                "version": 2,
+                "version": 3,
             },
             // Version 1: a snapshot can say `transcriptMissing`, and
             // `POST /api/sessions/{id}/transcript` goes on without it. A node

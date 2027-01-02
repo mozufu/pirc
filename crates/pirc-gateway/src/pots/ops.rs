@@ -728,7 +728,13 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
     match op {
         Op::Context => {
             let conn = app.db.lock();
-            let answer = self::context(&conn, owner, &context.session.id, &app.config.timezone)?;
+            let mut answer =
+                self::context(&conn, owner, &context.session.id, &app.config.timezone)?;
+            answer["replyLanguage"] = json!(crate::agent_preferences::reply_language(
+                &conn,
+                &app.config.state_dir,
+                owner
+            )?);
             // A promoted note keeps the trust of the runs that wrote it:
             // placing it in the prompt brings that trust into the context.
             let pot_id = answer["pot"]["id"].as_str().unwrap_or_default();

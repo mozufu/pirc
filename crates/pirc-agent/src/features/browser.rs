@@ -8,7 +8,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use pirc_protocol::{QuestionLanguage, UserBlock};
+use pirc_protocol::{ReplyLanguage, UserBlock};
 use serde_json::{Map, Value, json};
 
 use super::web_search::feature_enabled;
@@ -47,10 +47,7 @@ type Tools = Vec<Rc<dyn Tool>>;
 
 /// The tools of a work session, and of a pot's own session; a handoff's
 /// reason is written in `language`.
-fn tool_sets(
-    lifetime: &Rc<RefCell<AbortController>>,
-    language: QuestionLanguage,
-) -> (Tools, Tools) {
+fn tool_sets(lifetime: &Rc<RefCell<AbortController>>, language: ReplyLanguage) -> (Tools, Tools) {
     let mut tools: Tools = Vec::new();
     let mut pot_tools: Tools = Vec::new();
     for (spec, kind) in browser_tools(language) {
@@ -107,7 +104,7 @@ impl Feature for BrowserFeature {
         if process_browser().is_some() && enabled(agent) {
             let (tools, pot_tools) = self
                 .tools
-                .get_or_init(|| tool_sets(&self.lifetime, agent.config().question_language()));
+                .get_or_init(|| tool_sets(&self.lifetime, agent.config().reply_language()));
             if agent.config().mode().pot {
                 pot_tools.clone()
             } else {
@@ -353,7 +350,7 @@ enum Kind {
 }
 
 /// The tool definitions, in TS order.
-fn browser_tools(language: QuestionLanguage) -> Vec<(ToolSpec, Kind)> {
+fn browser_tools(language: ReplyLanguage) -> Vec<(ToolSpec, Kind)> {
     let tab = obj(
         vec![
             ("index", int(None)),
@@ -1009,7 +1006,7 @@ fn pot_page_args(kind: Kind, args: &mut Map<String, Value>) {
 
 #[cfg(test)]
 pub(crate) fn registered_tool_names() -> Vec<String> {
-    browser_tools(QuestionLanguage::default())
+    browser_tools(ReplyLanguage::default())
         .into_iter()
         .map(|(spec, _)| spec.name.to_owned())
         .collect()
@@ -1024,7 +1021,7 @@ mod tests {
     #[test]
     fn only_a_pots_page_tools_take_a_reason() {
         let lifetime = Rc::new(RefCell::new(AbortController::new()));
-        let (work, pot) = tool_sets(&lifetime, QuestionLanguage::default());
+        let (work, pot) = tool_sets(&lifetime, ReplyLanguage::default());
         let required = |tool: &Rc<dyn Tool>| {
             tool.parameters()
                 .get("required")
@@ -1049,7 +1046,7 @@ mod tests {
                 work.name()
             );
         }
-        let fetch = browser_tools(QuestionLanguage::default())
+        let fetch = browser_tools(ReplyLanguage::default())
             .into_iter()
             .find(|(spec, _)| spec.name == "web_fetch")
             .unwrap()
@@ -1068,11 +1065,11 @@ mod tests {
         let lifetime = Rc::new(RefCell::new(AbortController::new()));
         for (language, phrase) in [
             (
-                QuestionLanguage::Conversation,
+                ReplyLanguage::Conversation,
                 "the language of the conversation",
             ),
-            (QuestionLanguage::TraditionalChinese, "Traditional Chinese"),
-            (QuestionLanguage::English, "English"),
+            (ReplyLanguage::TraditionalChinese, "Traditional Chinese"),
+            (ReplyLanguage::English, "English"),
         ] {
             let (work, pot) = tool_sets(&lifetime, language);
             for tools in [work, pot] {

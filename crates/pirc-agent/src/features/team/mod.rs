@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
-use pirc_protocol::{Message, QuestionLanguage, UserBlock};
+use pirc_protocol::{Message, ReplyLanguage, UserBlock};
 use serde_json::{Map, Value, json};
 
 use self::broker::{Defaults, Json, SubagentResult, Team, TeamOptions, user_question};
@@ -894,7 +894,7 @@ impl TeamTool {
         };
         Rc::new(Self {
             name,
-            description: description(name, agent.config().question_language()),
+            description: description(name, agent.config().reply_language()),
             parameters,
             result_schema: result_schema(name),
             kind,
@@ -1091,7 +1091,7 @@ pub(crate) fn reporting_feature() -> (Rc<dyn Feature>, impl Fn(&Rc<Agent>, Value
 
 /// A team tool's description; a question to the user is written in
 /// `language`.
-fn description(name: &str, language: QuestionLanguage) -> String {
+fn description(name: &str, language: ReplyLanguage) -> String {
     let language = PromptVar::Text(question_language(language));
     prompts::tool_prompt(name, &[("language", language)])
         .expect("a tool description and its values")

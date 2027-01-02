@@ -203,6 +203,10 @@ pub fn identity_section(context: &Value) -> Result<PromptSection, String> {
         "\n\n## How long you answer\n\n{}",
         answer_length(&text(pot, "answerLength"))
     ));
+    let language = pirc_protocol::ReplyLanguage::named(&text(context, "replyLanguage"));
+    if let Some(text) = crate::tools::prompts::reply_language_prompt(language.unwrap_or_default()) {
+        out.push_str(&format!("\n\n## Language\n\n{text}"));
+    }
     let permissions = text(pot, "permissions");
     if !permissions.is_empty() {
         out.push_str(&format!("\n\n## What you may do\n\n{permissions}"));
@@ -405,6 +409,21 @@ mod tests {
         let bare =
             identity_section(&json!({ "pot": { "name": "Bare" }, "confirmedNotes": [] })).unwrap();
         assert!(bare.text.ends_with(answer_length("short")), "{}", bare.text);
+    }
+
+    #[test]
+    fn the_language_of_the_user_is_asked_for_in_each_round() {
+        let asked = |language: Value| {
+            let context = json!({ "pot": { "name": "Tester" }, "replyLanguage": language });
+            identity_section(&context).unwrap().text
+        };
+        assert!(asked(json!("zh-Hant")).contains(
+            "## Language\n\nWrite to the user in Traditional Chinese, as written in Taiwan,"
+        ));
+        assert!(asked(json!("en")).contains("Write to the user in English,"));
+        for none in [json!("conversation"), json!("fr"), json!(null)] {
+            assert!(!asked(none).contains("## Language"));
+        }
     }
 
     #[test]

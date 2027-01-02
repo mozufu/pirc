@@ -1787,7 +1787,7 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
     if let Some(lease) = &runner.persistence {
         configure.insert("persistence".into(), json!(lease.config));
     }
-    let mut models = node.models.current();
+    let mut models = node.models.for_user(session.owner_user.as_deref());
     models.inference = runner.inference.as_ref().map(|lease| lease.config.clone());
     configure.insert(
         "models".into(),

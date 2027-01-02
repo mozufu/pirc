@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use pirc_protocol::QuestionLanguage;
+use pirc_protocol::ReplyLanguage;
 use serde_json::{Map, Value, json};
 
 use crate::LocalBoxFuture;
@@ -434,7 +434,7 @@ pub fn feature() -> Rc<dyn Feature> {
 }
 
 /// The definition of `ask_user_question`, asking in `language`.
-fn spec(language: QuestionLanguage) -> ToolSpec {
+fn spec(language: ReplyLanguage) -> ToolSpec {
     ToolSpec::with_values(
         "ask_user_question",
         &[("language", PromptVar::Text(question_language(language)))],
@@ -455,7 +455,7 @@ impl Feature for AskQuestionFeature {
 
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         vec![Rc::new(AskQuestionTool {
-            spec: spec(agent.config().question_language()),
+            spec: spec(agent.config().reply_language()),
             lifetime: self.lifetime.clone(),
         })]
     }

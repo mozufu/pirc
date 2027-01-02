@@ -1311,7 +1311,8 @@ fn merge(baseline: &Models, state: &DiskState, chatgpt_api: &str) -> Models {
         providers,
         default_model,
         inference: None,
-        question_language: None,
+        reply_language: None,
+        reply_languages: Default::default(),
         compaction_percent: None,
     }
 }

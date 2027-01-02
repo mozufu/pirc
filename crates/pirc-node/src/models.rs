@@ -28,7 +28,8 @@ impl ModelStore {
                 providers: IndexMap::new(),
                 default_model: None,
                 inference: None,
-                question_language: None,
+                reply_language: None,
+                reply_languages: Default::default(),
                 compaction_percent: None,
             }),
         }
@@ -39,6 +40,12 @@ impl ModelStore {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// The catalog for an agent that works for `user`, with their language
+    /// and without that of the others.
+    pub fn for_user(&self, user: Option<&str>) -> Models {
+        self.current().for_user(user)
     }
 
     /// The node's own inference endpoint, once its socket listens.
@@ -73,6 +80,35 @@ impl ModelStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pirc_protocol::ReplyLanguage;
+
+    #[test]
+    fn an_agent_gets_the_language_of_its_user_alone() {
+        let store = ModelStore::new();
+        let set = |models: serde_json::Value| {
+            store.set(serde_json::from_value(models).unwrap(), None);
+        };
+        let of = |user: Option<&str>| {
+            let models = store.for_user(user);
+            assert!(models.reply_languages.is_empty(), "nobody else's");
+            models.reply_language
+        };
+        set(serde_json::json!({
+            "replyLanguages": { "alice": "zh-Hant", "bob": "en", "carol": "fr" }
+        }));
+        assert_eq!(of(Some("alice")), Some(ReplyLanguage::TraditionalChinese));
+        assert_eq!(of(Some("bob")), Some(ReplyLanguage::English));
+        // A language this build does not know is none, as is no choice.
+        assert_eq!(
+            (of(Some("carol")), of(Some("dave")), of(None)),
+            (None, None, None)
+        );
+        // A Gateway from before the languages of each user sends one for all.
+        set(serde_json::json!({ "questionLanguage": "en" }));
+        assert_eq!(of(Some("dave")), Some(ReplyLanguage::English));
+        set(serde_json::json!({}));
+        assert_eq!(of(Some("alice")), None);
+    }
 
     #[test]
     fn keeps_the_node_inference() {
@@ -89,7 +125,8 @@ mod tests {
                 socket_path: "/other".into(),
                 token: "x".into(),
             }),
-            question_language: None,
+            reply_language: None,
+            reply_languages: Default::default(),
             compaction_percent: None,
         };
         gateway.default_model = None;

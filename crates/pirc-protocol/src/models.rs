@@ -19,15 +19,25 @@ pub struct Models {
     /// The node's local inference socket, added for its agents only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference: Option<InferenceConfig>,
-    /// The owner's choice of the language agents ask questions in, sent
-    /// with the catalog so an agent has it when it starts. Absent for the
-    /// default, and from a gateway without the setting.
+    /// The language an agent writes to its user in, given with the catalog so
+    /// it has it when it starts. Absent for the default, and from a gateway
+    /// without the setting. The name on the wire is from when the setting was
+    /// for questions only; a node reads [`Models::reply_languages`] first.
     #[serde(
         default,
+        rename = "questionLanguage",
         skip_serializing_if = "Option::is_none",
         deserialize_with = "known_language"
     )]
-    pub question_language: Option<QuestionLanguage>,
+    pub reply_language: Option<ReplyLanguage>,
+    /// The same for each user the gateway serves who has one: a node gives
+    /// each agent that of the user it works for ([`Models::for_user`]).
+    #[serde(
+        default,
+        skip_serializing_if = "IndexMap::is_empty",
+        deserialize_with = "known_languages"
+    )]
+    pub reply_languages: IndexMap<String, ReplyLanguage>,
     /// The owner's choice of how full a model's context window gets before a
     /// conversation is compacted, in percent. Absent when the owner has chosen
     /// none, and from a gateway without the setting: each model then has its
@@ -58,10 +68,11 @@ fn whole_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?.and_then(|value| value.as_u64()))
 }
 
-/// The language agents ask the owner questions in.
+/// The language agents write to the user in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum QuestionLanguage {
-    /// The language of the conversation.
+pub enum ReplyLanguage {
+    /// The language of the conversation: the user's app has not said which
+    /// language it is shown in.
     #[default]
     #[serde(rename = "conversation")]
     Conversation,
@@ -75,11 +86,28 @@ pub enum QuestionLanguage {
 /// not as a broken catalog.
 fn known_language<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<QuestionLanguage>, D::Error> {
+) -> Result<Option<ReplyLanguage>, D::Error> {
     let value = Option::<String>::deserialize(deserializer)?;
-    Ok(value.and_then(|value| {
-        QuestionLanguage::deserialize(StrDeserializer::<serde::de::value::Error>::new(&value)).ok()
-    }))
+    Ok(value.and_then(|value| ReplyLanguage::named(&value)))
+}
+
+/// As [`known_language`], for each user.
+fn known_languages<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<IndexMap<String, ReplyLanguage>, D::Error> {
+    let languages = Option::<IndexMap<String, String>>::deserialize(deserializer)?;
+    Ok(languages
+        .into_iter()
+        .flatten()
+        .filter_map(|(user, language)| Some((user, ReplyLanguage::named(&language)?)))
+        .collect())
+}
+
+impl ReplyLanguage {
+    /// The language with this name, if this build knows it.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::deserialize(StrDeserializer::<serde::de::value::Error>::new(name)).ok()
+    }
 }
 
 /// The provider ID of the Claude subscription sign-in pirc no longer offers.
@@ -90,6 +118,17 @@ pub const REMOVED_SIGN_IN_PROVIDER: &str = "oauth:anthropic";
 pub const REMOVED_SIGN_IN_MESSAGE: &str = "Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model in the model picker or in Settings.";
 
 impl Models {
+    /// What an agent of `user` starts with: the language of that user, and
+    /// nobody else's.
+    pub fn for_user(mut self, user: Option<&str>) -> Self {
+        let languages = std::mem::take(&mut self.reply_languages);
+        // A gateway before the languages of each user sends one for all.
+        if !languages.is_empty() {
+            self.reply_language = user.and_then(|user| languages.get(user)).copied();
+        }
+        self
+    }
+
     /// Whether `provider` is the removed sign-in. A provider a models file
     /// defines under the same ID is an ordinary backend and still served.
     pub fn removed_sign_in(&self, provider: &str) -> bool {

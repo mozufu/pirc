@@ -98,7 +98,7 @@ impl InferenceServer {
             Arc::new(move || {
                 models
                     .upgrade()
-                    .map(|node| node.models.current())
+                    .map(|node| node.models.for_user(None))
                     .unwrap_or_else(|| crate::models::ModelStore::new().current())
             }),
             Duration::from_millis(INFERENCE_TIMEOUT_MS),

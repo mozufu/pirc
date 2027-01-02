@@ -301,7 +301,8 @@ pub fn load_models_file(
         providers: resolved,
         default_model,
         inference: None,
-        question_language: None,
+        reply_language: None,
+        reply_languages: Default::default(),
         compaction_percent: None,
     }))
 }
@@ -412,7 +413,8 @@ pub fn public_models(models: &Models) -> Models {
         providers,
         default_model: models.default_model.clone(),
         inference: None,
-        question_language: None,
+        reply_language: None,
+        reply_languages: Default::default(),
         compaction_percent: None,
     }
 }

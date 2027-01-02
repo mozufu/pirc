@@ -5,7 +5,7 @@
 //! its text only when the flag is true. A missing value is an error, so a
 //! prompt and its caller cannot drift apart silently.
 
-use pirc_protocol::QuestionLanguage;
+use pirc_protocol::ReplyLanguage;
 
 macro_rules! prompts {
     ($($name:ident),* $(,)?) => {
@@ -117,12 +117,27 @@ pub enum PromptVar<'a> {
 
 /// How a description names the language to ask the user in: it completes
 /// "in …".
-pub fn question_language(language: QuestionLanguage) -> &'static str {
+pub fn question_language(language: ReplyLanguage) -> &'static str {
     match language {
-        QuestionLanguage::Conversation => "the language of the conversation",
-        QuestionLanguage::TraditionalChinese => "Traditional Chinese",
-        QuestionLanguage::English => "English",
+        ReplyLanguage::Conversation => "the language of the conversation",
+        ReplyLanguage::TraditionalChinese => "Traditional Chinese",
+        ReplyLanguage::English => "English",
     }
+}
+
+/// What the system prompt says on the language to write to the user in;
+/// `None` when it is that of the conversation, which needs no word.
+pub fn reply_language_prompt(language: ReplyLanguage) -> Option<String> {
+    let name = match language {
+        ReplyLanguage::Conversation => return None,
+        ReplyLanguage::TraditionalChinese => "Traditional Chinese, as written in Taiwan",
+        ReplyLanguage::English => "English",
+    };
+    Some(format!(
+        "Write to the user in {name}, whatever language your instructions, tools and sources are \
+         in. When the user writes in another language or asks for one, use that. Code, commands, \
+         commit messages and existing files keep the language they have."
+    ))
 }
 
 /// The tools that have a description file (`TOOL_PROMPT_NAMES`).

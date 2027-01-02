@@ -631,6 +631,42 @@ fn default_mode_sections_reproduce_legacy_prompts_exactly() {
 }
 
 #[test]
+fn work_is_told_the_language_of_the_user_and_a_pot_hears_it_elsewhere() {
+    use pirc_protocol::ReplyLanguage;
+    let setup = workspace_with(json!({}));
+    let with = |language: Option<ReplyLanguage>, mode: &Mode| {
+        let models = Models {
+            reply_language: language,
+            ..serde_json::from_value(json!({})).unwrap()
+        };
+        let mode = serde_json::to_string(mode).unwrap();
+        let env = |name: &str| match name {
+            "PIRC_MODE" => Some(mode.clone()),
+            "PIRC_CONFIG_DIR" => Some(text(&setup.config_dir)),
+            _ => None,
+        };
+        let config = load_agent_config(&text(&setup.workspace), models, &env).unwrap();
+        let told = config.system_prompt.iter().find(|s| s.id == "language");
+        (told.map(|s| s.text.clone()), config.reply_language())
+    };
+    let work = pirc_protocol::mode::default_work();
+    let (told, language) = with(Some(ReplyLanguage::TraditionalChinese), &work);
+    assert!(
+        told.unwrap()
+            .starts_with("Write to the user in Traditional Chinese, as written in Taiwan,")
+    );
+    assert_eq!(language, ReplyLanguage::TraditionalChinese);
+    // Without a language the prompt is as it was.
+    assert_eq!(with(None, &work), (None, ReplyLanguage::Conversation));
+    let mut pot = work;
+    pot.pot = true;
+    assert_eq!(
+        with(Some(ReplyLanguage::English), &pot),
+        (None, ReplyLanguage::Conversation)
+    );
+}
+
+#[test]
 fn renders_mode_sections_in_order_without_reading_unselected_files() {
     let setup = workspace_with(json!({}));
     let mut mode = pirc_protocol::mode::default_work();

@@ -689,7 +689,7 @@ impl ScriptedRun {
         mut config: AgentConfig,
         extra_emit: Option<crate::rpc::Write>,
     ) -> Rc<Agent> {
-        let language = config.models.question_language;
+        let language = config.models.reply_language;
         let models: Vec<Value> = self
             .model_ids
             .iter()
@@ -702,7 +702,7 @@ impl ScriptedRun {
             "defaultModel": {"provider": "fake", "id": default_model}
         }))
         .unwrap();
-        config.models.question_language = language;
+        config.models.reply_language = language;
         let weak: Rc<RefCell<Weak<Agent>>> = Rc::default();
         let ended = self.ended.clone();
         let emitter = weak.clone();
@@ -1452,14 +1452,14 @@ fn cap_agent(
 ) -> (Rc<Agent>, Rc<CapStream>) {
     let stream = Rc::new(CapStream::default());
     let mut config = crate::tools::testing::config(&dir.display().to_string(), features);
-    let language = config.models.question_language;
+    let language = config.models.reply_language;
     config.models = serde_json::from_value(json!({
         "providers": {"fake": {"api": "openai-completions", "baseUrl": "https://example.test",
             "models": [{"id": "main", "contextWindow": window, "maxTokens": model_cap}]}},
         "defaultModel": {"provider": "fake", "id": "main"}
     }))
     .unwrap();
-    config.models.question_language = language;
+    config.models.reply_language = language;
     let workspace = config.workspace.clone();
     let agent = Agent::new(AgentOptions {
         store: SessionStore::open(dir.join("session"), &workspace).unwrap(),
@@ -2104,20 +2104,20 @@ async fn a_tool_boundary_stop_keeps_queued_messages() {
 /// The language is the one the agent started with, from its configure line.
 #[tokio::test]
 async fn ask_user_question_names_the_language_the_agent_started_with() {
-    use pirc_protocol::QuestionLanguage;
+    use pirc_protocol::ReplyLanguage;
 
     for (language, phrase) in [
         (None, "in the language of the conversation unless"),
         (
-            Some(QuestionLanguage::TraditionalChinese),
+            Some(ReplyLanguage::TraditionalChinese),
             "in Traditional Chinese unless",
         ),
-        (Some(QuestionLanguage::English), "in English unless"),
+        (Some(ReplyLanguage::English), "in English unless"),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut config =
             crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
-        config.models.question_language = language;
+        config.models.reply_language = language;
         let mut run = ScriptedRun::new(Vec::new());
         run.features = vec![crate::features::ask_question::feature()];
         tokio::task::LocalSet::new()

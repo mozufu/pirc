@@ -1230,9 +1230,12 @@ fn next_agent_settings(
             node.env.get(name).map(str::to_owned)
         }
     };
-    let config =
-        pirc_agent::config::load_agent_config(&root.to_string_lossy(), node.models.current(), &env)
-            .ok()?;
+    let config = pirc_agent::config::load_agent_config(
+        &root.to_string_lossy(),
+        node.models.for_user(session.owner_user.as_deref()),
+        &env,
+    )
+    .ok()?;
     if let Some(program) = crate::external::External::of_branch(branch) {
         // "Ask" unless the user chose full access here.
         let chosen = pirc_agent::auto_mode::recorded_approval_mode(branch)

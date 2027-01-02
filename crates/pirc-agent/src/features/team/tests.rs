@@ -954,7 +954,7 @@ fn keeps_a_task_board() {
 fn a_question_to_the_user_is_asked_in_the_owners_language() {
     let described = |language| description("agent_ask", language);
     assert!(
-        described(pirc_protocol::QuestionLanguage::TraditionalChinese)
+        described(pirc_protocol::ReplyLanguage::TraditionalChinese)
             .contains("Write a question to the user in Traditional Chinese unless")
     );
     assert!(
@@ -964,6 +964,6 @@ fn a_question_to_the_user_is_asked_in_the_owners_language() {
     // The other team tools take no language.
     assert_eq!(
         description("agent_send", Default::default()),
-        description("agent_send", pirc_protocol::QuestionLanguage::English)
+        description("agent_send", pirc_protocol::ReplyLanguage::English)
     );
 }

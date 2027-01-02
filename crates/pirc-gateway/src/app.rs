@@ -293,8 +293,7 @@ impl App {
     pub fn public_models(&self) -> Value {
         let mut models = pirc_providers::public_models(&self.models());
         let preferences = crate::agent_preferences::read(&self.config.state_dir);
-        let language = preferences.question_language;
-        models.question_language = (language != Default::default()).then_some(language);
+        (models.reply_languages, models.reply_language) = crate::agent_preferences::languages(self);
         models.compaction_percent = preferences.compaction_percent;
         serde_json::to_value(models).unwrap_or_default()
     }
@@ -413,7 +412,8 @@ pub fn empty_models() -> Models {
         providers: Default::default(),
         default_model: None,
         inference: None,
-        question_language: None,
+        reply_language: None,
+        reply_languages: Default::default(),
         compaction_percent: None,
     }
 }

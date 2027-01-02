@@ -117,6 +117,21 @@ fn repository_instructions_are_fenced_and_never_followed_elsewhere() {
 }
 
 #[test]
+fn the_language_of_the_user_comes_before_the_repository_and_is_not_part_of_it() {
+    use crate::external::with_language;
+    use pirc_protocol::ReplyLanguage::{Conversation, TraditionalChinese};
+    let files = || Some("The following files are from the repository.".to_owned());
+    assert_eq!(with_language(Conversation, None), None);
+    assert_eq!(with_language(Conversation, files()), files());
+    let alone = with_language(TraditionalChinese, None).unwrap();
+    assert!(alone.starts_with("Write to the user in Traditional Chinese"));
+    assert_eq!(
+        with_language(TraditionalChinese, files()).unwrap(),
+        format!("{alone}\n\n{}", files().unwrap())
+    );
+}
+
+#[test]
 fn history_says_which_conversations_run_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().display().to_string();

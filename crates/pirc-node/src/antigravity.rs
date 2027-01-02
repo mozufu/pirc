@@ -19,6 +19,7 @@ use pirc_agent::antigravity as adapter;
 use pirc_agent::antigravity::{home as agy_home, launch as agy_launch, project};
 use pirc_config::Env;
 use pirc_config::env_allowlist::without_secrets;
+use pirc_protocol::ReplyLanguage;
 use pirc_protocol::antigravity::{NodeState, NodeStatus};
 use pirc_protocol::mode::Mode;
 use serde_json::json;
@@ -195,7 +196,12 @@ fn uncovered(root: &Path, linux: bool) -> Option<PathBuf> {
 /// Prepare what the runner of an Antigravity conversation needs: the
 /// repository's instructions, under the session's directory (which its
 /// sandbox cannot write), the program's home and what the adapter is told.
-pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch> {
+pub fn launch(
+    node: &Node,
+    session_dir: &Path,
+    root: &Path,
+    language: ReplyLanguage,
+) -> ApiResult<Launch> {
     let program =
         program(&node.env).ok_or_else(|| invalid("Antigravity is not installed on this node"))?;
     let root = root
@@ -235,7 +241,7 @@ pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch>
         ),
     ];
     let path = files.join(INSTRUCTIONS_FILE);
-    match external::instructions(&root, &["AGENTS.md"]) {
+    match external::with_language(language, external::instructions(&root, &["AGENTS.md"])) {
         Some(instructions) => {
             write_private(&files, INSTRUCTIONS_FILE, &instructions).map_err(failed)?;
             env.push((adapter::INSTRUCTIONS_ENV.to_owned(), text(&path)));

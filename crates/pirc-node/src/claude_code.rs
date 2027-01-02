@@ -22,6 +22,7 @@ use std::time::Duration;
 use pirc_agent::claude_code as adapter;
 use pirc_config::Env;
 use pirc_config::env_allowlist::without_secrets;
+use pirc_protocol::ReplyLanguage;
 use pirc_protocol::claude_code::{NodeState, NodeStatus};
 use pirc_protocol::mode::Mode;
 use serde_json::json;
@@ -161,7 +162,12 @@ pub fn choose(node: &Node, session_id: &str) -> ApiResult<()> {
 /// Prepare what the runner of a Claude Code conversation needs: the files
 /// Claude Code reads, under the session's directory (which its sandbox
 /// cannot write), and what the adapter is told.
-pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch> {
+pub fn launch(
+    node: &Node,
+    session_dir: &Path,
+    root: &Path,
+    language: ReplyLanguage,
+) -> ApiResult<Launch> {
     let program =
         program(&node.env).ok_or_else(|| invalid("Claude Code is not installed on this node"))?;
     let (config, moved) = config_dir(node)?;
@@ -180,7 +186,7 @@ pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch>
         let settings = adapter::settings(moved.as_deref());
         write_private(&files, adapter::SETTINGS_FILE, &settings.to_string())?;
         let path = files.join(adapter::INSTRUCTIONS_FILE);
-        match instructions(root) {
+        match external::with_language(language, instructions(root)) {
             Some(text) => write_private(&files, adapter::INSTRUCTIONS_FILE, &text),
             None => match std::fs::remove_file(path) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),

@@ -13,6 +13,7 @@ use nix::fcntl::OFlag;
 use pirc_agent::session_store::{EntryData, SessionEntry, SessionStore, read_session_branch};
 use pirc_agent::socket_stdio::SocketStdio;
 use pirc_config::Env;
+use pirc_protocol::ReplyLanguage;
 use pirc_protocol::mode::Mode;
 use serde::de::DeserializeOwned;
 
@@ -233,6 +234,16 @@ pub fn instructions(root: &Path, names: &[&str]) -> Option<String> {
             files.join("\n\n")
         )
     })
+}
+
+/// What the program is told beside the user's messages: the language to write
+/// in, which is the user's word, before the files of the repository.
+pub fn with_language(language: ReplyLanguage, files: Option<String>) -> Option<String> {
+    let told = pirc_agent::tools::prompts::reply_language_prompt(language);
+    match (told, files) {
+        (Some(told), Some(files)) => Some(format!("{told}\n\n{files}")),
+        (told, files) => told.or(files),
+    }
 }
 
 /// Replace `<dir>/<name>` with `text`, private to the node's account.

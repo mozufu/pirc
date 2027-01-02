@@ -12,7 +12,7 @@ use indexmap::IndexMap;
 use pirc_policy::PathPolicy;
 use pirc_protocol::mode::PromptSection as ModePromptSection;
 use pirc_protocol::{
-    COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN, Mode, ModelRef, Models, QuestionLanguage,
+    COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN, Mode, ModelRef, Models, ReplyLanguage,
     ThinkingLevel,
 };
 use serde_json::{Map, Value, json};
@@ -735,7 +735,18 @@ pub fn load_agent_config(
         },
         None => pirc_policy::default_path_policy(&writable, &js::home_dir()),
     };
-    let system_prompt = mode_prompt_sections(&mode, &config_dir, workspace, &project_dir)?;
+    let mut system_prompt = mode_prompt_sections(&mode, &config_dir, workspace, &project_dir)?;
+    // A pot hears the language from its Gateway before each round.
+    let language =
+        crate::tools::prompts::reply_language_prompt(models.reply_language.unwrap_or_default());
+    if let Some(text) = language.filter(|_| !mode.pot) {
+        system_prompt.push(PromptSection::new(
+            "language",
+            "Reply language",
+            "settings",
+            text,
+        ));
+    }
     let default_model = project
         .default_model
         .clone()
@@ -869,10 +880,14 @@ impl AgentConfig {
         &self.mode
     }
 
-    /// The language to ask the user in, as the owner had it when this agent
-    /// started.
-    pub fn question_language(&self) -> QuestionLanguage {
-        self.models.question_language.unwrap_or_default()
+    /// The language to write to the user in, as the user had it when this
+    /// agent started. A pot hears it before each round instead, so what it
+    /// started with does not count.
+    pub fn reply_language(&self) -> ReplyLanguage {
+        if self.mode.pot {
+            return ReplyLanguage::default();
+        }
+        self.models.reply_language.unwrap_or_default()
     }
 
     /// How full a model's context window gets before the conversation is

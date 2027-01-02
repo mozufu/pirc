@@ -1879,16 +1879,23 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             _ => None,
         };
         crate::private_dir::make_project_dir(&root);
+        let language = node
+            .models
+            .for_user(session.owner_user.as_deref())
+            .reply_language
+            .unwrap_or_default();
         let launch = match external {
             Some(External::ClaudeCode) => Some(Launch::Claude(crate::claude_code::launch(
                 node,
                 Path::new(&session.private_session_path),
                 &root,
+                language,
             )?)),
             Some(External::Antigravity) => Some(Launch::Antigravity(crate::antigravity::launch(
                 node,
                 Path::new(&session.private_session_path),
                 &root,
+                language,
             )?)),
             None => None,
         };

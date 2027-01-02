@@ -278,7 +278,8 @@ pub fn record_test(app: &AppState, owner: &str, tested: &pirc_providers::backend
         default_model: None,
         inference: None,
         compaction_percent: None,
-        question_language: None,
+        reply_language: None,
+        reply_languages: Default::default(),
     };
     let terms = Terms {
         pricing: pricing_in(&models, &tested.provider_id, &tested.tried.request.model_id),
