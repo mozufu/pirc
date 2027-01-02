@@ -144,6 +144,14 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a stop also meets the user's messages that wait in the
+            // thread. They are not sent: their replies are `stopped`, say
+            // `notSent`, stay listed and can be taken back.
+            "messageNotSent": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: a message of `GET /api/threads/{id}/messages` (and
             // of a pot's `sent` view) carries `handovers`, the confirmed
             // handovers made from it, when there are any

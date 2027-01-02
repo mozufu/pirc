@@ -27,7 +27,7 @@ async fn a_message_lost_on_the_link_can_be_stopped_after_a_crash() {
     world.crash_with_the_node_out().await;
     world.stop_newest().await;
     world.relay.reopen();
-    world.sees("You stopped Tester's reply.").await;
+    world.newest_is_not_sent().await;
 
     world.say("NEXT-MARKER").await;
     world.sees("default reply").await;
@@ -37,7 +37,7 @@ async fn a_message_lost_on_the_link_can_be_stopped_after_a_crash() {
 }
 
 /// The Gateway stopped while the pot's first session was being made: Stop
-/// ends the reply, and the next message is answered in the session made then.
+/// leaves the message as not sent, and the next message is answered in the session made then.
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_while_the_session_is_made_does_not_stick_or_make_two() {
@@ -50,7 +50,7 @@ async fn a_crash_while_the_session_is_made_does_not_stick_or_make_two() {
     world.crash_with_the_node_out().await;
     world.stop_newest().await;
     world.relay.reopen();
-    world.sees("You stopped Tester's reply.").await;
+    world.newest_is_not_sent().await;
 
     world.say("NEXT-MARKER").await;
     world.sees("default reply").await;

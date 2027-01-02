@@ -347,6 +347,30 @@ impl World {
             .clone()
     }
 
+    /// Wait until the stopped reply says that the pot never had the message
+    /// (P82). No message about a stop stands in the chat then.
+    pub async fn newest_is_not_sent(&self) {
+        let deadline = Instant::now() + Duration::from_secs(45);
+        loop {
+            let replies = self.replies().await;
+            let newest = replies.last().expect("a reply");
+            if newest["phase"] == "stopped" && newest["notSent"] == true {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "never marked as not sent: {replies:?}\n{}",
+                self.cluster.gateway_log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let messages = self.messages().await;
+        assert!(
+            !messages.iter().any(|m| m.contains("You stopped")),
+            "{messages:?}"
+        );
+    }
+
     /// Press Stop on the newest reply.
     pub async fn stop_newest(&self) {
         let reply = self.replies().await.pop().expect("a reply");

@@ -1200,7 +1200,7 @@ fn save_user_post(
 }
 
 /// Take back the user's message from every pot that has not got it: their
-/// waiting wakes go, and the message too when no pot had it.
+/// waiting wakes, and those a stop left not sent, go, and the message too when no pot had it.
 pub fn take_back(
     conn: &Connection,
     owner: &str,
@@ -1220,8 +1220,9 @@ pub fn take_back(
     }
     crate::db::atomic(conn, |conn| {
         let taken = conn.execute(
-            "DELETE FROM pot_wakes WHERE thread_id=?1 AND owner_user=?2 AND state='queued'
-               AND json_extract(details_json,'$.joined') IS NULL
+            "DELETE FROM pot_wakes WHERE thread_id=?1 AND owner_user=?2
+               AND ((state='queued' AND json_extract(details_json,'$.joined') IS NULL)
+                 OR (state='settled' AND json_extract(details_json,'$.notSent')))
                AND json_extract(details_json,'$.messageId')=?3",
             [thread_id, owner, message_id],
         )?;

@@ -93,6 +93,10 @@ pub struct Reply {
     /// The pot asked the user something and waits for the answer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asking: bool,
+    /// A stop met its message before the pot had it (P82). It is not sent by
+    /// itself and can be taken back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_sent: bool,
     /// Still queued (not being sent).
     #[serde(skip)]
     queued: bool,
@@ -113,6 +117,7 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         && r.get_ref(12)?.data_type() == rusqlite::types::Type::Null;
     let details = serde_json::from_str::<Value>(&details).unwrap_or_default();
     let joining = state == "queued" && !details["joined"].is_null();
+    let phase_not_sent = phase == "stopped" && details["notSent"] == true;
     let reason = match phase.as_str() {
         "failed" | "refused" => error
             .map(|text| text.trim().chars().take(REASON_MAX).collect::<String>())
@@ -140,19 +145,22 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         joined: joining || (open && !details["joinedTo"].is_null()),
         busy_elsewhere: false,
         asking: false,
+        not_sent: phase_not_sent,
         queued: state == "queued" && !joining,
         id,
     })
 }
 
-/// The thread's open and recently settled replies, oldest first, within the
-/// owner's read scope: a thread of another account is not found.
+/// The thread's open and recently settled replies and those whose message was
+/// not sent, oldest first, within the owner's read scope: a thread of another
+/// account is not found.
 pub fn list(conn: &Connection, owner: &str, thread_id: &str, now: i64) -> ApiResult<Vec<Reply>> {
     threads::get(conn, owner, thread_id)?;
     let mut replies: Vec<Reply> = conn
         .prepare(&format!(
             "{SELECT} WHERE thread_id=?1 AND owner_user=?2 AND source IN {MESSAGE_SOURCES}
-               AND (state IN {OPEN_STATES} OR settled_at>=?3)
+               AND (state IN {OPEN_STATES} OR settled_at>=?3
+                 OR (stop_state='stopped' AND json_extract(details_json,'$.notSent')))
              ORDER BY created_at DESC, rowid DESC LIMIT ?4"
         ))?
         .query_map(
@@ -498,6 +506,46 @@ pub enum StopResult {
     TooLate,
 }
 
+/// End a wake the pot never had because of a stop: its message is not sent and
+/// stays for the user, who can take it back. Says whether it did.
+pub(super) fn not_sent(conn: &Connection, wake_id: &str) -> ApiResult<bool> {
+    Ok(conn.execute(
+        "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped',
+           stop_requested_at=COALESCE(stop_requested_at,?2),reply=NULL,error=NULL,
+           details_json=json_set(json_remove(details_json,'$.joined'),'$.notSent',json('true'))
+         WHERE id=?1 AND (stop_state='stopping' OR (stop_state IS NULL AND state='queued'
+             AND json_extract(details_json,'$.joined') IS NULL))
+           AND state IN ('queued','delivering','delivered')",
+        params![wake_id, now_ms()],
+    )? == 1)
+}
+
+/// A stop of `stopped` also meets the user's messages that wait in its thread,
+/// with `behind` only those written after it.
+fn hold_waiting(conn: &Connection, stopped: &Reply, behind: bool, now: i64) -> ApiResult<()> {
+    let waiting = "thread_id=?1 AND pot_id=?2 AND source='user' AND from_pot IS NULL
+        AND state='queued' AND stop_state IS NULL AND id!=?3
+        AND (NOT ?4 OR rowid>(SELECT rowid FROM pot_wakes WHERE id=?3))";
+    let of = params![stopped.thread_id, stopped.pot_id, stopped.id, behind];
+    let ids: Vec<String> = conn
+        .prepare(&format!(
+            "SELECT id FROM pot_wakes WHERE {waiting}
+               AND json_extract(details_json,'$.joined') IS NULL"
+        ))?
+        .query_map(of, |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in &ids {
+        not_sent(conn, id)?;
+    }
+    // Sent along already: whether the session took it shows when the round
+    // ends.
+    conn.execute(
+        &format!("UPDATE pot_wakes SET stop_state='stopping',stop_requested_at=?5 WHERE {waiting}"),
+        params![stopped.thread_id, stopped.pot_id, stopped.id, behind, now],
+    )?;
+    Ok(())
+}
+
 /// The user asks to stop a reply in a direct thread.
 ///
 /// - Groups (and pot DMs) have no stop action: refused with
@@ -506,12 +554,15 @@ pub enum StopResult {
 ///   `refused` answers as it stands, whatever `version` the caller holds, and
 ///   changes nothing: a repeated or late stop never reaches another round.
 /// - Otherwise `version` must be the reply's current one (`stale_reply`).
-/// - A round still waiting in the queue is settled `stopped` at once: the
-///   session never gets it. A round the session has is marked `stopping`; the
+/// - A round still waiting in the queue is settled `stopped` at once, as not
+///   sent: the session never gets it. A round the session has is marked `stopping`; the
 ///   pot's next wake is held (the round stays in flight) until the stop's
 ///   outcome is known, and the session's `stop` goes to it only while this
 ///   round is the one in flight (`runtime::check`). One that joined the round
 ///   in flight is stopped once the session has taken it.
+/// - Nothing starts by itself after a stop (P82): the user's messages in the
+///   thread that wait behind the stopped round are not sent either, and one
+///   that joined it is stopped with it.
 ///
 /// Returns the reply and the result, and whether the session needs a stop.
 pub fn stop(
@@ -545,18 +596,13 @@ pub fn stop(
     let now = now_ms();
     // Not delivered: nothing runs it, so it ends here.
     let queued = crate::db::atomic(conn, |conn| {
-        let queued = conn.execute(
-            "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped',
-               stop_requested_at=?2
-             WHERE id=?1 AND state='queued' AND json_extract(details_json,'$.joined') IS NULL",
-            params![reply_id, now],
-        )?;
-        if queued == 1 {
-            threads::post_stop_notice(conn, reply_id)?;
+        let queued = not_sent(conn, reply_id)?;
+        if queued {
+            hold_waiting(conn, &current, true, now)?;
         }
         Ok(queued)
     })?;
-    if queued == 1 {
+    if queued {
         return Ok((
             get(conn, owner, thread_id, reply_id)?,
             StopResult::Stopped,
@@ -564,11 +610,22 @@ pub fn stop(
         ));
     }
     // `queued` here: it joined the round in flight.
-    let marked = conn.execute(
-        "UPDATE pot_wakes SET stop_state='stopping',stop_requested_at=?2
-         WHERE id=?1 AND state IN ('queued','delivering','delivered') AND stop_state IS NULL",
-        params![reply_id, now],
-    )? == 1;
+    let marked = crate::db::atomic(conn, |conn| {
+        let in_flight: bool = conn.query_row(
+            "SELECT state IN ('delivering','delivered') FROM pot_wakes WHERE id=?1",
+            [reply_id],
+            |r| r.get(0),
+        )?;
+        let marked = conn.execute(
+            "UPDATE pot_wakes SET stop_state='stopping',stop_requested_at=?2
+             WHERE id=?1 AND state IN ('queued','delivering','delivered') AND stop_state IS NULL",
+            params![reply_id, now],
+        )? == 1;
+        if marked {
+            hold_waiting(conn, &current, !in_flight, now)?;
+        }
+        Ok(marked)
+    })?;
     let after = get(conn, owner, thread_id, reply_id)?;
     let result = match after.phase.as_str() {
         "stopping" => StopResult::Stopping,

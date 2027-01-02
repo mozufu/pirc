@@ -776,7 +776,7 @@ async fn stop(app: &AppState, user: &str, thread: &str, reply: &str, body: Value
 }
 
 #[tokio::test]
-async fn a_stopped_round_posts_no_partial_answer_and_the_next_wake_goes_out_after() {
+async fn a_stopped_round_posts_no_partial_answer_and_what_waited_is_not_sent() {
     let (app, _dir, fake) = setup();
     let (seen, _guard) = hints(&app);
     let pot = new_pot(&app, "Tester");
@@ -818,13 +818,12 @@ async fn a_stopped_round_posts_no_partial_answer_and_the_next_wake_goes_out_afte
     assert_eq!(fake.stops(), 1);
     assert!(seen.lock().unwrap().len() > before);
 
-    // The second wake was held through the stop and goes out only now.
+    // Nothing starts by itself after a stop: the second message is not sent.
+    check(&app, &pot).await;
     let replies = list(&app, &thread);
-    assert_eq!(
-        (replies[0].phase.as_str(), replies[1].phase.as_str()),
-        ("stopped", "thinking")
-    );
-    assert_eq!(fake.deliveries().len(), 2);
+    assert_eq!(phases(&replies), ["stopped", "stopped"]);
+    assert_eq!([replies[0].not_sent, replies[1].not_sent], [false, true]);
+    assert_eq!(fake.deliveries().len(), 1);
     // No partial answer; one line of notice; what came before stays.
     let messages = bodies(&app, &thread);
     let kinds: Vec<&str> = messages.iter().map(|(kind, _, _)| kind.as_str()).collect();
@@ -845,6 +844,11 @@ async fn a_stopped_round_posts_no_partial_answer_and_the_next_wake_goes_out_afte
     );
     let stopped_reply = replies[0].clone();
 
+    // The next message starts a round.
+    say(&app, &thread, "And a third");
+    check(&app, &pot).await;
+    assert_eq!(fake.deliveries().len(), 2);
+
     // A repeated stop, with the old or the new version, answers the same and
     // never reaches the next round.
     for version in [current.version, stopped_reply.version, 1] {
@@ -861,8 +865,8 @@ async fn a_stopped_round_posts_no_partial_answer_and_the_next_wake_goes_out_afte
         assert_eq!(again["reply"]["version"], stopped_reply.version);
     }
     assert_eq!(fake.stops(), 1, "no second stop reached the session");
-    assert_eq!(list(&app, &thread)[1].phase, "thinking");
-    assert_eq!(bodies(&app, &thread).len(), 4, "no second notice");
+    assert_eq!(list(&app, &thread)[2].phase, "thinking");
+    assert_eq!(bodies(&app, &thread).len(), 5, "no second notice");
 }
 
 #[tokio::test]
@@ -888,11 +892,11 @@ async fn while_the_stop_is_not_through_the_round_stays_in_flight_and_holds_the_n
     assert_eq!(body["result"], "stopping");
     assert_eq!(body["reply"]["phase"], "stopping");
     assert_eq!(body["reply"]["version"], first.version + 1);
+    // Written after the stop, so it is meant to be sent.
+    say(&app, &thread, "three");
+    check(&app, &pot).await;
     let replies = list(&app, &thread);
-    assert_eq!(
-        (replies[0].phase.as_str(), replies[1].phase.as_str()),
-        ("stopping", "received")
-    );
+    assert_eq!(phases(&replies), ["stopping", "stopped", "received"]);
     assert_eq!(fake.deliveries().len(), 1, "the next wake is held");
 
     // A repeated stop while stopping is the same answer, not a second stop.
@@ -909,18 +913,16 @@ async fn while_the_stop_is_not_through_the_round_stays_in_flight_and_holds_the_n
     fake.finish(&remote(&app, &pot), End::Answer("Finished anyway".into()));
     check(&app, &pot).await;
     let replies = list(&app, &thread);
-    assert_eq!(
-        (replies[0].phase.as_str(), replies[1].phase.as_str()),
-        ("done", "thinking")
-    );
-    assert_eq!(bodies(&app, &thread)[2].1, "Finished anyway");
+    assert_eq!(phases(&replies), ["done", "stopped", "thinking"]);
+    assert!(replies[1].not_sent);
+    assert_eq!(bodies(&app, &thread)[3].1, "Finished anyway");
     // A stop now is late, and says so without touching the next round.
     let before = fake.stops();
     let (status, late) = stop(&app, "alice", &thread, &first.id, json!({ "version": 1 })).await;
     assert_eq!((status, late["result"].as_str()), (200, Some("too_late")));
     assert_eq!(late["reply"]["phase"], "done");
     assert_eq!(fake.stops(), before);
-    assert_eq!(list(&app, &thread)[1].phase, "thinking");
+    assert_eq!(list(&app, &thread)[2].phase, "thinking");
 }
 
 fn only_first(app: &AppState, thread: &str) -> Reply {
@@ -985,7 +987,20 @@ async fn a_reply_waiting_in_the_queue_is_stopped_without_touching_the_session() 
         1,
         "the stopped round was never delivered"
     );
-    assert_eq!(list(&app, &thread)[1].phase, "stopped");
+    let second = list(&app, &thread)[1].clone();
+    assert_eq!((second.phase.as_str(), second.not_sent), ("stopped", true));
+    assert_eq!(said(&app, &thread), ["one", "two", "one done"]);
+
+    // It stays listed until the user takes it back.
+    app.db
+        .lock()
+        .execute("UPDATE pot_wakes SET settled_at=1", [])
+        .unwrap();
+    assert_eq!(only(&app, &thread).id, second.id);
+    let message = second.trigger_message_id.unwrap();
+    assert!(threads::take_back(&app.db.lock(), "alice", &thread, &message).unwrap());
+    assert!(list(&app, &thread).is_empty());
+    assert_eq!(said(&app, &thread), ["one", "one done"]);
 }
 
 #[tokio::test]
@@ -1466,9 +1481,9 @@ async fn a_message_that_joined_cannot_be_taken_back_and_a_stop_of_it_follows_it(
 }
 
 #[tokio::test]
-async fn a_stop_of_the_round_lets_the_message_that_joined_it_run_after() {
+async fn a_stop_of_the_round_leaves_the_message_that_joined_it_not_sent() {
     let (app, _dir, fake) = setup();
-    let (_, thread, second) = joined(&app, &fake).await;
+    let (pot, thread, second) = joined(&app, &fake).await;
     let first = list(&app, &thread)[0].clone();
     let (_, body) = stop(
         &app,
@@ -1479,8 +1494,16 @@ async fn a_stop_of_the_round_lets_the_message_that_joined_it_run_after() {
     )
     .await;
     assert_eq!(body["result"], "stopped");
-    assert_eq!(phases(&list(&app, &thread)), ["stopped", "thinking"]);
-    assert_eq!(fake.deliveries()[1..], [second.clone(), second]);
+    check(&app, &pot).await;
+    let replies = list(&app, &thread);
+    assert_eq!(phases(&replies), ["stopped", "stopped"]);
+    assert_eq!([replies[0].not_sent, replies[1].not_sent], [false, true]);
+    assert!(!replies[1].joined);
+    assert_eq!(fake.deliveries()[1..], [second]);
+    assert_eq!(
+        said(&app, &thread),
+        ["one", "two", "You stopped Tester's reply."]
+    );
 }
 
 #[tokio::test]

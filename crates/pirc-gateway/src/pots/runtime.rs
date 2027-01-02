@@ -661,7 +661,12 @@ pub fn host_away(app: &crate::app::App) -> bool {
 /// Close a wake that was not delivered if nobody wants it any more: the user
 /// stopped it, or its pot was archived.
 fn close_if_unwanted(conn: &Connection, wake_id: &str) -> ApiResult<()> {
-    if settle_stopped(conn, wake_id)? {
+    let stopping: bool = conn.query_row(
+        "SELECT stop_state IS 'stopping' FROM pot_wakes WHERE id=?1",
+        [wake_id],
+        |r| r.get(0),
+    )?;
+    if stopping && super::replies::not_sent(conn, wake_id)? {
         return Ok(());
     }
     conn.execute(
@@ -1120,16 +1125,9 @@ fn part_again(conn: &Connection, wake_id: &str, refused: bool) -> ApiResult<()> 
              WHERE id=?1 AND state='queued'",
             params![wake_id, i64::from(refused)],
         )?;
-        // The user asked to stop it while it was being sent.
-        let stopped = conn.execute(
-            "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped'
-             WHERE id=?1 AND state='queued' AND stop_state='stopping'",
-            params![wake_id, now_ms()],
-        )?;
-        if stopped == 1 {
-            super::threads::post_stop_notice(conn, wake_id)?;
-        }
-        Ok(())
+        // The user asked to stop it, or the round it joined, while it was
+        // being sent.
+        close_if_unwanted(conn, wake_id)
     })
 }
 
@@ -1333,7 +1331,7 @@ async fn lost_session(
             [wake_id],
             |r| r.get(0),
         )?;
-        if stopping {
+        if stopping && confirmed {
             settle_stopped(&conn, wake_id)?;
         } else if confirmed {
             crate::db::atomic(&conn, |conn| {
