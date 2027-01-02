@@ -1,6 +1,6 @@
 # 08 Pictures can be cropped and colours chosen freely
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -23,3 +23,16 @@ by contrast. Older apps get the nearest given colour.
 
 **Done when.** Tests for codes, wrong input and contrast over the whole range (at least
 3:1); a golden of the picker in both themes and as a sheet on phones.
+
+## Comments
+
+**1.** `editPotImage` has `resultOnly`: the picked file is not sent, so it may have up to
+32 MiB and any size, and is scaled down to 4096 px a side while it is read. The 512 × 512
+PNG goes through the same `POST /api/images` as before.
+
+**2.** Schema 1152 adds `avatar_custom_color` beside the given colour on `pots`, `threads`
+and `user_profiles`, and the same on what outlives a pot. The app sends the nearest given
+colour with it (by OKLab distance); a write of the given colour alone removes the free one,
+so an older app can still change it. `features.customColors` announces it, and without it
+the app offers the given colours only. Random pairing and the look of a new pot stay with
+the given colours.
