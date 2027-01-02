@@ -7250,6 +7250,114 @@ abstract class AppLocalizations {
   /// **'Remove'**
   String get imageViewerRemove;
 
+  /// No description provided for @pictureEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get pictureEdit;
+
+  /// No description provided for @pictureRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore original'**
+  String get pictureRestore;
+
+  /// No description provided for @pictureEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit picture'**
+  String get pictureEditTitle;
+
+  /// No description provided for @pictureEditFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The picture could not be saved. Try again.'**
+  String get pictureEditFailed;
+
+  /// No description provided for @pictureCrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop'**
+  String get pictureCrop;
+
+  /// No description provided for @pictureDraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw'**
+  String get pictureDraw;
+
+  /// No description provided for @pictureRedo.
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get pictureRedo;
+
+  /// No description provided for @pictureRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate right'**
+  String get pictureRotate;
+
+  /// No description provided for @pictureShapeFree.
+  ///
+  /// In en, this message translates to:
+  /// **'Free'**
+  String get pictureShapeFree;
+
+  /// No description provided for @pictureLineThin.
+  ///
+  /// In en, this message translates to:
+  /// **'Thin line'**
+  String get pictureLineThin;
+
+  /// No description provided for @pictureLineMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium line'**
+  String get pictureLineMedium;
+
+  /// No description provided for @pictureLineThick.
+  ///
+  /// In en, this message translates to:
+  /// **'Thick line'**
+  String get pictureLineThick;
+
+  /// No description provided for @pictureColorRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red'**
+  String get pictureColorRed;
+
+  /// No description provided for @pictureColorYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Yellow'**
+  String get pictureColorYellow;
+
+  /// No description provided for @pictureColorGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get pictureColorGreen;
+
+  /// No description provided for @pictureColorBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get pictureColorBlue;
+
+  /// No description provided for @pictureColorBlack.
+  ///
+  /// In en, this message translates to:
+  /// **'Black'**
+  String get pictureColorBlack;
+
+  /// No description provided for @pictureColorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get pictureColorWhite;
+
   /// No description provided for @imageUnreadable.
   ///
   /// In en, this message translates to:

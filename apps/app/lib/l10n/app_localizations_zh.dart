@@ -4067,6 +4067,60 @@ class AppLocalizationsZh extends AppLocalizations {
   String get imageViewerRemove => '移除';
 
   @override
+  String get pictureEdit => '編輯';
+
+  @override
+  String get pictureRestore => '還原原圖';
+
+  @override
+  String get pictureEditTitle => '編輯圖片';
+
+  @override
+  String get pictureEditFailed => '無法儲存這張圖片，請再試一次。';
+
+  @override
+  String get pictureCrop => '裁切';
+
+  @override
+  String get pictureDraw => '畫線';
+
+  @override
+  String get pictureRedo => '重做';
+
+  @override
+  String get pictureRotate => '向右旋轉';
+
+  @override
+  String get pictureShapeFree => '自由';
+
+  @override
+  String get pictureLineThin => '細線';
+
+  @override
+  String get pictureLineMedium => '中等線';
+
+  @override
+  String get pictureLineThick => '粗線';
+
+  @override
+  String get pictureColorRed => '紅色';
+
+  @override
+  String get pictureColorYellow => '黃色';
+
+  @override
+  String get pictureColorGreen => '綠色';
+
+  @override
+  String get pictureColorBlue => '藍色';
+
+  @override
+  String get pictureColorBlack => '黑色';
+
+  @override
+  String get pictureColorWhite => '白色';
+
+  @override
   String get imageUnreadable => '無法顯示這張圖片。';
 
   @override

@@ -4299,6 +4299,60 @@ class AppLocalizationsEn extends AppLocalizations {
   String get imageViewerRemove => 'Remove';
 
   @override
+  String get pictureEdit => 'Edit';
+
+  @override
+  String get pictureRestore => 'Restore original';
+
+  @override
+  String get pictureEditTitle => 'Edit picture';
+
+  @override
+  String get pictureEditFailed => 'The picture could not be saved. Try again.';
+
+  @override
+  String get pictureCrop => 'Crop';
+
+  @override
+  String get pictureDraw => 'Draw';
+
+  @override
+  String get pictureRedo => 'Redo';
+
+  @override
+  String get pictureRotate => 'Rotate right';
+
+  @override
+  String get pictureShapeFree => 'Free';
+
+  @override
+  String get pictureLineThin => 'Thin line';
+
+  @override
+  String get pictureLineMedium => 'Medium line';
+
+  @override
+  String get pictureLineThick => 'Thick line';
+
+  @override
+  String get pictureColorRed => 'Red';
+
+  @override
+  String get pictureColorYellow => 'Yellow';
+
+  @override
+  String get pictureColorGreen => 'Green';
+
+  @override
+  String get pictureColorBlue => 'Blue';
+
+  @override
+  String get pictureColorBlack => 'Black';
+
+  @override
+  String get pictureColorWhite => 'White';
+
+  @override
   String get imageUnreadable => 'This image cannot be shown.';
 
   @override
