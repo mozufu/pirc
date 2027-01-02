@@ -259,9 +259,20 @@ Future<void> showWorkspaceSheet(
 );
 
 final _grantsProvider = FutureProvider.autoDispose
-    .family<Map<String, Object?>, String>(
-      (ref, sessionId) => EnvironmentApi(requireApi(ref), sessionId).grants(),
-    );
+    .family<Map<String, Object?>, String>((ref, sessionId) {
+      // Read again when an answer may have added a folder, and when a message
+      // has started the work that has it.
+      ref.watch(
+        sessionControllerProvider(sessionId).select((view) {
+          final state = view.state;
+          return (
+            state?.run?.id,
+            state?.interactions.where((one) => one.status == 'answered').length,
+          );
+        }),
+      );
+      return EnvironmentApi(requireApi(ref), sessionId).grants();
+    });
 
 /// What standalone Work may open: its own folder, and the ones that were
 /// added. A tap leads to where one is added.
@@ -373,21 +384,34 @@ class _WorkspaceSheet extends ConsumerWidget {
                       )
                     : null,
               ),
+            if ((value['effectiveAccess'] as Map?)?['appliesNextMessage'] ==
+                true)
+              ListTile(
+                key: const ValueKey('grants-waiting'),
+                dense: true,
+                leading: const Icon(LucideIcons.clock, size: 18),
+                title: Text(
+                  l10n.envFolderNextWaiting,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: PircColorTokens.of(context)['text.muted'],
+                  ),
+                ),
+              ),
             if (value['grantsEnabled'] == true && controls)
               ListTile(
                 leading: const Icon(LucideIcons.plus, size: 18),
                 title: Text(l10n.envAddFolder),
                 onTap: () async {
-                  final added = await showPircDialog<(String, String)>(
+                  final added = await showPircDialog<bool>(
+                    form: true,
                     context: context,
                     builder: (_) => _GrantDialog(
+                      sessionId: sessionId,
                       nodeId: current?.nodeId ?? binding?['nodeId'] as String?,
+                      fromHome: value['grantsFrom'] == 'home',
                     ),
                   );
-                  if (added == null) return;
-                  await ref
-                      .read(environmentProvider(sessionId).notifier)
-                      .addGrant(added.$1, added.$2);
+                  if (!(added ?? false)) return;
                   ref.invalidate(_grantsProvider(sessionId));
                 },
               ),
@@ -443,18 +467,28 @@ class _WorkspaceSheet extends ConsumerWidget {
   }
 }
 
-class _GrantDialog extends StatefulWidget {
-  const _GrantDialog({required this.nodeId});
+class _GrantDialog extends ConsumerStatefulWidget {
+  const _GrantDialog({
+    required this.sessionId,
+    required this.nodeId,
+    required this.fromHome,
+  });
 
+  final String sessionId;
   final String? nodeId;
 
+  /// Folders come from the home folder, so only what can be given is chosen.
+  final bool fromHome;
+
   @override
-  State<_GrantDialog> createState() => _GrantDialogState();
+  ConsumerState<_GrantDialog> createState() => _GrantDialogState();
 }
 
-class _GrantDialogState extends State<_GrantDialog> {
+class _GrantDialogState extends ConsumerState<_GrantDialog> {
   final _path = TextEditingController();
   String _access = 'read';
+  ShownError? _error;
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -462,20 +496,51 @@ class _GrantDialogState extends State<_GrantDialog> {
     super.dispose();
   }
 
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(environmentProvider(widget.sessionId).notifier)
+          .addGrant(_path.text.trim(), _access);
+      if (!mounted) return;
+      PircHaptics.light(context);
+      Navigator.pop(context, true);
+    } on PircException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = ShownError.of(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(l10n.envAddFolder),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+    final colors = PircColorTokens.of(context);
+    final small = Theme.of(context).textTheme.bodySmall;
+    return PircFormDialog(
+      key: const ValueKey('grant-form'),
+      title: l10n.envAddFolder,
+      cancelLabel: l10n.cancel,
+      saveLabel: l10n.save,
+      cancelKey: const ValueKey('grant-cancel'),
+      saveKey: const ValueKey('grant-save'),
+      onCancel: () => Navigator.pop(context),
+      onSave: _path.text.trim().isEmpty || _busy ? null : _save,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PircSpacing.stackMd,
         children: [
           HostPathField(
             fieldKey: const Key('grant-path'),
             controller: _path,
             nodeId: widget.nodeId,
             label: l10n.envFolderPath,
-            onChanged: () {},
+            forProject: widget.fromHome,
+            onChanged: () => setState(() {}),
           ),
           PircSelectField<String>(
             key: const Key('grant-access'),
@@ -487,18 +552,22 @@ class _GrantDialogState extends State<_GrantDialog> {
             ],
             onChanged: (v) => setState(() => _access = v),
           ),
+          Text(
+            _access == 'deny' ? l10n.envFolderDenyStops : l10n.envFolderNext,
+            style: small?.copyWith(color: colors['text.muted']),
+          ),
+          if (_error case final error?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error.text,
+                key: const ValueKey('grant-error'),
+                style: small?.copyWith(color: colors['status.danger']),
+              ),
+            ),
+          ...requestIdLines(_error?.requestId),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, (_path.text.trim(), _access)),
-          child: Text(l10n.save),
-        ),
-      ],
     );
   }
 }

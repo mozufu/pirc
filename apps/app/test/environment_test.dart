@@ -172,7 +172,7 @@ void main() {
     await tester.tap(find.byKey(const Key('environment-line')));
     await tester.pumpAndSettle();
     expect(find.text('/data'), findsOneWidget);
-    expect(find.text('Read'), findsOneWidget);
+    expect(find.text('Read only'), findsOneWidget);
     expect(find.text('Switch host…'), findsOneWidget);
   });
 
@@ -198,7 +198,7 @@ void main() {
     await tester.tap(find.byKey(const Key('environment-line')));
     await tester.pumpAndSettle();
     expect(
-      find.text('Read. The workspace inside stays writable.'),
+      find.text('Read only. The workspace inside stays writable.'),
       findsOneWidget,
     );
   });
@@ -219,7 +219,7 @@ void main() {
     expect(
       tester.getSemantics(field),
       isSemantics(
-        label: 'Read',
+        label: 'Read only',
         isButton: true,
         isEnabled: true,
         hasTapAction: true,
@@ -228,15 +228,12 @@ void main() {
     await tester.tap(field);
     await tester.pumpAndSettle();
     expect(find.byKey(_menuKey), findsOneWidget);
-    expect(find.widgetWithText(PircOptionRow, 'Read'), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'Read only'), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'May write'), findsOneWidget);
     expect(
-      find.widgetWithText(PircOptionRow, 'Read and write'),
-      findsOneWidget,
-    );
-    expect(
-      tester.getSemantics(find.widgetWithText(PircOptionRow, 'Read')),
+      tester.getSemantics(find.widgetWithText(PircOptionRow, 'Read only')),
       isSemantics(
-        label: 'Read',
+        label: 'Read only',
         isButton: true,
         isEnabled: true,
         isSelected: true,
@@ -250,7 +247,7 @@ void main() {
     expect(e.gateway.sent('POST', '$_base/grants'), isEmpty);
     expect(
       tester.getSemantics(field),
-      isSemantics(label: 'Read', isButton: true, isEnabled: true),
+      isSemantics(label: 'Read only', isButton: true, isEnabled: true),
     );
     expect(
       FocusManager.instance.primaryFocus?.context
@@ -260,13 +257,13 @@ void main() {
 
     await tester.tap(field);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(PircOptionRow, 'Read and write'));
+    await tester.tap(find.widgetWithText(PircOptionRow, 'May write'));
     await tester.pumpAndSettle();
     expect(find.byKey(_menuKey), findsNothing);
     expect(
       tester.getSemantics(field),
       isSemantics(
-        label: 'Read and write',
+        label: 'May write',
         isButton: true,
         isEnabled: true,
         hasTapAction: true,
@@ -278,6 +275,7 @@ void main() {
       isNotNull,
     );
     await tester.enterText(find.byKey(const Key('grant-path')), '/tmp');
+    await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     final post = e.gateway.sent('POST', '$_base/grants').single.json! as Map;
@@ -290,13 +288,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.getSemantics(find.byKey(const Key('grant-access'))),
-      isSemantics(label: 'Read', isButton: true, isEnabled: true),
+      isSemantics(label: 'Read only', isButton: true, isEnabled: true),
     );
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(e.gateway.sent('POST', '$_base/grants'), hasLength(1));
     semantics.dispose();
   });
+
+  appTest(
+    'a folder that is refused keeps the form, and one that waits says so',
+    (tester) async {
+      final e = await _open(tester);
+      var waits = false;
+      e.gateway.json['GET $_base/grants'] = (_) => {
+        'grantsEnabled': true,
+        'grantsFrom': 'home',
+        'effectiveAccess': {
+          'grants': [
+            if (waits)
+              {
+                'grantId': 'grant-1',
+                'path': '/home/me/photos',
+                'access': 'write',
+                'effective': 'write',
+              },
+          ],
+          'appliesNextMessage': waits,
+        },
+      };
+      e.gateway.json['POST $_base/grants'] = (_) => reply(403, {
+        'error': {
+          'code': 'folder_too_wide',
+          'message': 'This folder holds more',
+        },
+      });
+      await tester.tap(find.byKey(const Key('environment-line')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('grants-waiting')), findsNothing);
+      await tester.tap(find.text('Add a folder'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Applies from the next message'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(const Key('grant-path')), '~');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('grant-error')), findsOneWidget);
+      expect(find.byKey(const Key('grant-path')), findsOneWidget);
+
+      waits = true;
+      e.gateway.json['POST $_base/grants'] = (_) => <String, Object?>{};
+      await tester.enterText(find.byKey(const Key('grant-path')), '~/photos');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('grant-path')), findsNothing);
+      expect(find.text('/home/me/photos'), findsOneWidget);
+      expect(find.text('May write'), findsOneWidget);
+      expect(find.byKey(const ValueKey('grants-waiting')), findsOneWidget);
+    },
+  );
 
   appTest('a preview sends the binding; Cancel changes nothing', (
     tester,

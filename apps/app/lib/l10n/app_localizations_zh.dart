@@ -1200,6 +1200,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get confirmTodosClear => '清除待辦';
 
   @override
+  String get confirmFolderAdd => '要把這個資料夾加入對話嗎？';
+
+  @override
+  String confirmFolderAddRead(String folder) {
+    return 'agent 想讀取 $folder 裡的檔案';
+  }
+
+  @override
+  String confirmFolderAddWrite(String folder) {
+    return 'agent 想讀取並修改 $folder 裡的檔案';
+  }
+
+  @override
+  String confirmFolderAddReason(String reason) {
+    return '原因：$reason';
+  }
+
+  @override
+  String get confirmFolderAddNote => '從你的下一則訊息開始可以使用，之後隨時可以在對話裡移除。';
+
+  @override
   String get confirmTodosClearMessage => '要刪除目前所有待辦項目嗎？';
 
   @override
@@ -3521,7 +3542,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get envReadAroundWorkspace => '唯讀。裡面的工作區仍可寫入。';
 
   @override
-  String get envWrite => '讀寫';
+  String get envWrite => '可以修改';
 
   @override
   String get envDeny => '不可存取';
@@ -3531,6 +3552,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get envAddFolder => '加入資料夾';
+
+  @override
+  String get envFolderNext => '下一則訊息開始生效。執行中的工作維持原本的權限。';
+
+  @override
+  String get envFolderNextWaiting =>
+      '變更從下一則訊息開始生效。正在執行的工作（包括背景工作）和開著的終端機維持原本的權限。';
+
+  @override
+  String get envFolderDenyStops => '會停止這段對話正在執行的工作。';
 
   @override
   String get envFolderPath => '主機上的資料夾路徑';
@@ -4080,7 +4111,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostFolderCut => '這個資料夾的內容太多，無法全部列出。請搜尋名稱，或直接輸入路徑。';
 
   @override
-  String get hostFolderNoProject => '這個資料夾本身不能當專案。請打開一個資料夾，或新增一個。';
+  String get hostFolderNoProject => '不能直接選這個資料夾。請打開裡面的一個資料夾，或新增一個。';
 
   @override
   String get projectFolderMade => '讓 pirc 建立';
@@ -9356,6 +9387,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'first_message_pending': '第一則訊息還在處理，完成後才能送出其他指令',
       'first_message_stopped': '第一則訊息已停止，請查看送出結果',
       'first_send_unsupported': '請升級 Node 後再送出第一則訊息',
+      'folder_confined': 'pot 和它開的工作不能加入主機的資料夾',
       'folder_deny_unenforceable_on_host': '主機執行無法套用這段對話的資料夾拒絕規則',
       'folder_exists': '已經有同名的檔案或資料夾',
       'folder_grants_unavailable': '這台主機無法授權資料夾',

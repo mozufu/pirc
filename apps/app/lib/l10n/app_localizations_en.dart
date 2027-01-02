@@ -1262,6 +1262,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmTodosClear => 'Clear todos';
 
   @override
+  String get confirmFolderAdd => 'Add this folder to the conversation?';
+
+  @override
+  String confirmFolderAddRead(String folder) {
+    return 'The agent asks to read the files in $folder';
+  }
+
+  @override
+  String confirmFolderAddWrite(String folder) {
+    return 'The agent asks to read and change the files in $folder';
+  }
+
+  @override
+  String confirmFolderAddReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get confirmFolderAddNote =>
+      'It opens with your next message. You can remove it in the conversation at any time.';
+
+  @override
   String get confirmTodosClearMessage => 'Delete all current todo items?';
 
   @override
@@ -3721,14 +3743,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get envFolders => 'Folders and their rights';
 
   @override
-  String get envRead => 'Read';
+  String get envRead => 'Read only';
 
   @override
   String get envReadAroundWorkspace =>
-      'Read. The workspace inside stays writable.';
+      'Read only. The workspace inside stays writable.';
 
   @override
-  String get envWrite => 'Read and write';
+  String get envWrite => 'May write';
 
   @override
   String get envDeny => 'No access';
@@ -3738,6 +3760,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get envAddFolder => 'Add a folder';
+
+  @override
+  String get envFolderNext =>
+      'Applies from the next message. What is running keeps the access it had.';
+
+  @override
+  String get envFolderNextWaiting =>
+      'The changes apply from the next message. What is running now, in the background too, and open terminals keep the access they had.';
+
+  @override
+  String get envFolderDenyStops =>
+      'Stops what is running in this conversation.';
 
   @override
   String get envFolderPath => 'Folder path on the host';
@@ -4324,7 +4358,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hostFolderNoProject =>
-      'This folder itself cannot be a project. Open a folder or make a new one.';
+      'This folder itself cannot be chosen. Open a folder in it or make a new one.';
 
   @override
   String get projectFolderMade => 'Let pirc create it';

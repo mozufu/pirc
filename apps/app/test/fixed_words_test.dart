@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,7 @@ void main() {
       ('Replace goal', <String>[]),
       ('Clear goal', <String>[]),
       ('Clear todos', <String>[]),
+      ('Add this folder to the conversation?', <String>[]),
       ('接手瀏覽器 / Take over the browser', <String>[]),
     ]) {
       expect(questionTitle(zh, title), matches(chinese), reason: title);
@@ -76,6 +78,31 @@ void main() {
       expect(handover, startsWith('Sign in first.\n\n到側邊面板'));
     },
   );
+
+  test('the question about a folder reads in Chinese, as the node asks it', () {
+    final wire = File(
+      '../../crates/pirc-protocol/src/lib.rs',
+    ).readAsStringSync();
+    const title = 'Add this folder to the conversation?';
+    const note =
+        'It opens with your next message. '
+        'You can remove it in the conversation at any time.';
+    expect(wire, contains(title));
+    expect(wire.replaceAll(RegExp(r'\\\n\s*'), ''), contains(note));
+    for (final (asks, chinese) in [
+      ('read', 'agent 想讀取 ~/a (b)\'s/相片 裡的檔案'),
+      ('read and change', 'agent 想讀取並修改 ~/a (b)\'s/相片 裡的檔案'),
+    ]) {
+      final message =
+          "The agent asks to $asks the files in ~/a (b)'s/相片\n\n"
+          'Reason: sort them\n\nby date\n\n$note';
+      expect(
+        questionMessage(zh, title, message),
+        '$chinese\n\n原因：sort them\n\nby date\n\n${zh.confirmFolderAddNote}',
+      );
+      expect(questionMessage(en, title, message), message);
+    }
+  });
 
   test('hints name what the screen shows', () {
     // A pot's work is labelled with fromPot, which in Chinese is its name.

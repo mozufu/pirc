@@ -420,19 +420,15 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     );
   }
 
-  /// Grants a folder (`read`, `write` or `deny`).
+  /// Grants a folder (`read`, `write` or `deny`). Throws what was refused:
+  /// the form that asks shows it.
   Future<void> addGrant(String path, String access) async {
     final api = _api;
     final lease = _lease;
-    if (api == null || lease == null) return;
-    try {
-      await api.addGrant(path, access, lease);
-    } on PircException catch (error) {
-      state = state.copyWith(
-        error: error is ApiError ? error.code : error.message,
-        errorId: shownRequestId(error),
-      );
+    if (api == null || lease == null) {
+      throw const ApiError(409, 'lost_control', 'Control is elsewhere');
     }
+    await api.addGrant(path, access, lease);
   }
 
   Future<void> revokeGrant(String grantId) async {

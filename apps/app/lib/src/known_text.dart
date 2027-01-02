@@ -54,6 +54,7 @@ String? _confirmationTitle(AppLocalizations l10n, String title) {
     replaceGoalTitle => l10n.confirmGoalReplace,
     clearGoalTitle => l10n.confirmGoalClear,
     clearTodosTitle => l10n.confirmTodosClear,
+    addFolderTitle => l10n.confirmFolderAdd,
     takeOverBrowserTitle => l10n.confirmBrowserTakeOver,
     _ => null,
   };
@@ -109,6 +110,19 @@ String questionMessage(AppLocalizations l10n, String title, String message) {
   }
   if (title == clearTodosTitle && message == clearTodosMessage) {
     return l10n.confirmTodosClearMessage;
+  }
+  if (title == addFolderTitle) {
+    final asks = addFolderMessage.firstMatch(message);
+    if (asks != null) {
+      final folder = asks[2]!;
+      return [
+        asks[1] == null
+            ? l10n.confirmFolderAddRead(folder)
+            : l10n.confirmFolderAddWrite(folder),
+        l10n.confirmFolderAddReason(asks[3]!),
+        l10n.confirmFolderAddNote,
+      ].join('\n\n');
+    }
   }
   // The agent's reason stays as written; the instruction after it is fixed.
   if (title == takeOverBrowserTitle &&

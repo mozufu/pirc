@@ -17,7 +17,7 @@ Agents cannot reach the input or output of either kind.
 
 ### Standalone Work sees only its folder
 
-Work in a project can read most of the host except credentials and pirc's own state. Standalone Work (a conversation without a project) is narrower. It can read and write its own folder, and what you add to the conversation with **Add a folder**. Besides that it can read:
+Work in a project can read most of the host except credentials and pirc's own state. Standalone Work (a conversation without a project) is narrower. It can read and write its own folder, and what you add to the conversation with **Add a folder**, also when the agent asked for it. An added folder opens with the next message. Besides that it can read:
 
 - **The system's programs and libraries**: `/bin`, `/sbin`, `/usr`, `/lib*`, `/opt`, `/etc`, `/nix`, `/gnu`, `/snap` and the like; on macOS `/System`, `/Library`, `/Applications` and `/private`. Of `/var` only what programs need (`cache`, `db`, `lib`, `run`, `tmp` and a few more), not the data of services. Folders on the node's `PATH` outside the home folder are open too.
 - **Temporary folders**, such as `/tmp`.
@@ -179,7 +179,7 @@ In the node's `$PIRC_CONFIG_DIR/config.json` (never a project's `.pirc/config.js
 
 ### Pots and their work
 
-A pot reads outside content, and its work does what the pot says. Their sandboxes therefore get a narrower network than other sessions, and the agent's `sandbox_allow_domains` is refused there without asking you.
+A pot reads outside content, and its work does what the pot says. Their sandboxes therefore get a narrower network than other sessions, and the agent's `sandbox_allow_domains` is refused there without asking you, as `sandbox_add_folder` is.
 
 - **What the proxy can tell apart.** It sees only the host and the port of a connection. It does not decrypt HTTPS, so it cannot see the server name a client sends inside a tunnel: behind a kept host served by a shared content network, a client can reach another site of that network. It forwards plain HTTP requests whatever their method or path. A host that serves both downloads and uploads cannot be split. An entry without a port also lets git over SSH through on Linux (`github.com:22`).
 - **A pot's work** gets `POT_WORK_ALLOWED_DOMAINS` (`crates/pirc-policy/src/session.rs`), each host only on port 443: `github.com`, `codeload.github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `registry.npmjs.org`, `registry.yarnpkg.com`, `npm.jsr.io`, `bun.sh`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `static.rust-lang.org`, the four `nixos.org` hosts of the default list, `repo.maven.apache.org`, `repo1.maven.org`, `plugins.gradle.org`, `services.gradle.org` and `dl.google.com`.

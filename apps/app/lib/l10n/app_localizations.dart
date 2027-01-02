@@ -2234,6 +2234,36 @@ abstract class AppLocalizations {
   /// **'Clear todos'**
   String get confirmTodosClear;
 
+  /// No description provided for @confirmFolderAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add this folder to the conversation?'**
+  String get confirmFolderAdd;
+
+  /// No description provided for @confirmFolderAddRead.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent asks to read the files in {folder}'**
+  String confirmFolderAddRead(String folder);
+
+  /// No description provided for @confirmFolderAddWrite.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent asks to read and change the files in {folder}'**
+  String confirmFolderAddWrite(String folder);
+
+  /// No description provided for @confirmFolderAddReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: {reason}'**
+  String confirmFolderAddReason(String reason);
+
+  /// No description provided for @confirmFolderAddNote.
+  ///
+  /// In en, this message translates to:
+  /// **'It opens with your next message. You can remove it in the conversation at any time.'**
+  String get confirmFolderAddNote;
+
   /// No description provided for @confirmTodosClearMessage.
   ///
   /// In en, this message translates to:
@@ -6281,19 +6311,19 @@ abstract class AppLocalizations {
   /// No description provided for @envRead.
   ///
   /// In en, this message translates to:
-  /// **'Read'**
+  /// **'Read only'**
   String get envRead;
 
   /// No description provided for @envReadAroundWorkspace.
   ///
   /// In en, this message translates to:
-  /// **'Read. The workspace inside stays writable.'**
+  /// **'Read only. The workspace inside stays writable.'**
   String get envReadAroundWorkspace;
 
   /// No description provided for @envWrite.
   ///
   /// In en, this message translates to:
-  /// **'Read and write'**
+  /// **'May write'**
   String get envWrite;
 
   /// No description provided for @envDeny.
@@ -6313,6 +6343,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a folder'**
   String get envAddFolder;
+
+  /// No description provided for @envFolderNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies from the next message. What is running keeps the access it had.'**
+  String get envFolderNext;
+
+  /// No description provided for @envFolderNextWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'The changes apply from the next message. What is running now, in the background too, and open terminals keep the access they had.'**
+  String get envFolderNextWaiting;
+
+  /// No description provided for @envFolderDenyStops.
+  ///
+  /// In en, this message translates to:
+  /// **'Stops what is running in this conversation.'**
+  String get envFolderDenyStops;
 
   /// No description provided for @envFolderPath.
   ///
@@ -7283,7 +7331,7 @@ abstract class AppLocalizations {
   /// No description provided for @hostFolderNoProject.
   ///
   /// In en, this message translates to:
-  /// **'This folder itself cannot be a project. Open a folder or make a new one.'**
+  /// **'This folder itself cannot be chosen. Open a folder in it or make a new one.'**
   String get hostFolderNoProject;
 
   /// No description provided for @projectFolderMade.

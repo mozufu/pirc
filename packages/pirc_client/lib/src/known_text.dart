@@ -31,6 +31,17 @@ const takeOverBrowserInstruction =
     'Open the Browser tab in the side panel and press "Take over". When '
     'finished, press "Return control" there, or confirm here.';
 
+/// What the node asks when an agent wants a folder of its host: whether to
+/// change files too, the folder, and the agent's reason.
+const addFolderTitle = 'Add this folder to the conversation?';
+final addFolderMessage = RegExp(
+  r'^The agent asks to read( and change)? the files in (.*?)\n\n'
+  r'Reason: (.*)\n\n'
+  r'It opens with your next message\. '
+  r'You can remove it in the conversation at any time\.$',
+  dotAll: true,
+);
+
 /// The titles of the Gateway's confirmation cards: a USER memory change, a
 /// calendar change and a schedule change.
 final memoryProposalTitle = RegExp(

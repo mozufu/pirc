@@ -14,9 +14,10 @@ A node starts every agent inside its native sandbox (Seatbelt on macOS, bubblewr
 - **Reads** work anywhere except credential stores (`~/.ssh`, `~/.gnupg`, cloud and git credentials, keychains, browser profiles) and the node's own state (other sessions, uploads, its database, browser profiles, its credentials).
 - **Writes** go only to the workspace (or a chat's own directory), the node's `allowedPaths`, the session's temporary directory, `/tmp`, build caches and the repository's workspace-memory ledger (no other repository's). `.pirc/`, git hooks, `.git/config` and shell startup files stay read-only.
 - **Network** goes through a filtering proxy. Only common code hosts and package registries are allowed, plus hosts you add. When a task needs another host, the agent calls `sandbox_allow_domains` and the node asks you. An approved host stays allowed for the rest of the session.
+- **More folders**: when a task needs to write in another folder of the host, or to read one in [standalone Work](../deploy/sandbox-and-browser.md#standalone-work-sees-only-its-folder), the agent calls `sandbox_add_folder` with its reason and the node asks you. The folder opens with your next message and can be removed in the conversation at any time. Pots and their work cannot ask.
 - **Outside the sandbox**: for what the sandbox blocks (a nix build, changing the system), the agent calls `unsandboxed_bash`. The node asks you first, then runs the command with the node account's permissions, but without the node's own secrets. `gh` and pushing with git (HTTPS or SSH) can work inside the sandbox once the node is set up for them: see [Git and the GitHub CLI](../deploy/sandbox-and-browser.md#git-and-the-github-cli).
 
-The node itself asks for both approvals, not the agent: nothing the agent says counts as your answer. Teammates and subagents share the sandbox; their requests go through the agent that started them and name who is asking.
+The node itself asks for these approvals, not the agent: nothing the agent says counts as your answer. Teammates and subagents share the sandbox; their requests go through the agent that started them and name who is asking.
 
 Set it in the node's `config.json` (never a project's):
 
