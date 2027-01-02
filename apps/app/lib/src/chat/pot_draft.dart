@@ -626,6 +626,7 @@ PotLook? potLookFromAppearance(PotAppearance appearance) {
       return PotLook(
         creature: fallback.creature,
         color: swatch,
+        customColor: appearance.customColor,
         kind: PotAppearance.colorKind,
       );
     case PotAppearance.imageKind:
@@ -666,7 +667,9 @@ PotLook nextPotLook(Iterable<PotSummary> existing) {
   final worn = <String, int>{};
   for (final pot in existing) {
     final appearance = pot.appearance;
-    if (appearance == null || appearance.kind != PotAppearance.creatureKind) {
+    if (appearance == null ||
+        appearance.kind != PotAppearance.creatureKind ||
+        appearance.customColor != null) {
       continue;
     }
     final shape = appearance.shape;

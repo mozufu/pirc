@@ -5113,6 +5113,18 @@
   "potLookModeCreature": "Creature",
   "potLookModeColor": "Solid color",
   "potLookModeImage": "Custom image",
+  "customColor": "Custom color",
+  "customColorArea": "Saturation and brightness",
+  "customColorAreaValue": "Saturation {saturation}%, brightness {brightness}%",
+  "@customColorAreaValue": {
+    "placeholders": {
+      "saturation": {"type": "int"},
+      "brightness": {"type": "int"}
+    }
+  },
+  "customColorHue": "Hue",
+  "customColorCode": "Color code",
+  "customColorCodeError": "Enter a code of six digits or letters from A to F, for example #5D7FDB.",
   "potLookColorSection": "Color",
   "potLookColorSwatch": "Color {color}",
   "@potLookColorSwatch": {

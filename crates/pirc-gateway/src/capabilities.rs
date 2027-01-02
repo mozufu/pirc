@@ -7,7 +7,7 @@
 //! is read from `GET /api/capabilities`, never inferred from a version string.
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, Uri};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::app::AppState;
 use crate::auth::Identity;
@@ -82,7 +82,16 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
         // The kinds `/api/hints` takes as flags; a client asks for these only
         // (an older Gateway has no such field, a newer one may list more).
         "hintKinds": crate::sockets::HINT_NAMES,
-        "features": {
+        "features": features(app),
+    })
+}
+
+/// Each feature with its version. Two parts, because one `json!` of them all
+/// passes the compiler's limit for a macro.
+fn features(app: &AppState) -> Map<String, Value> {
+    let mut all = Map::new();
+    for part in [
+        json!({
             "firstSend": {
                 "supported": true,
                 "enabled": true,
@@ -94,6 +103,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "supported": true,
                 "enabled": true,
                 "version": 2,
+            },
+            // Version 1: a pot, a group and the user may have any colour
+            // (`appearance.customColor`, `avatarCustomColor`, `#RRGGBB`)
+            // beside the nearest given one.
+            "customColors": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
             },
             // Version 1: both of a pot's limits may be `null`, saved with
             // `confirmNoLimits` (pots/store.rs).
@@ -261,6 +278,8 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+        }),
+        json!({
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,
@@ -336,8 +355,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "version": 1,
                 "clientAddress": app.config.auth.client_address_header.is_some(),
             },
-        },
-    })
+        }),
+    ] {
+        if let Value::Object(part) = part {
+            all.extend(part);
+        }
+    }
+    all
 }
 
 pub async fn get(

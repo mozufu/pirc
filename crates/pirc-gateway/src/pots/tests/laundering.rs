@@ -257,6 +257,7 @@ async fn a_group_mention_does_not_clean_what_it_carries() {
                 threads::GroupInput {
                     name: "Release".into(),
                     avatar_color: None,
+                    avatar_custom_color: None,
                     avatar_image: None,
                     host_pot_id: w.other.clone(),
                     member_pot_ids: vec![w.pot.clone()],

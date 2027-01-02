@@ -150,6 +150,7 @@ class Bubble extends StatefulWidget {
     this.footerGap = 4,
     this.rightSide = false,
     this.tint,
+    this.tintColor,
   }) : mine = false,
        parts = null;
 
@@ -166,6 +167,7 @@ class Bubble extends StatefulWidget {
     this.footerGap = 4,
     this.rightSide = false,
     this.tint,
+    this.tintColor,
   }) : mine = false,
        text = '';
 
@@ -182,7 +184,8 @@ class Bubble extends StatefulWidget {
        name = null,
        hostLabel = null,
        rightSide = true,
-       tint = null;
+       tint = null,
+       tintColor = null;
 
   /// The message; a [String] or an [InlineSpan] (mentions in `e-at`).
   final Object text;
@@ -211,6 +214,9 @@ class Bubble extends StatefulWidget {
 
   /// The avatar colour (1–5) whose 18 % tints this bubble, or null.
   final int? tint;
+
+  /// A free colour that stands in for [tint]'s (P100).
+  final Color? tintColor;
 
   /// A mention inside [text] (`e-at`: `accent.pressed`, 600; `accent.onSoft`
   /// in dark).
@@ -380,7 +386,7 @@ class _BubbleState extends State<Bubble> {
         ? colors['surface.subtle']
         : Color.lerp(
             colors['surface.page'],
-            colors[avatarColorToken(tint)],
+            widget.tintColor ?? colors[avatarColorToken(tint)],
             0.18,
           )!;
     final parts = widget.parts;

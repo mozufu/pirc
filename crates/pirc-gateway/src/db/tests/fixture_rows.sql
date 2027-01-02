@@ -13,15 +13,16 @@ INSERT INTO memory_entries (id,owner_user,kind,content,status,revision,origins_j
 VALUES ('m1','alice','fact','Prefers short answers.','active',1,'[]','[]',7,7);
 INSERT INTO memory_log (owner_user,entry_id,revision,op,content,origins_json,sources_json,actor,at)
 VALUES ('alice','m1',1,'create','Prefers short answers.','[]','[]','user',7);
-INSERT INTO pots (id,owner_user,name,created_at,updated_at) VALUES ('p','alice','Pot',8,8);
+INSERT INTO pots (id,owner_user,name,created_at,updated_at,avatar_custom_color)
+VALUES ('p','alice','Pot',8,8,'#12AB9F');
 INSERT INTO pot_permissions (pot_id) VALUES ('p');
 INSERT INTO pot_runtime (pot_id) VALUES ('p');
 INSERT INTO pot_reminders (id,pot_id,owner_user,note,due_at,created_at)
 VALUES ('r','p','alice','Check the build',9,8);
 INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_kind,pot_avatar_swatch,
- pot_avatar_shape,at,kind,summary,text_json)
+ pot_avatar_shape,at,kind,summary,text_json,pot_avatar_custom_color)
 VALUES ('a1','alice','p','Pot','creature',1,'blob',8,'created','Pot was created',
- '{"key":"created","args":{"name":"Pot"}}');
+ '{"key":"created","args":{"name":"Pot"}}','#12AB9F');
 INSERT INTO update_settings (singleton,check_enabled,allow_prereleases,revision) VALUES (1,1,0,2);
 INSERT INTO threads (id,owner_user,kind,name,pot_a,last_seq,created_at,updated_at)
 VALUES ('t','alice','direct','','p',2,8,8);
@@ -76,8 +77,8 @@ INSERT INTO assistant_node (singleton,node_id)
 VALUES (1,'assistant_node-node_id');
 INSERT INTO images (id,owner_user,mime_type,bytes,created_at,role)
 VALUES ('images-id','images-owner_user','image/png','x',1,'avatar');
-INSERT INTO user_profiles (owner_user,display_name,avatar_color,avatar_image,revision,updated_at)
-VALUES ('user_profiles-owner_user','user_profiles-display_name',1,'images-id',1,1);
+INSERT INTO user_profiles (owner_user,display_name,avatar_color,avatar_image,revision,updated_at,avatar_custom_color)
+VALUES ('user_profiles-owner_user','user_profiles-display_name',1,'images-id',1,1,'#12AB9F');
 INSERT INTO calendar_events (id,owner_user,creation_key,creation_hash,spec_json,revision,end_before,deleted,created_at,updated_at)
 VALUES ('calendar_events-id','calendar_events-owner_user','calendar_events-creation_key','calendar_events-creation_hash','{}',1,'calendar_events-end_before',1,1,1);
 INSERT INTO calendar_exceptions (event_id,original_start,spec_json,cancelled)
@@ -206,8 +207,8 @@ INSERT INTO update_check (singleton,index_json,releases_json,looked_up_json,last
 VALUES (1,'{}','{}','{}',1,1,'update_check-last_result');
 INSERT INTO update_drain_fence (singleton,plan_id,since)
 VALUES (1,'update_drain_fence-plan_id',1);
-INSERT INTO deleted_pot_appearances (pot_id,owner_user,direct_thread_id,kind,swatch,shape,seed)
-VALUES ('deleted_pot_appearances-pot_id','deleted_pot_appearances-owner_user','deleted_pot_appearances-direct_thread_id','creature',1,'random',1);
+INSERT INTO deleted_pot_appearances (pot_id,owner_user,direct_thread_id,kind,swatch,shape,seed,custom_color)
+VALUES ('deleted_pot_appearances-pot_id','deleted_pot_appearances-owner_user','deleted_pot_appearances-direct_thread_id','creature',1,'random',1,'#12AB9F');
 INSERT INTO workspace_checks (workspace_id,owner_user,revision,timeout_seconds,checks_json,updated_at)
 VALUES ('w1','workspace_checks-owner_user',1,10,'[]',1);
 INSERT INTO run_check_rounds (id,session_id,run_id,seq,trigger,outcome,reason,settings_revision,timeout_seconds,checks_json,results_json,started_at,deadline_at,finished_at)

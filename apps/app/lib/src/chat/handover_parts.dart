@@ -5,6 +5,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
+import 'any_color.dart';
 import 'chat_data.dart';
 import 'effect_sheet.dart';
 import 'handover_data.dart';
@@ -37,6 +38,7 @@ class ReceiverAvatar extends ConsumerWidget {
       return Avatar.custom(
         name: pot.name,
         color: pot.avatarColor,
+        customColor: potOwnColor(pot.appearance),
         diameter: diameter,
         fontSize: fontSize,
         image: watchAvatarImage(ref, pot.avatarImage),

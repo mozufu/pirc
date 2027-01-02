@@ -58,14 +58,18 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
             "causal_roots_suspended",
             "pot_session_cleanups_thread",
             "update_activity_owner",
+            "deleted_pot_appearances",
             "gateway_interaction_answers",
             "obs_notifications",
             "pot_activity",
             "pot_command_domains",
             "pot_handovers",
             "pot_session_cleanups",
+            "pots",
+            "threads",
             "update_activity",
             "usage_events",
+            "user_profiles",
         ]
     );
     let kept: (i64, i64, i64, i64) = conn

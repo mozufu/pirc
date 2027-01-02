@@ -1,5 +1,7 @@
 //! The user's own profile (`GET|PATCH /api/me`): the name pots call them by
-//! and their avatar (plans/roadmap.md M7 step 0). A user without a profile
+//! and their avatar (plans/roadmap.md M7 step 0). `avatarCustomColor` (P100)
+//! is any colour, `#RRGGBB`; `avatarColor` is then the nearest given one,
+//! which an older app shows. A user without a profile
 //! has the signed-in name and colour 1.
 
 use axum::Router;
@@ -13,6 +15,7 @@ use crate::app::{AppState, ReqBody};
 use crate::auth::Identity;
 use crate::error::{ApiError, ApiResult};
 use crate::images;
+use crate::pots::appearance::custom_color;
 use crate::util::now_ms;
 
 pub const MAX_NAME: usize = 60;
@@ -23,33 +26,37 @@ pub struct Profile {
     pub display_name: String,
     pub avatar_color: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_custom_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_image: Option<String>,
     pub revision: i64,
 }
 
 /// The user's profile, saved or the default one.
 pub fn read(conn: &Connection, user: &str) -> ApiResult<Profile> {
-    let saved: Option<(String, u8, Option<String>, i64)> = conn
+    let saved = conn
         .query_row(
-            "SELECT display_name, avatar_color, avatar_image, revision FROM user_profiles WHERE owner_user=?1",
+            "SELECT display_name, avatar_color, avatar_custom_color, avatar_image, revision
+             FROM user_profiles WHERE owner_user=?1",
             [user],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| {
+                Ok(Profile {
+                    display_name: r.get(0)?,
+                    avatar_color: r.get(1)?,
+                    avatar_custom_color: r.get(2)?,
+                    avatar_image: r.get(3)?,
+                    revision: r.get(4)?,
+                })
+            },
         )
         .optional()?;
-    Ok(match saved {
-        Some((display_name, avatar_color, avatar_image, revision)) => Profile {
-            display_name,
-            avatar_color,
-            avatar_image,
-            revision,
-        },
-        None => Profile {
-            display_name: user.to_owned(),
-            avatar_color: 1,
-            avatar_image: None,
-            revision: 0,
-        },
-    })
+    Ok(saved.unwrap_or_else(|| Profile {
+        display_name: user.to_owned(),
+        avatar_color: 1,
+        avatar_custom_color: None,
+        avatar_image: None,
+        revision: 0,
+    }))
 }
 
 /// What the profile shows to the pots: the name only.
@@ -65,6 +72,10 @@ pub struct Patch {
     pub display_name: Option<String>,
     #[serde(default)]
     pub avatar_color: Option<u8>,
+    /// A colour of the user's own, or `null` to remove it. `avatarColor`
+    /// without it removes it too: an older app chose a given colour.
+    #[serde(default, deserialize_with = "present")]
+    pub avatar_custom_color: Option<Option<String>>,
     /// An uploaded picture, or `null` to remove it. Absent leaves it.
     #[serde(default, deserialize_with = "present")]
     pub avatar_image: Option<Option<String>>,
@@ -118,6 +129,12 @@ pub fn update(conn: &Connection, user: &str, patch: Patch) -> ApiResult<Profile>
             "avatarColor must be 1 to 5",
         ));
     }
+    let avatar_custom_color = match patch.avatar_custom_color {
+        Some(Some(color)) => Some(custom_color(&color)?),
+        Some(None) => None,
+        None if patch.avatar_color.is_some() => None,
+        None => current.avatar_custom_color.clone(),
+    };
     let avatar_image = match patch.avatar_image {
         None => current.avatar_image.clone(),
         Some(Some(id)) => {
@@ -128,12 +145,13 @@ pub fn update(conn: &Connection, user: &str, patch: Patch) -> ApiResult<Profile>
     };
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "INSERT INTO user_profiles(owner_user,display_name,avatar_color,avatar_image,revision,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6)
+        "INSERT INTO user_profiles(owner_user,display_name,avatar_color,avatar_image,revision,updated_at,avatar_custom_color)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)
          ON CONFLICT(owner_user) DO UPDATE SET display_name=excluded.display_name,
            avatar_color=excluded.avatar_color, avatar_image=excluded.avatar_image,
-           revision=excluded.revision, updated_at=excluded.updated_at",
-        params![user, display_name, avatar_color, avatar_image, current.revision + 1, now_ms()],
+           revision=excluded.revision, updated_at=excluded.updated_at,
+           avatar_custom_color=excluded.avatar_custom_color",
+        params![user, display_name, avatar_color, avatar_image, current.revision + 1, now_ms(), avatar_custom_color],
     )?;
     if current.avatar_image != avatar_image {
         images::release(&tx, current.avatar_image.as_deref())?;
@@ -247,6 +265,21 @@ mod tests {
             .0,
             400
         );
+        // Any colour stands beside the nearest given one; choosing a given one
+        // takes it off, and a change of something else leaves it.
+        let patch = async |body: serde_json::Value| {
+            call(&app, "PATCH", "/api/me", Some("alice"), None, Some(body)).await
+        };
+        let wrong = json!({ "revision": 1, "avatarCustomColor": "teal" });
+        assert_eq!(patch(wrong).await.0, 400);
+        let own = json!({ "revision": 1, "avatarColor": 2, "avatarCustomColor": "#12ab9f" });
+        let (_, me) = patch(own).await;
+        assert_eq!(me["profile"]["avatarCustomColor"], "#12AB9F");
+        assert_eq!(me["profile"]["avatarColor"], 2);
+        let (_, me) = patch(json!({ "revision": 2, "displayName": "Ice Bear" })).await;
+        assert_eq!(me["profile"]["avatarCustomColor"], "#12AB9F");
+        let (_, me) = patch(json!({ "revision": 3, "avatarColor": 4 })).await;
+        assert!(me["profile"].get("avatarCustomColor").is_none());
         let (_, bob) = call(&app, "GET", "/api/me", Some("bob"), None, None).await;
         assert_eq!(bob["profile"]["displayName"], "bob");
         // Pots call the user by the new name.

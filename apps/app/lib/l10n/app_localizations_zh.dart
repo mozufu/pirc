@@ -8249,6 +8249,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potLookModeImage => '自訂圖片';
 
   @override
+  String get customColor => '自訂顏色';
+
+  @override
+  String get customColorArea => '飽和度與亮度';
+
+  @override
+  String customColorAreaValue(int saturation, int brightness) {
+    return '飽和度 $saturation%，亮度 $brightness%';
+  }
+
+  @override
+  String get customColorHue => '色相';
+
+  @override
+  String get customColorCode => '色碼';
+
+  @override
+  String get customColorCodeError => '請輸入 6 位色碼（0–9、A–F），例如 #5D7FDB。';
+
+  @override
   String get potLookColorSection => '顏色';
 
   @override

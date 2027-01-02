@@ -194,6 +194,19 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
 - **Code/tests:** `lib/src/components/connection_states.dart`, `test/connection_states_test.dart`, app `connection_screens.dart`,
   `apps/app/test/connection_test.dart`.
 
+## Shared colour picker (P100)
+
+- **Symbols:** `showPircColorPicker` (`Future<Color?>`) and `PircColorPicker` (`lib/src/components/color_picker.dart`), in the shared sheet. From top to bottom:
+  a field of saturation (across) and brightness (up and down), 200 high with radius `md`; a hue bar, 14 thick; the preview (88) beside the code field;
+  Cancel and Done. The caller draws the preview and passes the words.
+- **Behaviour:** the field takes the pointer at once, so the sheet does not move under a drag. Arrow keys move the mark by 2 %, a screen reader changes the
+  brightness by 10 %. A code is read with or without `#`, in either case; a wrong one shows why and turns Done off. Black and grey keep the hue.
+- **Contrast** (`lib/src/free_color.dart`): eyes and letters take the other ink where the first has less than 3:1. A shape below 1.25:1 against the page has
+  a thin line. The given colours look as before.
+- **Entry:** the multicoloured field after the given colours (`AnyColorFace` in the app), with the chosen colour in its middle.
+- **Tests:** `test/free_color_test.dart`, `test/color_picker_test.dart`; in the app `test/free_colors_test.dart` with its goldens `color_picker_*` and
+  `pot_own_color_*`.
+
 ## P0-2g Shared time picker
 
 - **Exact symbols/behavior:** `showPircTimePicker` (`Future<TimeOfDay?>`) and `PircTimePickerDialog` (`lib/src/components/time_picker.dart`); no public

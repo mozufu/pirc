@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../free_color.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'pot_painter.dart' show potContrastRatio;
 
 export 'pot_avatar.dart';
 export 'pot_state.dart';
@@ -55,6 +57,7 @@ class Avatar extends StatelessWidget {
     super.key,
     required this.name,
     this.color = 1,
+    this.customColor,
     this.size = AvatarSize.standard,
     this.status = AvatarStatus.none,
     this.statusLabel,
@@ -71,6 +74,7 @@ class Avatar extends StatelessWidget {
     required double this.diameter,
     required double this.fontSize,
     this.color = 1,
+    this.customColor,
     this.me = false,
     this.image,
     this.ring,
@@ -82,6 +86,10 @@ class Avatar extends StatelessWidget {
 
   /// 1–5 (`avatar.1`–`avatar.5`).
   final int color;
+
+  /// Any colour (P100), shown in place of [color]; the letter is dark or light
+  /// by contrast. Ignored for [me].
+  final Color? customColor;
   final AvatarSize size;
   final AvatarStatus status;
 
@@ -105,15 +113,30 @@ class Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final diameter = this.diameter ?? size.diameter;
-    final background = me
-        ? colors['fill.hoverStrong']
-        : colors[avatarColorToken(color)];
-    final ink = me ? colors['text.secondary'] : colors['avatar.ink'];
+    final ringColor = ring ?? colors['surface.page'];
+    final custom = me ? null : customColor;
+    final background =
+        custom ??
+        (me ? colors['fill.hoverStrong'] : colors[avatarColorToken(color)]);
+    final ink = custom != null
+        ? pircInkOn(custom, preferred: pircInkLight, other: pircInkDark)
+        : me
+        ? colors['text.secondary']
+        : colors['avatar.ink'];
     Widget disc = Container(
       width: diameter,
       height: diameter,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: background,
+        shape: BoxShape.circle,
+        // A free colour as light or dark as the page keeps an edge.
+        border:
+            custom != null &&
+                potContrastRatio(custom, ringColor) < pircShapeContrast
+            ? Border.all(color: colors['line.strong'])
+            : null,
+      ),
       child: Text(
         avatarInitial(name),
         textScaler: TextScaler.noScaling,
@@ -142,7 +165,6 @@ class Avatar extends StatelessWidget {
         ],
       );
     }
-    final ringColor = ring ?? colors['surface.page'];
     final badge = switch (status) {
       AvatarStatus.none => null,
       AvatarStatus.working => _WorkingPill(small: size.small, ring: ringColor),

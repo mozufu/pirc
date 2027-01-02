@@ -62,6 +62,10 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.potCreationId`).
   bool potCreationId = false,
 
+  /// Pots, groups and the user may have any colour
+  /// (`features.customColors`, version 1).
+  bool customColors = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -157,6 +161,8 @@ Map<String, Object?> capabilitiesJson({
       },
     if (potCommandDomains)
       'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
+    if (customColors)
+      'customColors': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)
       'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
     if (projectMemory)

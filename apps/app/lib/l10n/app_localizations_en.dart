@@ -8779,6 +8779,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potLookModeImage => 'Custom image';
 
   @override
+  String get customColor => 'Custom color';
+
+  @override
+  String get customColorArea => 'Saturation and brightness';
+
+  @override
+  String customColorAreaValue(int saturation, int brightness) {
+    return 'Saturation $saturation%, brightness $brightness%';
+  }
+
+  @override
+  String get customColorHue => 'Hue';
+
+  @override
+  String get customColorCode => 'Color code';
+
+  @override
+  String get customColorCodeError =>
+      'Enter a code of six digits or letters from A to F, for example #5D7FDB.';
+
+  @override
   String get potLookColorSection => 'Color';
 
   @override

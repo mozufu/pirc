@@ -5,8 +5,10 @@
 //! state the same rules.
 //!
 //! On the wire, reads and writes carry `profile.appearance`:
-//! `{ kind, swatch?, shape?, seed?, image? }` with
+//! `{ kind, swatch?, customColor?, shape?, seed?, image? }` with
 //! `image: { original, thumbnail, centerX, centerY, scale, brightness }`.
+//! `customColor` (P100) is any colour, `#RRGGBB`, of a creature or a solid
+//! colour; `swatch` is then the nearest given one, which an older app shows.
 //! Reads also carry `profile.avatarColor`, derived by [`Appearance::legacy_color`]
 //! so an older app keeps parsing.
 
@@ -40,6 +42,16 @@ fn invalid(message: &str) -> ApiError {
     ApiError::new(400, "invalid_input", message)
 }
 
+/// A colour the user typed or picked, `#RRGGBB`, in capitals as it is stored.
+pub fn custom_color(value: &str) -> ApiResult<String> {
+    match value.strip_prefix('#') {
+        Some(digits) if digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            Ok(value.to_ascii_uppercase())
+        }
+        _ => Err(invalid("A custom colour is #RRGGBB")),
+    }
+}
+
 /// The picture of an image appearance and the composition the app rendered
 /// its thumbnail with. `center_x` and `center_y` are fractions of the
 /// original's width and height (0 to 1), `scale` the zoom (1 to 3) and
@@ -65,6 +77,9 @@ pub struct Appearance {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swatch: Option<i64>,
+    /// A colour of the user's own, shown in place of the swatch's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,6 +93,7 @@ impl Appearance {
         Self {
             kind: "creature".to_owned(),
             swatch: Some(swatch),
+            custom_color: None,
             shape: Some(shape.to_owned()),
             seed: None,
             image: None,
@@ -94,6 +110,12 @@ impl Appearance {
                 Ok(())
             }
         };
+        if let Some(color) = &self.custom_color {
+            none_of(self.kind == "image", "customColor", "image")?;
+            if custom_color(color)? != *color {
+                return Err(invalid("appearance.customColor is #RRGGBB in capitals"));
+            }
+        }
         match self.kind.as_str() {
             "creature" => {
                 if !self
@@ -189,10 +211,10 @@ impl Appearance {
     }
 }
 
-/// The appearance from ten columns, from `first`, in this order: `avatar_kind`,
+/// The appearance from eleven columns, from `first`, in this order: `avatar_kind`,
 /// `avatar_swatch`, `avatar_shape`, `avatar_seed`, `avatar_image_original`,
 /// `avatar_image_thumbnail`, `avatar_image_center_x`, `avatar_image_center_y`,
-/// `avatar_image_scale`, `avatar_image_brightness`.
+/// `avatar_image_scale`, `avatar_image_brightness`, `avatar_custom_color`.
 pub fn from_row(row: &Row, first: usize) -> rusqlite::Result<Appearance> {
     let original: Option<String> = row.get(first + 4)?;
     let thumbnail: Option<String> = row.get(first + 5)?;
@@ -210,6 +232,7 @@ pub fn from_row(row: &Row, first: usize) -> rusqlite::Result<Appearance> {
     Ok(Appearance {
         kind: row.get(first)?,
         swatch: row.get(first + 1)?,
+        custom_color: row.get(first + 10)?,
         shape: row.get(first + 2)?,
         seed: row.get(first + 3)?,
         image,
@@ -223,7 +246,8 @@ pub fn write(conn: &Connection, owner: &str, pot_id: &str, a: &Appearance) -> Ap
     conn.execute(
         "UPDATE pots SET avatar_kind=?3,avatar_swatch=?4,avatar_shape=?5,avatar_seed=?6,
           avatar_image_original=?7,avatar_image_thumbnail=?8,avatar_image_center_x=?9,
-          avatar_image_center_y=?10,avatar_image_scale=?11,avatar_image_brightness=?12
+          avatar_image_center_y=?10,avatar_image_scale=?11,avatar_image_brightness=?12,
+          avatar_custom_color=?13
          WHERE id=?1 AND owner_user=?2",
         params![
             pot_id,
@@ -238,6 +262,7 @@ pub fn write(conn: &Connection, owner: &str, pot_id: &str, a: &Appearance) -> Ap
             image.map(|i| i.center_y),
             image.map(|i| i.scale),
             image.map(|i| i.brightness),
+            a.custom_color,
         ],
     )?;
     Ok(())
@@ -256,12 +281,13 @@ pub fn require_images(conn: &Connection, owner: &str, a: &Appearance) -> ApiResu
 /// The next creature a new pot of `owner` gets: colour first, then shape. A
 /// combination one of the owner's pots wears is taken; when all 160 are taken
 /// the least worn one is reused, the first in that order. Random shapes,
-/// solid colours and pictures take none.
+/// colours of the user's own, solid colours and pictures take none.
 pub fn next_creature(conn: &Connection, owner: &str) -> ApiResult<Appearance> {
     let mut worn: HashMap<(i64, String), u32> = HashMap::new();
     let mut statement = conn.prepare(
         "SELECT avatar_swatch,avatar_shape FROM pots
-         WHERE owner_user=?1 AND avatar_kind='creature' AND avatar_shape!='random'",
+         WHERE owner_user=?1 AND avatar_kind='creature' AND avatar_shape!='random'
+          AND avatar_custom_color IS NULL",
     )?;
     for row in statement.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))? {
         *worn.entry(row?).or_default() += 1;
@@ -284,13 +310,14 @@ pub fn next_creature(conn: &Connection, owner: &str) -> ApiResult<Appearance> {
 
 /// `SELECT` expressions for a pots row's (alias `p`) appearance as the history
 /// keeps it after the pot is deleted, and as the activity log snapshots it:
-/// kind, swatch, shape and seed; a creature or a solid colour as it is, a
+/// kind, swatch, shape, seed and the user's own colour; a creature or a solid colour as it is, a
 /// picture as the default creature (swatch 1, shape `blob`).
 pub const RETAINED_COLUMNS: &str =
     "CASE p.avatar_kind WHEN 'image' THEN 'creature' ELSE p.avatar_kind END,
   CASE p.avatar_kind WHEN 'image' THEN 1 ELSE p.avatar_swatch END,
   CASE p.avatar_kind WHEN 'image' THEN 'blob' ELSE p.avatar_shape END,
-  CASE p.avatar_kind WHEN 'image' THEN NULL ELSE p.avatar_seed END";
+  CASE p.avatar_kind WHEN 'image' THEN NULL ELSE p.avatar_seed END,
+  p.avatar_custom_color";
 
 /// A `SELECT` expression: the JSON of the retained appearance of the deleted
 /// pot whose `deleted_pot_appearances` column `by` (`pot_id` or
@@ -298,7 +325,8 @@ pub const RETAINED_COLUMNS: &str =
 /// none.
 pub fn retained_json(by: &str, key: &str) -> String {
     format!(
-        "(SELECT json_object('kind',d.kind,'swatch',d.swatch,'shape',d.shape,'seed',d.seed)
+        "(SELECT json_object('kind',d.kind,'swatch',d.swatch,'shape',d.shape,'seed',d.seed,
+            'customColor',d.custom_color)
           FROM deleted_pot_appearances d WHERE d.{by}={key})"
     )
 }
@@ -313,7 +341,7 @@ pub fn parse_retained(json: Option<String>) -> Option<Appearance> {
 pub fn retain(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<()> {
     conn.execute(
         &format!(
-            "INSERT OR REPLACE INTO deleted_pot_appearances(pot_id,owner_user,direct_thread_id,kind,swatch,shape,seed)
+            "INSERT OR REPLACE INTO deleted_pot_appearances(pot_id,owner_user,direct_thread_id,kind,swatch,shape,seed,custom_color)
              SELECT p.id,p.owner_user,
               (SELECT t.id FROM threads t WHERE t.kind='direct' AND t.pot_a=p.id),
               {RETAINED_COLUMNS}

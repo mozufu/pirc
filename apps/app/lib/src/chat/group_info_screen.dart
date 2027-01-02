@@ -13,6 +13,7 @@ import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../leave_guard.dart';
 import '../work/work_data.dart';
+import 'any_color.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'group_data.dart';
@@ -457,7 +458,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
         pots.where((p) => p.id == id).firstOrNull?.name ?? l10n.groupNoHost;
     return [
       if (now.name != start.name) l10n.groupChangedName(now.name),
-      if (now.avatarColor != start.avatarColor ||
+      if (avatarColorOfThread(now) != avatarColorOfThread(start) ||
           now.avatarImage != start.avatarImage)
         l10n.groupChangedAvatar,
       if (!setEquals(now.pots.toSet(), start.pots.toSet()))
@@ -609,7 +610,7 @@ class _LookSheetState extends _EditState<_LookSheet> {
   PotThread get opened => widget.thread;
 
   late final _name = TextEditingController(text: start.name);
-  late int? _color = start.avatarColor;
+  late AvatarColor? _color = avatarColorOfThread(start);
   late String? _image = start.avatarImage;
   Uint8List? _bytes;
 
@@ -622,7 +623,9 @@ class _LookSheetState extends _EditState<_LookSheet> {
   @override
   void rebase(PotThread now) {
     if (_name.text.trim() == start.name) _name.text = now.name;
-    if (_color == start.avatarColor) _color = now.avatarColor;
+    if (_color == avatarColorOfThread(start)) {
+      _color = avatarColorOfThread(now);
+    }
     if (_image == start.avatarImage) {
       _image = now.avatarImage;
       _bytes = null;
@@ -632,7 +635,7 @@ class _LookSheetState extends _EditState<_LookSheet> {
   @override
   bool get changed =>
       _name.text.trim() != start.name ||
-      _color != start.avatarColor ||
+      _color != avatarColorOfThread(start) ||
       _image != start.avatarImage;
 
   @override
@@ -653,11 +656,13 @@ class _LookSheetState extends _EditState<_LookSheet> {
   @override
   Future<PotThread> patch(ThreadsApi threads, int revision) {
     final name = _name.text.trim();
+    final color = _color != avatarColorOfThread(start) ? _color : null;
     return threads.update(
       start.id,
       revision: revision,
       name: name != start.name ? name : null,
-      avatarColor: _color != start.avatarColor ? _color : null,
+      avatarColor: color?.given,
+      avatarCustomColor: color?.own,
       removeAvatarColor: _color == null && start.avatarColor != null,
       avatarImage: _image != start.avatarImage ? _image : null,
       removeAvatarImage: _image == null && start.avatarImage != null,
@@ -682,6 +687,7 @@ class _LookSheetState extends _EditState<_LookSheet> {
           ),
         ),
         AvatarPicker(
+          name: _name.text.trim(),
           color: _color,
           image: _image,
           bytes: _bytes,

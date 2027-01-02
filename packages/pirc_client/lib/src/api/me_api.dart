@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import '../models/capabilities.dart';
 
 /// The signed-in user as pots and the drawer show them.
 ///
@@ -11,6 +12,7 @@ class UserProfile {
   const UserProfile({
     this.displayName = '',
     this.avatarColor = 1,
+    this.avatarCustomColor,
     this.avatarImage,
     this.revision = 0,
   });
@@ -18,6 +20,7 @@ class UserProfile {
   factory UserProfile.fromJson(Object? json) => UserProfile(
     displayName: str(field(json, 'displayName')) ?? '',
     avatarColor: number(field(json, 'avatarColor')) ?? 1,
+    avatarCustomColor: str(field(json, 'avatarCustomColor')),
     avatarImage: str(field(json, 'avatarImage')),
     revision: number(field(json, 'revision')) ?? 0,
   );
@@ -27,6 +30,10 @@ class UserProfile {
 
   /// 1–5 (`avatar.<n>`).
   final int avatarColor;
+
+  /// A colour of the user's own, `#RRGGBB`, shown in place of [avatarColor],
+  /// which is then the nearest given one.
+  final String? avatarCustomColor;
 
   /// An image ID for `GET /api/images/{id}`.
   final String? avatarImage;
@@ -47,10 +54,14 @@ class MeApi {
   Future<UserProfile> read() async => _profile(await api.get('/api/me'));
 
   /// Changes the given fields. [removeAvatarImage] sends `avatarImage: null`.
+  /// [avatarColor] alone also removes the user's own colour;
+  /// [avatarCustomColor] goes with the nearest given one and only to a Gateway
+  /// with [Capabilities.supportsCustomColors].
   Future<UserProfile> update({
     required int revision,
     String? displayName,
     int? avatarColor,
+    String? avatarCustomColor,
     String? avatarImage,
     bool removeAvatarImage = false,
   }) async {
@@ -60,6 +71,7 @@ class MeApi {
         'revision': revision,
         'displayName': ?displayName,
         'avatarColor': ?avatarColor,
+        'avatarCustomColor': ?avatarCustomColor,
         if (removeAvatarImage)
           'avatarImage': null
         else

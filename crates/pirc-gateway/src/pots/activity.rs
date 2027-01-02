@@ -229,7 +229,7 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
     let inserted = conn.execute(
         &format!(
             "INSERT INTO pot_activity(id,owner_user,pot_id,pot_name,
-           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,at,kind,
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,pot_avatar_custom_color,at,kind,
            counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,text_json)
          SELECT ?1,?2,p.id,p.name,{},?4,?5,?6,?7,?8,?9,?10,?11,?12,?13 FROM pots p WHERE p.id=?3 AND p.owner_user=?2",
             super::appearance::RETAINED_COLUMNS
@@ -388,6 +388,7 @@ fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
     let look = Appearance {
         kind: r.get(12)?,
         swatch: r.get(13)?,
+        custom_color: r.get(18)?,
         shape: r.get(14)?,
         seed: r.get(15)?,
         image: None,
@@ -542,7 +543,8 @@ fn pot_rows(
 ) -> ApiResult<Vec<(Place, Activity)>> {
     let mut sql = String::from(
         "SELECT id,pot_id,pot_name,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,
-           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,text_json,rowid
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,text_json,rowid,
+           pot_avatar_custom_color
          FROM pot_activity WHERE owner_user=?",
     );
     let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];

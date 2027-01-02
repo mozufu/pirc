@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'any_color.dart';
 import 'pot_editor_route.dart';
 import 'pot_look.dart';
 
@@ -22,13 +23,15 @@ import 'pot_look.dart';
 /// The parent owns the image picker and crop screen: [editImage] receives
 /// the current look and returns the updated one (or null when nothing
 /// changed), and [picture] returns the image provider to show for an image
-/// look.
+/// look. [customColors] offers any colour after the given ones, for a
+/// Gateway with `features.customColors`.
 Future<PotLook?> editPotLook(
   BuildContext context, {
   required PotLook initial,
   required String name,
   required Future<PotLook?> Function(BuildContext, PotLook) editImage,
   required ImageProvider? Function(PotLook) picture,
+  bool customColors = false,
 }) {
   return pushPotEditor<PotLook>(
     context,
@@ -38,6 +41,7 @@ Future<PotLook?> editPotLook(
       name: name,
       editImage: editImage,
       picture: picture,
+      customColors: customColors,
     ),
   );
 }
@@ -55,12 +59,14 @@ class PotLookEditor extends StatefulWidget {
     required this.name,
     required this.editImage,
     required this.picture,
+    this.customColors = false,
   });
 
   final PotLook initial;
   final String name;
   final Future<PotLook?> Function(BuildContext, PotLook) editImage;
   final ImageProvider? Function(PotLook) picture;
+  final bool customColors;
 
   @override
   State<PotLookEditor> createState() => _PotLookEditorState();
@@ -158,27 +164,85 @@ class _PotLookEditorState extends State<PotLookEditor> {
 
   int _newSeed() => 1 + _random.nextInt(_randomShapeSeedLimit);
 
+  /// A new [swatch] takes [customColor] with it; without one both stay.
   PotAppearance _creatureWith({
     int? swatch,
+    String? customColor,
     String? shape,
     int? seed,
     bool regenerateSeed = false,
   }) {
     final nextSwatch = swatch ?? _creatureSwatch;
+    final nextCustom = swatch == null
+        ? _look.creature.customColor
+        : customColor;
     final nextShape = shape ?? _creatureShape;
     if (nextShape == PotAppearance.randomShape) {
       final nextSeed = regenerateSeed
           ? _newSeed()
           : seed ?? _look.creature.seed ?? _newSeed();
-      return PotAppearance(
-        kind: PotAppearance.creatureKind,
+      return PotAppearance.randomCreature(
         swatch: nextSwatch,
-        shape: PotAppearance.randomShape,
+        customColor: nextCustom,
         seed: nextSeed,
       );
     }
-    return PotAppearance.creature(swatch: nextSwatch, shape: nextShape);
+    return PotAppearance.creature(
+      swatch: nextSwatch,
+      customColor: nextCustom,
+      shape: nextShape,
+    );
   }
+
+  /// The creature's colour as shown: its own, or the given one.
+  Color get _creatureColor => _shownCreatureColor(_look);
+  Color get _solidColor => _shownSolidColor(_look);
+
+  /// Lets the user pick any colour for the creature or the solid look, and
+  /// shows it on the look itself.
+  Future<void> _pickColor() async {
+    final solid = _look.kind == PotAppearance.colorKind;
+    final look = _look;
+    final picked = await pickAnyColor(
+      context,
+      initial: solid ? _solidColor : _creatureColor,
+      given: solid ? PircPot.paletteMono : PircPot.paletteDefault,
+      preview: (context, color) => PircPotAvatar(
+        key: const ValueKey('pot-look-color-preview'),
+        name: widget.name,
+        statusLabel: '',
+        color: color,
+        diameter: AvatarSize.lg.diameter,
+        surface: PotSurface.profile,
+        shapeId: solid ? 'circle' : look.creature.shape ?? 'blob',
+        seed: solid ? 1 : look.creature.seed ?? 1,
+        mode: solid ? PotMode.solid : PotMode.creature,
+        showInitial: solid,
+        background: PircColorTokens.of(context)['surface.layer'],
+        excludeSemantics: true,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _apply(
+      solid
+          ? _look.copyWith(color: picked.given, customColor: picked.own)
+          : _look.copyWith(
+              creature: _creatureWith(
+                swatch: picked.given,
+                customColor: picked.own,
+              ),
+            ),
+    );
+  }
+
+  /// The multicoloured field after the given colours.
+  Widget _anyColor(AppLocalizations l10n, Color? own) => _SwatchButton(
+    key: const ValueKey('pot-look-any-color'),
+    face: AnyColorFace(color: own),
+    selected: own != null,
+    label: l10n.customColor,
+    onTap: _pickColor,
+  );
 
   void _setMode(String kind) {
     if (_look.kind == kind) return;
@@ -336,7 +400,7 @@ class _PotLookEditorState extends State<PotLookEditor> {
       builder: (sheetContext) => _ShapeSheet(
         selected: _creatureShape,
         seed: _look.creature.seed ?? _sampleSeed,
-        color: PircPot.paletteDefault[_creatureSwatch - 1],
+        color: _creatureColor,
         onSelected: (shape) => Navigator.of(sheetContext).pop(shape),
       ),
     );
@@ -461,7 +525,8 @@ class _PotLookEditorState extends State<PotLookEditor> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final shape = _creatureShape;
-    final color = PircPot.paletteDefault[_creatureSwatch - 1];
+    final color = _creatureColor;
+    final own = potOwnColor(_look.creature);
     final quick = <String>[
       ..._quickShapeIds,
       if (!_quickShapeIds.contains(shape)) shape,
@@ -479,10 +544,11 @@ class _PotLookEditorState extends State<PotLookEditor> {
                 _SwatchButton(
                   key: ValueKey('pot-look-color-${i + 1}'),
                   color: PircPot.paletteDefault[i],
-                  selected: _creatureSwatch == i + 1,
+                  selected: own == null && _creatureSwatch == i + 1,
                   label: _creatureColorLabel(l10n, i + 1),
                   onTap: () => _setCreatureSwatch(i + 1),
                 ),
+              if (widget.customColors || own != null) _anyColor(l10n, own),
             ],
           ),
         ),
@@ -577,6 +643,7 @@ class _PotLookEditorState extends State<PotLookEditor> {
 
   Widget _solidSections(BuildContext context, AppLocalizations l10n) {
     final color = _look.color.clamp(1, PircPot.paletteMono.length);
+    final own = parsePircColor(_look.customColor);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -591,10 +658,11 @@ class _PotLookEditorState extends State<PotLookEditor> {
                 _SwatchButton(
                   key: ValueKey('pot-look-solid-color-${i + 1}'),
                   color: PircPot.paletteMono[i],
-                  selected: color == i + 1,
+                  selected: own == null && color == i + 1,
                   label: _solidColorLabel(l10n, i + 1),
                   onTap: () => _setSolidColor(i + 1),
                 ),
+              if (widget.customColors || own != null) _anyColor(l10n, own),
             ],
           ),
         ),
@@ -931,17 +999,9 @@ class _PreviewHeaderDelegate extends SliverPersistentHeaderDelegate {
         ? (look.creature.shape ?? 'blob')
         : 'circle';
     final seed = mode == PotMode.creature ? look.creature.seed ?? 1 : 1;
-    final swatch = (look.creature.swatch ?? 1).clamp(
-      1,
-      PircPot.paletteDefault.length,
-    );
     final color = switch (mode) {
-      PotMode.creature => PircPot.paletteDefault[swatch - 1],
-      PotMode.solid =>
-        PircPot.paletteMono[(look.color - 1).clamp(
-          0,
-          PircPot.paletteMono.length - 1,
-        )],
+      PotMode.creature => _shownCreatureColor(look),
+      PotMode.solid => _shownSolidColor(look),
       PotMode.image => PircPot.paletteDefault.first,
     };
     return DecoratedBox(
@@ -1105,13 +1165,17 @@ class _ModeChipState extends State<_ModeChip> {
 class _SwatchButton extends StatefulWidget {
   const _SwatchButton({
     super.key,
-    required this.color,
+    this.color,
+    this.face,
     required this.selected,
     required this.label,
     required this.onTap,
   });
 
-  final Color color;
+  final Color? color;
+
+  /// Drawn in place of [color].
+  final Widget? face;
   final bool selected;
   final String label;
   final VoidCallback onTap;
@@ -1186,12 +1250,14 @@ class _SwatchButtonState extends State<_SwatchButton> {
                   ),
                 ),
                 padding: const EdgeInsets.all(2),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
+                child:
+                    widget.face ??
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: widget.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
               ),
             ),
           ),
@@ -1503,6 +1569,18 @@ String _shapeLabel(AppLocalizations l10n, String id) => switch (id) {
   PotAppearance.randomShape => l10n.potLookShapeRandom,
   _ => id,
 };
+
+Color _shownCreatureColor(PotLook look) =>
+    potOwnColor(look.creature) ??
+    PircPot.paletteDefault[(look.creature.swatch ?? 1).clamp(
+          1,
+          PircPot.paletteDefault.length,
+        ) -
+        1];
+
+Color _shownSolidColor(PotLook look) =>
+    parsePircColor(look.customColor) ??
+    PircPot.paletteMono[look.color.clamp(1, PircPot.paletteMono.length) - 1];
 
 String _creatureColorLabel(AppLocalizations l10n, int swatch) =>
     switch (swatch) {

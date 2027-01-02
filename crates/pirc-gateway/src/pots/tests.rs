@@ -4610,6 +4610,7 @@ mod threads {
             GroupInput {
                 name: "Release".into(),
                 avatar_color: Some(3),
+                avatar_custom_color: None,
                 avatar_image: None,
                 host_pot_id: host.clone(),
                 member_pot_ids: vec![member.clone(), third.clone()],
@@ -4654,6 +4655,7 @@ mod threads {
         let lonely = GroupInput {
             name: "Solo".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: host.clone(),
             member_pot_ids: vec![host.clone()],
@@ -4718,6 +4720,7 @@ mod threads {
             GroupInput {
                 name: "Release".into(),
                 avatar_color: None,
+                avatar_custom_color: None,
                 avatar_image: None,
                 host_pot_id: host.clone(),
                 member_pot_ids: vec![member],
@@ -4840,6 +4843,7 @@ mod threads {
             GroupInput {
                 name: "Release".into(),
                 avatar_color: Some(2),
+                avatar_custom_color: None,
                 avatar_image: None,
                 host_pot_id: a.clone(),
                 member_pot_ids: vec![b.clone()],
@@ -4927,6 +4931,7 @@ mod threads {
         let group = GroupInput {
             name: "One more".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: a.clone(),
             member_pot_ids: vec![b.clone()],
@@ -8184,6 +8189,7 @@ mod guard {
             GroupInput {
                 name: "Room".into(),
                 avatar_color: None,
+                avatar_custom_color: None,
                 avatar_image: None,
                 host_pot_id: host.to_owned(),
                 member_pot_ids: members.to_vec(),
@@ -9693,6 +9699,7 @@ mod handover {
                 GroupInput {
                     name: "Release".into(),
                     avatar_color: None,
+                    avatar_custom_color: None,
                     avatar_image: None,
                     host_pot_id: a.clone(),
                     member_pot_ids: vec![b.clone()],

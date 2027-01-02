@@ -14,6 +14,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Settings → General** chooses whether each tab opens where you left it, as before, or with its list. Drafts stay either way.
 - **Nothing you changed is lost by accident.** Leaving the settings of a pot, the limits, project checks, the name of this device, your profile or a group with changes asks whether to save or discard them, also when you close the browser tab.
 - **Settings → General** on Android chooses the refresh rate: the system's, 60 Hz or the highest. Android may still use another.
+- **Any colour for avatars.** After the given colours of a pot, a group and your own avatar stands a multicoloured one. It opens a picker, or takes a code such as `#5D7FDB`. Eyes and letters turn light or dark so that they stay readable. An older app shows the nearest given colour.
 - Your own messages have the same menu as the others. In Work it also opens on the edge of a message and on its pictures.
 
 ### Changed

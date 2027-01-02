@@ -55,6 +55,7 @@ class PotThread {
     required this.kind,
     this.name = '',
     this.avatarColor,
+    this.avatarCustomColor,
     this.avatarImage,
     this.hostPotId,
     this.projectId,
@@ -73,6 +74,7 @@ class PotThread {
     kind: str(field(json, 'kind')) ?? '',
     name: str(field(json, 'name')) ?? '',
     avatarColor: number(field(json, 'avatarColor')),
+    avatarCustomColor: str(field(json, 'avatarCustomColor')),
     avatarImage: str(field(json, 'avatarImage')),
     hostPotId: text(field(json, 'hostPotId')),
     projectId: text(field(json, 'projectId')),
@@ -102,6 +104,10 @@ class PotThread {
 
   /// A group's colour, 1–5.
   final int? avatarColor;
+
+  /// A group's own colour, `#RRGGBB`, shown in place of [avatarColor], which
+  /// is then the nearest given one.
+  final String? avatarCustomColor;
 
   /// A group's image ID (provisional, step 0).
   final String? avatarImage;
@@ -716,6 +722,7 @@ class ThreadsApi {
     required String hostPotId,
     required List<String> memberPotIds,
     int? avatarColor,
+    String? avatarCustomColor,
     String? avatarImage,
     String? projectId,
     String? creationId,
@@ -725,6 +732,7 @@ class ThreadsApi {
       'hostPotId': hostPotId,
       'memberPotIds': memberPotIds,
       'avatarColor': ?avatarColor,
+      'avatarCustomColor': ?avatarCustomColor,
       'avatarImage': ?avatarImage,
       'projectId': ?projectId,
       'creationId': ?creationId,
@@ -733,11 +741,14 @@ class ThreadsApi {
 
   /// Edits a group. [removeAvatarImage] sends `avatarImage: null`;
   /// [removeAvatarColor] sends `avatarColor: null` (the members' faces).
+  /// [avatarColor] alone also removes the group's own colour;
+  /// [avatarCustomColor] goes with the nearest given one.
   Future<PotThread> update(
     String id, {
     required int revision,
     String? name,
     int? avatarColor,
+    String? avatarCustomColor,
     bool removeAvatarColor = false,
     String? avatarImage,
     bool removeAvatarImage = false,
@@ -754,6 +765,7 @@ class ThreadsApi {
           'avatarColor': null
         else
           'avatarColor': ?avatarColor,
+        'avatarCustomColor': ?avatarCustomColor,
         if (removeAvatarImage)
           'avatarImage': null
         else

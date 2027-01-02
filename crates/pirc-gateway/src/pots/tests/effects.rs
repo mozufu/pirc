@@ -233,6 +233,7 @@ fn world() -> World {
         GroupInput {
             name: "Release".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: actor.clone(),
             member_pot_ids: vec![peer.clone(), bystander],

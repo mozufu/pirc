@@ -479,6 +479,7 @@ async fn two_threads_of_one_pot_reply_one_after_the_other() {
         GroupInput {
             name: "Team".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: host.clone(),
             member_pot_ids: vec![extra],
@@ -575,6 +576,7 @@ async fn a_message_the_pot_sends_before_the_end_belongs_to_the_reply() {
         GroupInput {
             name: "Team".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: pot.clone(),
             member_pot_ids: vec![friend],
@@ -662,6 +664,7 @@ async fn a_wake_the_gateway_refuses_to_deliver_is_refused() {
         GroupInput {
             name: "Team".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: host.clone(),
             member_pot_ids: vec![member.clone()],
@@ -996,6 +999,7 @@ async fn a_stop_is_refused_in_a_group_for_a_stale_version_and_across_accounts() 
         GroupInput {
             name: "Team".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: host.clone(),
             member_pot_ids: vec![extra],
@@ -1387,6 +1391,7 @@ async fn a_message_waits_while_the_pot_works_elsewhere_and_says_so() {
         GroupInput {
             name: "Team".into(),
             avatar_color: None,
+            avatar_custom_color: None,
             avatar_image: None,
             host_pot_id: pot.clone(),
             member_pot_ids: vec![other],

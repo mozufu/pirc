@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../chat/any_color.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/handover_parts.dart';
@@ -28,14 +29,14 @@ const meLocation = '/me';
 
 /// The user as the app shows them: the profile once read, else the
 /// account name with the neutral avatar.
-({String name, int? color, String? image}) watchMe(WidgetRef ref) {
+({String name, AvatarColor? color, String? image}) watchMe(WidgetRef ref) {
   final me = ref.watch(meProvider).value;
   final account =
       ref.watch(connectionProvider.select((s) => s.connection?.account)) ?? '';
   if (me == null) return (name: account, color: null, image: null);
   return (
     name: me.displayName.isEmpty ? account : me.displayName,
-    color: me.avatarColor,
+    color: avatarColorOf(me.avatarColor, me.avatarCustomColor),
     image: me.avatarImage,
   );
 }
@@ -55,7 +56,7 @@ class MeAvatar extends ConsumerWidget {
   final AvatarSize size;
 
   /// Overrides for the edit sheet's preview.
-  final int? color;
+  final AvatarColor? color;
   final String? image;
   final ImageProvider? picture;
   final String? name;
@@ -66,7 +67,8 @@ class MeAvatar extends ConsumerWidget {
     final color = this.color ?? me.color;
     return Avatar(
       name: name ?? me.name,
-      color: color ?? 1,
+      color: color?.given ?? 1,
+      customColor: parsePircColor(color?.own),
       me: color == null,
       size: size,
       image: picture ?? watchAvatarImage(ref, image ?? me.image),
@@ -522,7 +524,11 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   UserProfile get start => widget.start;
 
   late final _name = TextEditingController(text: start.displayName);
-  late int _color = start.avatarColor;
+  late final AvatarColor _startColor = avatarColorOf(
+    start.avatarColor,
+    start.avatarCustomColor,
+  )!;
+  late AvatarColor _color = _startColor;
   late String? _image = start.avatarImage;
   Uint8List? _bytes;
 
@@ -554,7 +560,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
   bool get _changed =>
       _name.text.trim() != start.displayName ||
-      _color != start.avatarColor ||
+      _color != _startColor ||
       _image != start.avatarImage;
 
   Future<void> _save() async {
@@ -570,7 +576,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       await me.update(
         revision: _revision,
         displayName: name != start.displayName ? name : null,
-        avatarColor: _color != start.avatarColor ? _color : null,
+        avatarColor: _color != _startColor ? _color.given : null,
+        avatarCustomColor: _color != _startColor ? _color.own : null,
         avatarImage: _image != start.avatarImage ? _image : null,
         removeAvatarImage: _image == null && start.avatarImage != null,
       );
@@ -655,6 +662,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
             ),
           ),
           AvatarPicker(
+            name: _name.text.trim(),
             color: _color,
             image: _image,
             bytes: _bytes,

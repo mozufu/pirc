@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
+import '../chat/any_color.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/pot_conversation_screen.dart';
 import '../chat/thread_cards.dart';
@@ -455,6 +456,7 @@ class PovThreadScreen extends ConsumerWidget {
               name: l10n.povMe(name),
               rightSide: true,
               tint: pot?.avatarColor ?? 1,
+              tintColor: potOwnColor(pot?.appearance),
               footer: footer,
               footerGap: 0,
             );
@@ -614,6 +616,7 @@ class PovWorkScreen extends ConsumerWidget {
             name: l10n.povMe(name),
             rightSide: true,
             tint: pot?.avatarColor ?? 1,
+            tintColor: potOwnColor(pot?.appearance),
             meta: [
               clockTime(context, item.createdAt, now: now),
               ?switch (item.delivery) {

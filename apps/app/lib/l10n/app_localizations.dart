@@ -14186,6 +14186,42 @@ abstract class AppLocalizations {
   /// **'Custom image'**
   String get potLookModeImage;
 
+  /// No description provided for @customColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom color'**
+  String get customColor;
+
+  /// No description provided for @customColorArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Saturation and brightness'**
+  String get customColorArea;
+
+  /// No description provided for @customColorAreaValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Saturation {saturation}%, brightness {brightness}%'**
+  String customColorAreaValue(int saturation, int brightness);
+
+  /// No description provided for @customColorHue.
+  ///
+  /// In en, this message translates to:
+  /// **'Hue'**
+  String get customColorHue;
+
+  /// No description provided for @customColorCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Color code'**
+  String get customColorCode;
+
+  /// No description provided for @customColorCodeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a code of six digits or letters from A to F, for example #5D7FDB.'**
+  String get customColorCodeError;
+
   /// No description provided for @potLookColorSection.
   ///
   /// In en, this message translates to:

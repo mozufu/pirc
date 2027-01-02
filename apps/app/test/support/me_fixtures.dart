@@ -193,9 +193,16 @@ class MeFixture extends ChatFixture {
       if (body['revision'] != profile['revision']) {
         return apiError(409, 'revision_conflict');
       }
+      // A given colour alone takes the user's own away.
+      if (body.containsKey('avatarColor')) profile.remove('avatarCustomColor');
       profile = {
         ...profile,
-        for (final key in ['displayName', 'avatarColor', 'avatarImage'])
+        for (final key in [
+          'displayName',
+          'avatarColor',
+          'avatarCustomColor',
+          'avatarImage',
+        ])
           if (body.containsKey(key)) key: body[key],
         'revision': (profile['revision']! as int) + 1,
       };

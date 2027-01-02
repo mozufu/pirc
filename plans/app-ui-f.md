@@ -115,6 +115,8 @@ Nine states: idle with eyes open; received, one enlarged light hop; thinking, sq
   - `CHECK` constraints enforce every range and combination; the store validates the
     same rules with clear errors.
   - Groups and the user keep `avatar_color` 1–5; their range is not widened.
+  - **P100** adds a free colour beside the given one: `avatar_custom_color`
+    on pots, groups and the user ([M13 ticket 08](m13/issues/08-pictures-and-colours.md)).
 - [ ] **Built fresh.** Earlier pot appearances are not carried over.
   - The schema step drops the old pot avatar columns and releases the images they
     referred to.

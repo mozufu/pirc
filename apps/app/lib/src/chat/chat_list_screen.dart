@@ -18,6 +18,7 @@ import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
 import '../list_ui.dart';
 import '../search_scaffold.dart';
+import 'any_color.dart';
 import 'chat_data.dart';
 import '../updates/update_banner.dart';
 import '../updates/update_sheet.dart';
@@ -510,7 +511,7 @@ class GroupThreadAvatar extends ConsumerWidget {
          key: key,
          name: thread.name,
          members: members,
-         color: thread.avatarColor,
+         color: avatarColorOfThread(thread),
          image: thread.avatarImage,
          size: size,
          ring: ring,
@@ -518,7 +519,7 @@ class GroupThreadAvatar extends ConsumerWidget {
 
   final String name;
   final List<PotSummary> members;
-  final int? color;
+  final AvatarColor? color;
 
   /// The uploaded picture's ID.
   final String? image;
@@ -581,7 +582,13 @@ class GroupThreadAvatar extends ConsumerWidget {
         ),
       );
     }
-    return Avatar(name: name, color: color ?? 1, image: picture, size: size);
+    return Avatar(
+      name: name,
+      color: color?.given ?? 1,
+      customColor: parsePircColor(color?.own),
+      image: picture,
+      size: size,
+    );
   }
 }
 

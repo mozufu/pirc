@@ -2378,6 +2378,12 @@
   "potLookModeCreature": "生物",
   "potLookModeColor": "單色",
   "potLookModeImage": "自訂圖片",
+  "customColor": "自訂顏色",
+  "customColorArea": "飽和度與亮度",
+  "customColorAreaValue": "飽和度 {saturation}%，亮度 {brightness}%",
+  "customColorHue": "色相",
+  "customColorCode": "色碼",
+  "customColorCodeError": "請輸入 6 位色碼（0–9、A–F），例如 #5D7FDB。",
   "potLookColorSection": "顏色",
   "potLookColorSwatch": "顏色 {color}",
   "@potLookColorSwatch": {

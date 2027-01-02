@@ -803,10 +803,11 @@ const SELECT: &str = concat!(
   m.reach,m.dm_send,m.dm_receive,m.max_concurrent_works,m.budget_money_month_micros,m.budget_tokens_day,
   r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,m.trust_preset,m.keep_browser_logins,
   ",
-    // The appearance's ten columns (`appearance::from_row`), from index 22.
+    // The appearance's eleven columns (`appearance::from_row`), from index 22.
     "p.avatar_kind,p.avatar_swatch,p.avatar_shape,p.avatar_seed,
   p.avatar_image_original,p.avatar_image_thumbnail,p.avatar_image_center_x,
-  p.avatar_image_center_y,p.avatar_image_scale,p.avatar_image_brightness
+  p.avatar_image_center_y,p.avatar_image_scale,p.avatar_image_brightness,
+  p.avatar_custom_color
   FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id"
 );
 

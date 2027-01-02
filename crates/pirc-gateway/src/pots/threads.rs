@@ -42,6 +42,10 @@ pub struct Thread {
     pub kind: String,
     pub name: String,
     pub avatar_color: Option<u8>,
+    /// A group's own colour, `#RRGGBB` (P100); `avatar_color` is then the
+    /// nearest given one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_custom_color: Option<String>,
     pub host_pot_id: Option<String>,
     pub project_id: Option<String>,
     /// Member pots: the direct thread's pot, a DM's two pots, a group's members.
@@ -179,6 +183,7 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
         kind: row.get(1)?,
         name: row.get(2)?,
         avatar_color: row.get(3)?,
+        avatar_custom_color: row.get(14)?,
         host_pot_id: row.get(4)?,
         project_id: row.get(5)?,
         pots: [row.get::<_, Option<String>>(6)?, row.get(7)?]
@@ -234,7 +239,8 @@ fn thread_columns() -> String {
         "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision,{},
          EXISTS(SELECT 1 FROM pot_session_cleanups c WHERE c.thread_id=threads.id
                 AND NOT EXISTS(SELECT 1 FROM session_deletions d
-                    WHERE d.session_id=c.session_id AND d.status='deleted'))
+                    WHERE d.session_id=c.session_id AND d.status='deleted')),
+         avatar_custom_color
          FROM threads",
         appearance::retained_json("direct_thread_id", "threads.id")
     )
@@ -505,12 +511,28 @@ pub struct GroupInput {
     pub name: String,
     #[serde(default)]
     pub avatar_color: Option<u8>,
+    /// Any colour; `avatar_color` is then the nearest given one.
+    #[serde(default)]
+    pub avatar_custom_color: Option<String>,
     #[serde(default)]
     pub avatar_image: Option<String>,
     pub host_pot_id: String,
     pub member_pot_ids: Vec<String>,
     #[serde(default)]
     pub project_id: Option<String>,
+}
+
+/// A group's own colour as it is stored; it stands beside a given one.
+fn own_color(given: Option<u8>, custom: Option<&str>) -> ApiResult<Option<String>> {
+    let Some(custom) = custom else {
+        return Ok(None);
+    };
+    if given.is_none() {
+        return Err(invalid(
+            "avatarCustomColor needs avatarColor, the nearest given colour",
+        ));
+    }
+    appearance::custom_color(custom).map(Some)
 }
 
 pub fn create_group(conn: &Connection, owner: &str, input: GroupInput) -> ApiResult<Thread> {
@@ -531,6 +553,7 @@ pub fn create_group_as(
     if input.avatar_color.is_some_and(|c| !(1..=5).contains(&c)) {
         return Err(invalid("avatarColor must be 1 to 5"));
     }
+    let custom_color = own_color(input.avatar_color, input.avatar_custom_color.as_deref())?;
     let mut members = input.member_pot_ids.clone();
     if !members.contains(&input.host_pot_id) {
         members.push(input.host_pot_id.clone());
@@ -549,9 +572,9 @@ pub fn create_group_as(
         super::images_owned(conn, owner, image)?;
     }
     conn.execute(
-        "INSERT INTO threads(id,owner_user,kind,name,avatar_color,avatar_image,host_pot_id,project_id,created_at,updated_at)
-         VALUES(?1,?2,'group',?3,?4,?8,?5,?6,?7,?7)",
-        params![id, owner, name, input.avatar_color, input.host_pot_id, input.project_id, stamp, input.avatar_image],
+        "INSERT INTO threads(id,owner_user,kind,name,avatar_color,avatar_image,host_pot_id,project_id,created_at,updated_at,avatar_custom_color)
+         VALUES(?1,?2,'group',?3,?4,?8,?5,?6,?7,?7,?9)",
+        params![id, owner, name, input.avatar_color, input.host_pot_id, input.project_id, stamp, input.avatar_image, custom_color],
     )?;
     for pot in &members {
         conn.execute(
@@ -637,6 +660,10 @@ pub struct GroupPatch {
     pub name: Option<String>,
     #[serde(default, deserialize_with = "crate::me::present_u8")]
     pub avatar_color: Option<Option<u8>>,
+    /// Any colour, or `null` to remove it. `avatarColor` without it removes
+    /// it too: an older app chose a given colour or the members' faces.
+    #[serde(default, deserialize_with = "crate::me::present")]
+    pub avatar_custom_color: Option<Option<String>>,
     #[serde(default, deserialize_with = "crate::me::present")]
     pub avatar_image: Option<Option<String>>,
     #[serde(default)]
@@ -674,6 +701,11 @@ pub fn update_group(
         }
         Some(name) => name.to_owned(),
     };
+    let custom_color = match &patch.avatar_custom_color {
+        Some(color) => color.clone(),
+        None if patch.avatar_color.is_some() => None,
+        None => thread.avatar_custom_color.clone(),
+    };
     let color = match patch.avatar_color {
         None => thread.avatar_color,
         Some(color) => {
@@ -683,6 +715,7 @@ pub fn update_group(
             color
         }
     };
+    let custom_color = own_color(color, custom_color.as_deref())?;
     let image = match patch.avatar_image {
         None => thread.avatar_image.clone(),
         Some(None) => None,
@@ -711,9 +744,9 @@ pub fn update_group(
     }
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "UPDATE threads SET name=?2,avatar_color=?3,avatar_image=?4,host_pot_id=?5,revision=revision+1,updated_at=?6
+        "UPDATE threads SET name=?2,avatar_color=?3,avatar_image=?4,host_pot_id=?5,revision=revision+1,updated_at=?6,avatar_custom_color=?7
          WHERE id=?1",
-        params![id, name, color, image, host, now_ms()],
+        params![id, name, color, image, host, now_ms(), custom_color],
     )?;
     tx.execute("DELETE FROM thread_members WHERE thread_id=?1", [id])?;
     for pot in &members {

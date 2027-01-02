@@ -32,6 +32,7 @@ fn picture(original: &str, thumbnail: &str) -> Appearance {
     Appearance {
         kind: "image".into(),
         swatch: None,
+        custom_color: None,
         shape: None,
         seed: None,
         image: Some(ImageAppearance {
@@ -99,6 +100,7 @@ fn each_kind_has_its_own_fields_and_ranges() {
     let color = |swatch: i64| Appearance {
         kind: "color".into(),
         swatch: Some(swatch),
+        custom_color: None,
         shape: None,
         seed: None,
         image: None,
@@ -203,6 +205,124 @@ fn each_kind_has_its_own_fields_and_ranges() {
     }
 }
 
+fn own(look: Appearance, color: &str) -> Appearance {
+    Appearance {
+        custom_color: Some(color.to_owned()),
+        ..look
+    }
+}
+
+#[test]
+fn a_pot_may_have_any_colour_beside_the_nearest_given_one() {
+    assert!(own(look("blob", 3), "#12AB9F").validate().is_ok());
+    let plain = Appearance {
+        kind: "color".into(),
+        shape: None,
+        ..look("blob", 5)
+    };
+    assert!(own(plain.clone(), "#000000").validate().is_ok());
+    // A swatch stays: it is what an older app shows.
+    assert!(
+        own(
+            Appearance {
+                swatch: None,
+                ..plain
+            },
+            "#000000"
+        )
+        .validate()
+        .is_err()
+    );
+    for wrong in [
+        "12AB9F",
+        "#12AB9",
+        "#12AB9F0",
+        "#12AB9G",
+        "#12ab9f",
+        "",
+        "#12AB\u{e9}",
+    ] {
+        assert!(own(look("blob", 3), wrong).validate().is_err(), "{wrong:?}");
+    }
+    assert!(own(picture("o", "t"), "#12AB9F").validate().is_err());
+
+    let db = db();
+    let mut conn = db.lock();
+    let chosen = own(look("cloud", 3), "#12AB9F");
+    let pot = store::create(&mut conn, "alice", input_with("Own", Some(chosen.clone()))).unwrap();
+    assert_eq!(appearance_of(&conn, &pot.id), chosen);
+    assert_eq!(chosen.legacy_color(), 3);
+    // It wears no given colour, so the next pot may have that one.
+    let next = own(look("blob", 1), "#FFFFFF");
+    let other = store::create(&mut conn, "alice", input_with("Two", Some(next))).unwrap();
+    assert_eq!(
+        appearance::next_creature(&conn, "alice").unwrap(),
+        look("blob", 1)
+    );
+    // Writing a look without it, as an older app does, takes it off.
+    store::update(
+        &mut conn,
+        "alice",
+        &other.id,
+        patch(other.revision, Some(look("blob", 2))),
+    )
+    .unwrap();
+    assert_eq!(appearance_of(&conn, &other.id), look("blob", 2));
+}
+
+#[test]
+fn a_group_may_have_any_colour_beside_the_nearest_given_one() {
+    let db = db();
+    let mut conn = db.lock();
+    let a = store::create(&mut conn, "alice", input("A")).unwrap().id;
+    let b = store::create(&mut conn, "alice", input("B")).unwrap().id;
+    let group = |color: Option<u8>, own: Option<&str>| threads::GroupInput {
+        name: "Team".into(),
+        avatar_color: color,
+        avatar_custom_color: own.map(str::to_owned),
+        avatar_image: None,
+        host_pot_id: a.clone(),
+        member_pot_ids: vec![b.clone()],
+        project_id: None,
+    };
+    // It stands beside a given colour, and is stored in capitals.
+    for (color, own) in [(None, "#12ab9f"), (Some(2), "teal")] {
+        assert!(threads::create_group(&conn, "alice", group(color, Some(own))).is_err());
+    }
+    let made = threads::create_group(&conn, "alice", group(Some(2), Some("#12ab9f"))).unwrap();
+    let look = |t: &threads::Thread| (t.avatar_color, t.avatar_custom_color.clone());
+    let own = (Some(2), Some("#12AB9F".to_owned()));
+    assert_eq!(look(&made), own);
+    assert_eq!(look(&threads::list(&conn, "alice").unwrap()[0]), own);
+
+    let mut revision = made.revision;
+    let mut change = |fields: Value| {
+        let mut body = fields;
+        body["revision"] = json!(revision);
+        let patch = serde_json::from_value(body).unwrap();
+        let changed = threads::update_group(&conn, "alice", &made.id, patch)?;
+        revision = changed.revision;
+        Ok::<_, crate::error::ApiError>(look(&changed))
+    };
+    // A change of something else leaves it.
+    assert_eq!(change(json!({ "name": "Crew" })).unwrap(), own);
+    // An older app's choice of a given colour, or of the members' faces,
+    // takes it off.
+    assert_eq!(
+        change(json!({ "avatarColor": 2 })).unwrap(),
+        (Some(2), None)
+    );
+    assert_eq!(
+        change(json!({ "avatarColor": 4, "avatarCustomColor": "#FFFFFF" })).unwrap(),
+        (Some(4), Some("#FFFFFF".to_owned()))
+    );
+    assert_eq!(
+        change(json!({ "avatarColor": null })).unwrap(),
+        (None, None)
+    );
+    assert!(change(json!({ "avatarCustomColor": "#FFFFFF" })).is_err());
+}
+
 #[test]
 fn the_shapes_and_swatches_are_the_designs() {
     assert_eq!(appearance::SHAPES.len(), 20);
@@ -215,6 +335,7 @@ fn an_older_app_reads_a_colour_derived_from_the_appearance() {
     let color = |swatch: i64| Appearance {
         kind: "color".into(),
         swatch: Some(swatch),
+        custom_color: None,
         shape: None,
         seed: None,
         image: None,
@@ -322,6 +443,7 @@ fn an_appearance_is_stored_and_read_back_in_every_kind() {
     let color = Appearance {
         kind: "color".into(),
         swatch: Some(4),
+        custom_color: None,
         shape: None,
         seed: None,
         image: None,
@@ -652,6 +774,7 @@ fn a_deleted_pot_keeps_its_name_and_look_for_its_history() {
     let random = Appearance {
         shape: Some("random".into()),
         seed: Some(11),
+        custom_color: Some("#12AB9F".into()),
         ..look("blob", 6)
     };
     let a = store::create(&mut conn, "alice", input_with("Rnd", Some(random.clone()))).unwrap();
@@ -713,6 +836,7 @@ fn a_deleted_pots_picture_falls_back_to_the_default_creature_and_is_released() {
     let color = Appearance {
         kind: "color".into(),
         swatch: Some(3),
+        custom_color: None,
         shape: None,
         seed: None,
         image: None,

@@ -203,7 +203,8 @@ void main() {
               body: SizedBox(
                 width: width,
                 child: AvatarPicker(
-                  color: 2,
+                  name: 'Ice',
+                  color: (given: 2, own: null),
                   image: null,
                   bytes: null,
                   note: 'Note',

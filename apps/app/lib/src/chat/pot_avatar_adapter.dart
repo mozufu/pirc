@@ -8,6 +8,7 @@ import '../connection/connection.dart';
 import '../connection/hints.dart';
 import '../format.dart';
 import '../preferences.dart';
+import 'any_color.dart';
 
 /// Where a pot avatar appears; part of the fake-data lookup key.
 @immutable
@@ -227,6 +228,8 @@ PotAvatarResolved resolvePotAvatar({
     resolvedImage = mode == PotMode.image ? realImage : null;
     final swatch = appearance.swatch ?? 1;
     color = switch (mode) {
+      PotMode.creature || PotMode.solid when potOwnColor(appearance) != null =>
+        potOwnColor(appearance)!,
       PotMode.creature
           when swatch > 0 && swatch <= PircPot.paletteDefault.length =>
         PircPot.paletteDefault[swatch - 1],

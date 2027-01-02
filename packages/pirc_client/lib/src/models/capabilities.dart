@@ -249,6 +249,15 @@ class Capabilities {
     return potNoLimits.usable && version != null && version >= 1;
   }
 
+  Feature get customColors => features['customColors'] ?? const Feature();
+
+  /// Whether a pot, a group and the user may have any colour beside the given
+  /// ones (`features.customColors` version 1 or later, P100).
+  bool get supportsCustomColors {
+    final version = customColors.version;
+    return customColors.usable && version != null && version >= 1;
+  }
+
   Feature get potCreationId => features['potCreationId'] ?? const Feature();
 
   /// Whether creating a pot or a group takes `creationId`, so that sending a

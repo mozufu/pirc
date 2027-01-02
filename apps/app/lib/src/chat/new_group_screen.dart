@@ -12,6 +12,7 @@ import '../diagnostics/shown_error.dart';
 import '../leave_guard.dart';
 import '../router.dart' show AppTab;
 import '../work/work_data.dart';
+import 'any_color.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'group_data.dart';
@@ -37,7 +38,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   final _name = TextEditingController();
   final _members = <String>{};
   String? _host;
-  int? _color;
+  AvatarColor? _color;
   String? _image;
   Uint8List? _bytes;
 
@@ -86,7 +87,8 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
         name: _name.text.trim(),
         hostPotId: _host!,
         memberPotIds: members,
-        avatarColor: _color,
+        avatarColor: _color?.given,
+        avatarCustomColor: _color?.own,
         avatarImage: _image,
         creationId: once ? _creationId : null,
       );
@@ -223,6 +225,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                         ),
                       ),
                       AvatarPicker(
+                        name: _name.text.trim(),
                         color: _color,
                         image: _image,
                         bytes: _bytes,

@@ -125,21 +125,40 @@ class PotAppearance {
   const PotAppearance({
     required this.kind,
     this.swatch,
+    this.customColor,
     this.shape,
     this.seed,
     this.image,
   });
 
   /// A creature of `swatch` (1 to 8) and `shape` (a shape ID).
-  const PotAppearance.creature({required int swatch, required String shape})
-    : this(kind: creatureKind, swatch: swatch, shape: shape);
+  const PotAppearance.creature({
+    required int swatch,
+    required String shape,
+    String? customColor,
+  }) : this(
+         kind: creatureKind,
+         swatch: swatch,
+         customColor: customColor,
+         shape: shape,
+       );
 
   /// A creature whose shape is drawn from `seed`.
-  const PotAppearance.randomCreature({required int swatch, required int seed})
-    : this(kind: creatureKind, swatch: swatch, shape: randomShape, seed: seed);
+  const PotAppearance.randomCreature({
+    required int swatch,
+    required int seed,
+    String? customColor,
+  }) : this(
+         kind: creatureKind,
+         swatch: swatch,
+         customColor: customColor,
+         shape: randomShape,
+         seed: seed,
+       );
 
   /// A solid colour of `swatch` (1 to 5).
-  const PotAppearance.color(int swatch) : this(kind: colorKind, swatch: swatch);
+  const PotAppearance.color(int swatch, {String? customColor})
+    : this(kind: colorKind, swatch: swatch, customColor: customColor);
 
   /// A picture and its composition.
   const PotAppearance.picture(PotImageAppearance image)
@@ -158,6 +177,7 @@ class PotAppearance {
     return PotAppearance(
       kind: kind,
       swatch: number(field(json, 'swatch')),
+      customColor: str(field(json, 'customColor')),
       shape: str(field(json, 'shape')),
       seed: number(field(json, 'seed')),
       image: PotImageAppearance.fromJson(field(json, 'image')),
@@ -168,6 +188,11 @@ class PotAppearance {
   /// added.
   final String kind;
   final int? swatch;
+
+  /// A colour of the user's own, `#RRGGBB`, for a creature or a solid colour;
+  /// [swatch] is then the nearest given one. Only for a Gateway with
+  /// [Capabilities.supportsCustomColors].
+  final String? customColor;
   final String? shape;
   final int? seed;
   final PotImageAppearance? image;
@@ -176,6 +201,7 @@ class PotAppearance {
   Map<String, Object?> toJson() => {
     'kind': kind,
     'swatch': ?swatch,
+    'customColor': ?customColor,
     'shape': ?shape,
     'seed': ?seed,
     'image': ?image?.toJson(),
@@ -186,12 +212,14 @@ class PotAppearance {
       other is PotAppearance &&
       other.kind == kind &&
       other.swatch == swatch &&
+      other.customColor == customColor &&
       other.shape == shape &&
       other.seed == seed &&
       other.image == image;
 
   @override
-  int get hashCode => Object.hash(kind, swatch, shape, seed, image);
+  int get hashCode =>
+      Object.hash(kind, swatch, customColor, shape, seed, image);
 
   @override
   String toString() => 'PotAppearance(${toJson()})';

@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:path_parsing/path_parsing.dart';
 
+import '../free_color.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'pot_eyes.dart';
@@ -144,15 +145,26 @@ PotColorResolution resolvePotColors({
     if (potContrastRatio(body, background) < _potMinVisibleContrast) {
       thinOutline = Color.lerp(body, white, 0.45);
     }
+  } else if (potContrastRatio(color, background) < pircShapeContrast) {
+    // A free colour as light as the page (P100).
+    thinOutline = Color.lerp(color, PircPot.eyeDark, 0.2);
   }
 
+  // The thresholds choose for the given colours; on a free colour the other
+  // ink takes over where theirs would be too faint.
   final eyeLuma = potSrgbLuminance(body);
-  final eye = eyeLuma < PircPot.eyeLuminanceThreshold
-      ? PircPot.eyeLight
-      : PircPot.eyeDark;
-  final letter = eyeLuma < PircPot.letterLuminanceThreshold
-      ? white
-      : PircPot.eyeDark;
+  final eyeIsLight = eyeLuma < PircPot.eyeLuminanceThreshold;
+  final eye = pircInkOn(
+    body,
+    preferred: eyeIsLight ? PircPot.eyeLight : PircPot.eyeDark,
+    other: eyeIsLight ? PircPot.eyeDark : PircPot.eyeLight,
+  );
+  final letterIsLight = eyeLuma < PircPot.letterLuminanceThreshold;
+  final letter = pircInkOn(
+    body,
+    preferred: letterIsLight ? white : PircPot.eyeDark,
+    other: letterIsLight ? PircPot.eyeDark : white,
+  );
   return PotColorResolution(
     body: body,
     eye: eye,

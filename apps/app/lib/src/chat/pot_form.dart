@@ -12,6 +12,7 @@ import '../known_text.dart';
 import '../connection/data.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
+import 'any_color.dart';
 import 'chat_data.dart';
 import 'pot_avatar_adapter.dart';
 import 'pot_draft.dart';
@@ -451,6 +452,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
         picture: (look) => look.edit == null
             ? savedPicture
             : MemoryImage(look.edit!.thumbnail),
+        customColors: ref.read(customColorsEnabledProvider),
       );
       if (mounted &&
           result != null &&
@@ -541,13 +543,14 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
           )
         else
           AvatarPicker(
-            color: _draft.avatarColor,
+            name: _draft.name,
+            color: (given: _draft.avatarColor, own: null),
             image: _draft.avatarImage,
             bytes: _draft.avatarBytes,
             note: l10n.potAvatarNote,
             palette: potCreaturePalette,
             onColor: (color) =>
-                widget.onChanged(_draft.copyWith(avatarColor: color)),
+                widget.onChanged(_draft.copyWith(avatarColor: color.given)),
             onPicture: (id, bytes) => widget.onChanged(
               _draft.copyWith(avatarImage: id, avatarBytes: bytes),
             ),
@@ -630,7 +633,8 @@ ImageProvider? avatarPicture(WidgetRef ref, String? image, Uint8List? bytes) =>
     bytes != null ? MemoryImage(bytes) : watchAvatarImage(ref, image);
 
 /// `e-swatches` and its note: [leading] swatches (a group's "members'
-/// faces"), the five colours and the upload swatch, which picks a
+/// faces"), the five colours, a multicoloured one for any other (a Gateway
+/// with `features.customColors`) and the upload swatch, which picks a
 /// picture, opens the picture editor on it and uploads the 512 × 512 result
 /// (`POST /api/images`), or offers to remove the one there is. The note line
 /// shows [note], the upload's progress or its error. New group, a group's
@@ -638,6 +642,7 @@ ImageProvider? avatarPicture(WidgetRef ref, String? image, Uint8List? bytes) =>
 class AvatarPicker extends ConsumerStatefulWidget {
   const AvatarPicker({
     super.key,
+    required this.name,
     required this.color,
     required this.image,
     required this.bytes,
@@ -648,8 +653,11 @@ class AvatarPicker extends ConsumerStatefulWidget {
     this.palette,
   });
 
+  /// Whose letter the preview of a free colour shows.
+  final String name;
+
   /// The chosen colour, or null for none.
-  final int? color;
+  final AvatarColor? color;
 
   /// The uploaded picture's ID.
   final String? image;
@@ -657,7 +665,7 @@ class AvatarPicker extends ConsumerStatefulWidget {
   /// The picked picture's bytes (shown at once).
   final Uint8List? bytes;
   final String note;
-  final ValueChanged<int> onColor;
+  final ValueChanged<AvatarColor> onColor;
 
   /// The uploaded picture's ID and bytes, or nulls when it is removed.
   final void Function(String? id, Uint8List? bytes) onPicture;
@@ -674,6 +682,22 @@ class AvatarPicker extends ConsumerStatefulWidget {
 class _AvatarPickerState extends ConsumerState<AvatarPicker> {
   bool _uploading = false;
   ShownError? _uploadError;
+
+  Future<void> _pickColor(List<Color> given) async {
+    final color = widget.color;
+    final picked = await pickAnyColor(
+      context,
+      initial: parsePircColor(color?.own) ?? given[(color?.given ?? 1) - 1],
+      given: given,
+      preview: (context, color) => Avatar(
+        name: widget.name,
+        customColor: color,
+        size: AvatarSize.lg,
+        ring: PircColorTokens.of(context)['surface.layer'],
+      ),
+    );
+    if (picked != null && mounted) widget.onColor(picked);
+  }
 
   Future<void> _pickPicture() async {
     final l10n = AppLocalizations.of(context);
@@ -732,6 +756,7 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final picture = avatarPicture(ref, widget.image, widget.bytes);
+    final own = parsePircColor(widget.color?.own);
     Color swatchColor(int color) {
       final palette = widget.palette;
       final index = color - 1;
@@ -760,10 +785,22 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
                   AvatarSwatch(
                     key: ValueKey('swatch-$color'),
                     color: swatchColor(color),
-                    selected: widget.color == color,
+                    selected: own == null && widget.color?.given == color,
                     label: l10n.potAvatarColor(color),
-                    onTap: () => widget.onColor(color),
+                    onTap: () => widget.onColor((given: color, own: null)),
                     showCheck: widget.palette != null,
+                  ),
+                if (ref.watch(customColorsEnabledProvider) || own != null)
+                  AvatarSwatch(
+                    key: const ValueKey('swatch-any'),
+                    color: Colors.transparent,
+                    selected: own != null,
+                    label: l10n.customColor,
+                    onTap: () => _pickColor([
+                      for (var color = 1; color <= 5; color++)
+                        swatchColor(color),
+                    ]),
+                    child: AnyColorFace(color: own),
                   ),
                 _UploadSwatch(
                   picture: picture,
