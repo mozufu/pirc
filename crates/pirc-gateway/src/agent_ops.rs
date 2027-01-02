@@ -217,6 +217,10 @@ pub async fn run(
         let Ok(Some(session_id)) = conn.resolve_remote_session(node_id, remote_session_id) else {
             return agent_error(404, "not_found", "The gateway does not know this session");
         };
+        // Its run is being stopped; nothing it still asks for happens.
+        if let Err(error) = crate::trash::require_not_here(&conn, &session_id) {
+            return agent_error(error.status, error.code, &error.message);
+        }
         match conn.get_session(&session_id) {
             Ok(session) => session,
             Err(_) => {

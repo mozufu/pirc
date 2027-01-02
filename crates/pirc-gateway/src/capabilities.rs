@@ -343,6 +343,16 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: what the user deletes can be brought back for 30
+            // days: `GET`/`DELETE /api/trash`, `DELETE
+            // /api/trash/{kind}/{id}`, `POST .../restore`, `folder=remove` on
+            // `DELETE /api/sessions/{id}`, and `GET
+            // /api/activity?includeDeletions=1` (P86).
+            "trash": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `GET /api/activity?includeUpdates=1` also lists the
             // entries about finished and undone updates, of kind `update`.
             "updateActivity": {

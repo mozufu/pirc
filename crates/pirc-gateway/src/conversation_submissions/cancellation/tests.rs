@@ -32,6 +32,15 @@ fn confirm(app: &AppState, proof: Value) {
         })
     });
 }
+/// Delete it, and then remove it from the trash for good.
+async fn removed(app: &AppState, session: &str) -> (u16, Value) {
+    let path = format!("/api/sessions/{session}");
+    let (code, body) = call(app, "DELETE", &path, Some("alice"), None, None).await;
+    assert_eq!(code, 204, "{body}");
+    assert!(app.db.lock().get_session(session).is_ok());
+    let path = format!("/api/trash/work/{session}");
+    call(app, "DELETE", &path, Some("alice"), None, None).await
+}
 #[tokio::test]
 async fn deleting_before_materialization_uses_creation_identity_and_does_not_need_a_remote_session_id()
  {
@@ -40,16 +49,8 @@ async fn deleting_before_materialization_uses_creation_identity_and_does_not_nee
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = calls.clone();
     app.nodes.set_test_node(connected(),move |r|{log.lock().unwrap().push(r.clone());assert_eq!(r.url,format!("/api/session-creations/{}/cancel",target.creation));assert_eq!(r.payload.as_ref().unwrap()["submissionHash"],target.hash);Ok(pirc_protocol::NodeHttpResponse{status:200,body:Some(json!({"cancellation":{"operationId":target.creation,"workspaceId":target.workspace,"submissionHash":target.hash,"sessionId":null,"complete":true}}))})});
-    let (code, body) = call(
-        &app,
-        "DELETE",
-        &format!("/api/sessions/{session}"),
-        Some("alice"),
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(code, 204, "{body}");
+    let (code, body) = removed(&app, &session).await;
+    assert_eq!((code, &body["removed"]), (200, &json!(true)));
     assert_eq!(calls.lock().unwrap().len(), 1);
     let row = lookup(&app.db.lock(), "alice", "draft-1").unwrap();
     assert_eq!(row.state, Phase::Cancelled);
@@ -80,16 +81,8 @@ async fn response_loss_keeps_a_durable_cleanup_job_and_reopen_reconciles_without
     app.nodes.set_test_node(connected(), |_| {
         Err(ApiError::new(503, "node_offline", "synthetic disconnect"))
     });
-    let (code, body) = call(
-        &app,
-        "DELETE",
-        &format!("/api/sessions/{session}"),
-        Some("alice"),
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(code, 202, "{body}");
+    let (code, body) = removed(&app, &session).await;
+    assert_eq!((code, &body["removed"]), (200, &json!(false)));
     let row = lookup(&app.db.lock(), "alice", "draft-1").unwrap();
     assert!(row.cleanup_pending);
     assert!(row.submission.is_none());

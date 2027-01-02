@@ -217,3 +217,7 @@ INSERT INTO pot_session_cleanups (session_id,owner_user,thread_id)
 VALUES ('pot_session_cleanups-session_id','pot_session_cleanups-owner_user','t');
 INSERT INTO update_activity (id,owner_user,plan_id,at,outcome,version,other_version)
 VALUES ('update_activity-id','alice','upd_fixture',9,'updated','0.11.1','0.11.0');
+INSERT INTO trash (kind,ref,owner_user,deleted_at,purge_at,state,halts,remove_folder,removed_by,removed_device,problem)
+VALUES ('pot','trash-ref','trash-owner_user',1,2,'removing',1,1,'user','trash-removed_device','trash-problem');
+INSERT INTO deletion_records (id,owner_user,at,action,kind,ref,actor,device_id)
+VALUES ('deletion_records-id','deletion_records-owner_user',1,'trashed','pot','deletion_records-ref','user','deletion_records-device_id');

@@ -14,6 +14,9 @@ use super::activity::MAX_SUMMARY;
 macro_rules! texts {
     ($($key:literal => $variant:ident { $($field:ident: $type:ty),* },)*) => {
         /// What one activity row says.
+        // "deleted" is in rows from before the trash (`trash.rs`), and its
+        // words stay known.
+        #[allow(dead_code)]
         #[derive(Clone, Debug)]
         pub enum Text {
             $($variant { $($field: $type),* },)*
@@ -121,6 +124,10 @@ texts! {
     "pirc_updated" => PircUpdated { version: String, from: String },
     "pirc_returned" => PircReturned { version: String, from: String },
     "update_undone" => UpdateUndone { version: String, to: String },
+    "moved_to_trash" => MovedToTrash { what: String, id: String, name: String, device: String },
+    "brought_back" => BroughtBack { what: String, id: String, name: String, device: String },
+    "removed_for_good" => RemovedForGood { what: String, id: String, device: String },
+    "removed_by_time" => RemovedByTime { what: String, id: String },
 }
 
 /// A value is kept no longer than the summary that holds it.
@@ -405,6 +412,18 @@ impl Text {
             }
             Self::UpdateUndone { version, to } => {
                 format!("The update to {to} was undone; pirc runs {version}")
+            }
+            Self::MovedToTrash { what, id, .. } => {
+                format!("The user moved a {what} to the trash ({id})")
+            }
+            Self::BroughtBack { what, id, .. } => {
+                format!("The user brought a {what} back from the trash ({id})")
+            }
+            Self::RemovedForGood { what, id, .. } => {
+                format!("The user removed a {what} for good ({id})")
+            }
+            Self::RemovedByTime { what, id } => {
+                format!("A {what} was removed for good after its time in the trash ({id})")
             }
             #[cfg(test)]
             Self::Plain(text) => text.clone(),

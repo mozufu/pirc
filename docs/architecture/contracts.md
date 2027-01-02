@@ -648,7 +648,9 @@ service/API sketch, § Memory integration acceptance.
 | Archive conversation or project | Organization only; no stop, no membership change          | Tasks and schedules continue within grants; needs-you indicators stay visible outside the archive   |
 | Unarchive                       | Same IDs return                                           | No replay, restart or re-creation                                                                   |
 | Leave or move project           | Dialogue kept; grant transition of section 9              | Files and history kept; project rules, notes and board access removed; independent grants disclosed |
-| Delete conversation             | New work fenced; work scoped to it stopped and reconciled | Owned content removed; user folders and independently owned records kept                            |
+| Delete conversation             | New work fenced; work scoped to it stopped and reconciled | Kept in the trash for 30 days, out of every list and every agent's reach                            |
+| Bring back from the trash       | Same IDs return; a pot comes back paused                  | No replay or restart of what was stopped                                                            |
+| Remove for good                 | On request or after 30 days                               | Owned content removed; user folders and independently owned records kept                            |
 
 - "Owned" needs recorded provenance, never a matching path, file name, repository key,
   author label or current membership. A mounted folder is never project-owned data. A
@@ -661,8 +663,9 @@ service/API sketch, § Memory integration acceptance.
   pot work and user-taken-over work stay. Checkpoint evidence and opened
   recovery workspaces stay. Other conversations, exports, logs, backups and provider
   copies are outside automatic deletion and are disclosed.
-- Memory: deleting a conversation deletes memory entries originally created there,
-  their versions and proposals; entries created elsewhere stay even if it edited them.
+- Memory: a conversation in the trash hides the memory entries originally created
+  there, and removing it for good deletes them with their versions and proposals;
+  entries created elsewhere stay even if it edited them.
   A moved conversation keeps its old versions' original scope. A model-supplied label
   is not provenance.
 - Flow: current preview (what stops, is deleted and remains) → confirm that exact

@@ -24,6 +24,7 @@ mod session_ops;
 mod thread_messages;
 mod tombstones;
 mod tool_gate;
+mod trash;
 mod trust;
 
 pub(super) fn input(name: &str) -> PotInput {
@@ -2598,6 +2599,8 @@ mod runtime {
                     "run": { "status": if running { "running" } else { "succeeded" }, "createdAt": 1 } }),
                 )
             }
+            (HttpMethod::Post, url) if url.ends_with("/halt") => ok(200, json!({ "halted": true })),
+            (HttpMethod::Post, url) if url.ends_with("/commands") => ok(202, json!({})),
             _ => panic!(
                 "unexpected Node request {:?} {}",
                 request.method, request.url
@@ -3278,7 +3281,7 @@ mod runtime {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        super::super::retire::retire(
+        super::super::retire::retire_for_good(
             &mut db.lock(),
             "alice",
             pot,
@@ -3388,8 +3391,172 @@ mod runtime {
         assert_eq!(answered, 1);
     }
 
-    /// A pot deleted while its chat node is away: the removal is recorded,
-    /// shown on its thread, and done once the node is back.
+    fn to_trash(db: &crate::db::Db, pot: &str) {
+        let revision = crate::pots::store::read(&db.lock(), "alice", pot)
+            .unwrap()
+            .revision;
+        super::super::retire::retire(
+            &mut db.lock(),
+            "alice",
+            pot,
+            super::super::retire::Retire {
+                mode: super::super::retire::Mode::Delete,
+                revision,
+                targets: vec![],
+            },
+            None,
+        )
+        .unwrap();
+    }
+
+    fn pot_messages(app: &crate::app::AppState) -> i64 {
+        app.db
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM messages WHERE author_kind='pot'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    /// A reply being written when its pot goes to the trash: its host is told
+    /// to stop, and nothing of it is posted, also after the pot is back.
+    #[tokio::test]
+    async fn a_reply_ends_with_the_deletion_of_its_pot() {
+        let (app, _dir, fake, pot) = setup();
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        say_to_thread(&app, &thread, false);
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert!(fake.delivered.lock().unwrap().is_some());
+        to_trash(&app.db, &pot);
+        crate::trash::halt_waiting(&app).await;
+        let halted = |request: &NodeHttpRequest| request.url == "/api/sessions/remote-pot/halt";
+        assert!(fake.requests.lock().unwrap().iter().any(halted));
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(pot_messages(&app), 0);
+        let (code, _) = crate::test_support::call(
+            &app,
+            "POST",
+            &format!("/api/trash/pot/{pot}/restore"),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(code, 200);
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(pot_messages(&app), 0);
+    }
+
+    /// A message on its way to the host when the pot goes to the trash.
+    #[tokio::test]
+    async fn what_was_being_sent_to_a_deleted_pot_is_stopped_or_not_sent() {
+        for (part, sends, halts) in [("/session-creations/", 0, 2), ("/deliver", 1, 2)] {
+            let (app, _dir, fake, pot) = setup();
+            let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+                .unwrap()
+                .id;
+            say_to_thread(&app, &thread, false);
+            let deleted = pot.clone();
+            let once = std::sync::atomic::AtomicBool::new(false);
+            on_request(&app, &fake, part, None, move |db| {
+                if !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    to_trash(db, &deleted);
+                }
+            });
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            for _ in 0..3 {
+                crate::trash::halt_waiting(&app).await;
+            }
+            let count = |end: &str| {
+                fake.requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|request| request.url.ends_with(end))
+                    .count()
+            };
+            assert_eq!(
+                (count("/deliver"), count("/halt")),
+                (sends, halts),
+                "{part}"
+            );
+            let open: i64 = app
+                .db
+                .lock()
+                .query_row(
+                    "SELECT count(*) FROM pot_wakes
+                     WHERE state IN ('queued','delivering','delivered')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(open, 0);
+        }
+    }
+
+    /// A reply being written for a group that is deleted is stopped, and is
+    /// not posted anywhere else.
+    #[tokio::test]
+    async fn a_reply_ends_with_the_deletion_of_its_group() {
+        let (app, _dir, fake, host) = setup();
+        let mut input = super::input("Member");
+        input.permissions.work_locations.clear();
+        input.models.work_models.clear();
+        input.permissions.reach = super::Reach::Observe;
+        let member = super::create(&mut app.db.lock(), "alice", input)
+            .unwrap()
+            .id;
+        let group = crate::pots::threads::create_group(
+            &app.db.lock(),
+            "alice",
+            serde_json::from_value(json!({
+                "name": "Team", "hostPotId": host, "memberPotIds": [member],
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+        .id;
+        say_to_thread(&app, &group, false);
+        runtime::check(&app, "alice", &host).await.unwrap();
+        let writing = crate::pots::threads::trash_group(
+            &app.db.lock(),
+            crate::trash::By {
+                owner: "alice",
+                device: None,
+            },
+            &group,
+        )
+        .unwrap();
+        assert_eq!(writing, std::slice::from_ref(&host));
+        runtime::check(&app, "alice", &host).await.unwrap();
+        assert!(
+            fake.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|r| r.url.ends_with("/commands"))
+        );
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &host).await.unwrap();
+        assert_eq!(pot_messages(&app), 0);
+    }
+
+    fn waiting_removals(app: &crate::app::AppState) -> i64 {
+        app.db
+            .lock()
+            .query_row("SELECT count(*) FROM pot_session_cleanups", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+
+    /// A session of a removed pot whose chat node is away: the removal is
+    /// recorded, and done once the node is back.
     #[tokio::test]
     async fn a_session_of_a_pot_deleted_while_its_node_is_away_is_removed_later() {
         let (app, _dir, fake, pot) = setup();
@@ -3405,11 +3572,7 @@ mod runtime {
         app.nodes.drop_test_node("chat");
         delete(&app.db, &pot);
         super::super::api::delete_pot_session(&app, "alice", &session).await;
-        let pending = || {
-            crate::pots::threads::get(&app.db.lock(), "alice", &thread)
-                .unwrap()
-                .cleanup_pending
-        };
+        let pending = || waiting_removals(&app) > 0;
         let removals = || {
             fake.requests
                 .lock()
@@ -3419,12 +3582,6 @@ mod runtime {
                 .count()
         };
         assert!(pending());
-        // Retention keeps the thread while there is something left to remove.
-        let later = now_ms() + 91 * 86_400_000;
-        assert_eq!(
-            super::super::retire::sweep(&app.db.lock(), later).unwrap(),
-            0
-        );
         super::super::cleanup::retry(&app).await;
         assert!(pending());
         assert_eq!(removals(), 0);
@@ -3465,12 +3622,8 @@ mod runtime {
             .unwrap();
         delete(&app.db, &pot);
         super::super::cleanup::retry(&app).await;
+        assert_eq!(waiting_removals(&app), 0);
         let conn = app.db.lock();
-        assert!(
-            !crate::pots::threads::get(&conn, "alice", &thread)
-                .unwrap()
-                .cleanup_pending
-        );
         let status: String = conn
             .query_row(
                 "SELECT status FROM session_deletions WHERE session_id=?1",
@@ -3806,6 +3959,17 @@ mod runtime {
             )
             .await;
             assert_eq!(code, 200, "{value}");
+            assert!(deletes().is_empty(), "it can be brought back");
+            let (code, value) = crate::test_support::call(
+                &app,
+                "DELETE",
+                &format!("/api/trash/pot/{pot}"),
+                Some("alice"),
+                None,
+                None,
+            )
+            .await;
+            assert_eq!((code, &value["removed"]), (200, &json!(true)));
             assert_eq!(deletes(), ["/api/sessions/remote-pot"]);
             assert!(app.db.lock().get_session(&session).is_err());
         }
@@ -9994,13 +10158,13 @@ mod retire {
         let fit = |r: &str| items.iter().find(|i| i["ref"] == r).unwrap()["fit"].clone();
         assert_eq!(fit("w-here"), "ok");
         assert_eq!(fit("w-else"), "stop");
-        assert_eq!(fit("r1"), "stop", "no target: the reminder is cancelled");
+        assert_eq!(fit("r1"), "stop", "no target: it stays with the pot");
         assert!(
             shown["stops"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|s| s.as_str().unwrap().contains("deleted"))
+                .any(|s| s.as_str().unwrap().contains("goes to the trash"))
         );
         assert_eq!(count(&conn, "SELECT count(*) FROM pot_handovers"), 0);
         assert_eq!(
@@ -10052,7 +10216,7 @@ mod retire {
             targets: vec![],
         };
         assert_eq!(
-            retire::retire(&mut conn, "alice", &w.a, stale)
+            retire::retire(&mut conn, "alice", &w.a, stale, None)
                 .unwrap_err()
                 .code,
             "revision_conflict"
@@ -10078,6 +10242,7 @@ mod retire {
                 revision,
                 targets: chosen,
             },
+            None,
         )
         .unwrap();
         assert_eq!(done.woken, vec![w.b.clone()]);
@@ -10128,12 +10293,12 @@ mod retire {
              VALUES('wk','{a}','alice','user',?1,'hi','settled','Hello from Tester',0)"
                 .replace("{a}", &w.a)
                 .as_str(),
-            params![direct.id],
+            params![w.group],
         )
         .unwrap();
         threads::post_reply(&conn, "wk").unwrap().unwrap();
         let revision = read(&conn, "alice", &w.a).unwrap().revision;
-        let done = retire::retire(
+        let (done, _) = retire::retire_for_good(
             &mut conn,
             "alice",
             &w.a,
@@ -10152,9 +10317,12 @@ mod retire {
         .unwrap();
         assert_eq!(done.result["deleted"], true);
         assert_eq!(read(&conn, "alice", &w.a).unwrap_err().status, 404);
-        let thread = threads::get(&conn, "alice", &direct.id).unwrap();
-        assert_eq!((thread.name.as_str(), thread.pots.len()), ("Tester", 0));
-        let messages = threads::messages(&conn, "alice", &direct.id, None).unwrap();
+        // Its conversation with the user is gone with it.
+        assert_eq!(
+            threads::get(&conn, "alice", &direct.id).unwrap_err().status,
+            404
+        );
+        let messages = threads::messages(&conn, "alice", &w.group, None).unwrap();
         assert_eq!(messages[0].author_name.as_deref(), Some("Tester"));
         let kinds: Vec<(Option<String>, String, String)> = conn
             .prepare("SELECT pot_id, pot_name, kind FROM pot_activity WHERE pot_name='Tester' ORDER BY rowid")
@@ -10163,16 +10331,11 @@ mod retire {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(
-            kinds.last().unwrap(),
-            &(None, "Tester".to_owned(), "deleted".to_owned())
-        );
-        // Retention removes the thread later; live pots' threads stay.
-        let later = crate::util::now_ms() + 91 * 86_400_000;
-        assert_eq!(retire::sweep(&conn, later).unwrap(), 1);
-        assert_eq!(
-            threads::get(&conn, "alice", &direct.id).unwrap_err().status,
-            404
+        assert!(!kinds.is_empty());
+        assert!(
+            kinds
+                .iter()
+                .all(|(pot, name, _)| pot.is_none() && name == "Tester")
         );
         assert!(threads::get(&conn, "alice", &w.group).is_ok());
     }

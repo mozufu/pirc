@@ -246,6 +246,13 @@ fn thread_columns() -> String {
     )
 }
 
+/// Of `threads`: those that are not in the trash, themselves or with the pot
+/// they are the direct conversation of.
+const LIVE: &str =
+    "NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='group' AND trash.ref=threads.id)
+  AND NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='pot' AND trash.ref=threads.pot_a
+    AND threads.kind='direct')";
+
 /// The members of groups, and the unread count and newest message of each of
 /// `threads`: three statements however many there are. `scope` picks their
 /// rows of `threads t`, with `key` as `?1`.
@@ -258,7 +265,9 @@ fn fill(conn: &Connection, threads: &mut [Thread], scope: &str, key: &str) -> ru
 
     let mut statement = conn.prepare(&format!(
         "SELECT g.thread_id,g.pot_id FROM threads t JOIN thread_members g ON g.thread_id=t.id
-         WHERE {scope} ORDER BY g.thread_id,g.pot_id"
+         WHERE {scope}
+           AND NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='pot' AND trash.ref=g.pot_id)
+         ORDER BY g.thread_id,g.pot_id"
     ))?;
     let mut rows = statement.query([key])?;
     while let Some(r) = rows.next()? {
@@ -321,7 +330,10 @@ pub fn is_group_member(conn: &Connection, thread_id: &str, pot_id: &str) -> ApiR
 pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
     let mut thread = conn
         .query_row(
-            &format!("{} WHERE id=?1 AND owner_user=?2", thread_columns()),
+            &format!(
+                "{} WHERE id=?1 AND owner_user=?2 AND {LIVE}",
+                thread_columns()
+            ),
             params![id, owner],
             thread_row,
         )
@@ -334,7 +346,7 @@ pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
 pub fn list(conn: &Connection, owner: &str) -> ApiResult<Vec<Thread>> {
     let mut threads: Vec<Thread> = conn
         .prepare(&format!(
-            "{} WHERE owner_user=?1 ORDER BY updated_at DESC, id",
+            "{} WHERE owner_user=?1 AND {LIVE} ORDER BY updated_at DESC, id",
             thread_columns()
         ))?
         .query_map([owner], thread_row)?
@@ -748,7 +760,12 @@ pub fn update_group(
          WHERE id=?1",
         params![id, name, color, image, host, now_ms(), custom_color],
     )?;
-    tx.execute("DELETE FROM thread_members WHERE thread_id=?1", [id])?;
+    // A member in the trash is not shown, and stays one if it comes back.
+    tx.execute(
+        "DELETE FROM thread_members WHERE thread_id=?1
+           AND pot_id NOT IN (SELECT ref FROM trash WHERE kind='pot')",
+        [id],
+    )?;
     for pot in &members {
         tx.execute(
             "INSERT INTO thread_members(thread_id,pot_id) VALUES(?1,?2)",
@@ -762,8 +779,14 @@ pub fn update_group(
     get(conn, owner, id)
 }
 
-pub fn delete_group(conn: &Connection, owner: &str, id: &str) -> ApiResult<()> {
-    let thread = get(conn, owner, id)?;
+/// Put a group in the trash. What waits in it ends, and a reply being written
+/// for it is stopped. Returns the pots that were writing one.
+pub fn trash_group(
+    conn: &Connection,
+    by: crate::trash::By<'_>,
+    id: &str,
+) -> ApiResult<Vec<String>> {
+    let thread = get(conn, by.owner, id)?;
     if thread.kind != "group" {
         return Err(ApiError::new(
             400,
@@ -771,12 +794,64 @@ pub fn delete_group(conn: &Connection, owner: &str, id: &str) -> ApiResult<()> {
             "Only a group can be deleted",
         ));
     }
+    crate::db::atomic(conn, |conn| {
+        conn.execute(
+            "UPDATE pot_wakes SET state='failed',error='The group was deleted',settled_at=?2
+             WHERE thread_id=?1 AND state='queued'",
+            params![id, now_ms()],
+        )?;
+        conn.execute(
+            "UPDATE pot_wakes SET stop_state='stopping',stop_requested_at=?2
+             WHERE thread_id=?1 AND state IN ('delivering','delivered') AND stop_state IS NULL",
+            params![id, now_ms()],
+        )?;
+        crate::trash::put(conn, by, crate::trash::Kind::Group, id, false)
+    })?;
+    Ok(conn
+        .prepare(
+            "SELECT DISTINCT pot_id FROM pot_wakes
+             WHERE thread_id=?1 AND state IN ('delivering','delivered')",
+        )?
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// A group that leaves the trash, under another name when its own was taken
+/// meanwhile. A host that is gone leaves it without one. Returns the name.
+pub fn bring_back(conn: &Connection, owner: &str, id: &str) -> ApiResult<String> {
+    let groups: Vec<Thread> = list(conn, owner)?
+        .into_iter()
+        .filter(|thread| thread.kind == "group")
+        .collect();
+    let (group, others): (Vec<_>, Vec<_>) = groups.into_iter().partition(|other| other.id == id);
+    let name = group.into_iter().next().map(|group| group.name);
+    let name = name.ok_or_else(|| ApiError::not_found("Thread not found"))?;
+    let others: Vec<String> = others.into_iter().map(|other| other.name).collect();
+    let name = crate::trash::free_name(&others, &name, 60);
     conn.execute(
-        "DELETE FROM threads WHERE id=?1 AND owner_user=?2",
-        params![id, owner],
+        "UPDATE threads SET name=?2,revision=revision+1,
+           host_pot_id=CASE WHEN host_pot_id IN (SELECT ref FROM trash WHERE kind='pot')
+             THEN NULL ELSE host_pot_id END
+         WHERE id=?1",
+        params![id, name],
     )?;
-    super::images_release(conn, thread.avatar_image.as_deref())?;
-    Ok(())
+    Ok(name)
+}
+
+/// Remove a group and its messages for good.
+pub fn delete_group(conn: &Connection, owner: &str, id: &str) -> ApiResult<()> {
+    let image: Option<Option<String>> = conn
+        .query_row(
+            "SELECT avatar_image FROM threads WHERE id=?1 AND owner_user=?2 AND kind='group'",
+            params![id, owner],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let image = image.ok_or_else(|| ApiError::not_found("Thread not found"))?;
+    crate::db::atomic(conn, |conn| {
+        conn.execute("DELETE FROM threads WHERE id=?1", [id])?;
+        super::images_release(conn, image.as_deref())
+    })
 }
 
 /// A page of messages, newest last; `before` is a sequence number.

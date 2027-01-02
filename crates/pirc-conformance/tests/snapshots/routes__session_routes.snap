@@ -1140,33 +1140,12 @@ expression: t.into_value()
     "step": "assistant node"
   },
   {
-    "body": {
-      "deletion": {
-        "cleanupPending": true,
-        "sessionId": "session_<uuid:1>",
-        "state": "deleting"
-      }
-    },
+    "body": null,
     "headers": {
-      "cache-control": "no-store",
-      "content-type": "application/json"
+      "cache-control": "no-store"
     },
     "request": "DELETE /api/sessions/session_<uuid:1>",
-    "status": 202,
+    "status": 204,
     "step": "delete a directory conversation"
-  },
-  {
-    "observed": [
-      {
-        "method": "POST",
-        "payload": {
-          "submissionHash": "<sha256:4>",
-          "workspaceId": "ws"
-        },
-        "url": "/api/session-creations/creation_<uuid:2>/cancel",
-        "user": "test@example.com"
-      }
-    ],
-    "step": "delete a directory conversation: relayed"
   }
 ]

@@ -6,7 +6,7 @@
 //! dropped unless the schema passed them through, and any mismatch is a 400
 //! `invalid_input` before the route does anything else.
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::app::{AppState, Claimed, ReqBody, forward, query_map};
 use crate::auth::Identity;
 use crate::db::{CapabilitiesPatch, DeletionStatus, Lease, Store, atomic};
-use crate::error::{ApiError, json_response};
+use crate::error::{ApiError, ApiResult, json_response};
 use crate::http::{Body, no_content, ok};
 use crate::node_events::run_name;
 use crate::util::{now_ms, present};
@@ -658,95 +658,113 @@ pub async fn list_sessions(
     Ok(ok(json!({ "sessions": sessions })))
 }
 
+/// Delete a conversation: it goes to the trash (`trash.rs`), from where it
+/// can be brought back.
 pub async fn delete_session(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path(session_id): Path<String>,
+    Query(query): Query<crate::trash::FolderQuery>,
 ) -> Handled {
-    if let Some(response) =
-        crate::conversation_submissions::try_delete(&app, &identity, &session_id).await?
-    {
-        return Ok(response);
-    }
     let user = identity.user.as_str();
-    let session = {
-        let conn = app.db.lock();
-        let deletion = conn.session_deletion(&session_id)?;
-        if let Some(deletion) = &deletion {
-            if deletion.owner_user != user {
-                return Err(ApiError::new(403, "forbidden", "Chat belongs to another user").into());
-            }
-            if deletion.status == DeletionStatus::Deleted {
-                return Ok(no_content());
-            }
+    let deletion = app.db.lock().session_deletion(&session_id)?;
+    if let Some(deletion) = deletion {
+        if deletion.owner_user != user {
+            return Err(ApiError::new(403, "forbidden", "Chat belongs to another user").into());
         }
-        let session = conn.claim_session(&session_id, user, true)?;
-        if !app
-            .require_mode(&conn.get_workspace(&session.workspace_id)?)?
-            .delete_sessions
+        // One that was being removed already, by an older Gateway too.
+        if deletion.status != DeletionStatus::Deleted
+            && !remove_session(&app, user, &session_id).await?
         {
-            return Err(ApiError::new(
-                400,
-                "invalid_input",
-                "Conversations in this workspace cannot be deleted",
-            )
-            .into());
+            return Ok(json_response(
+                202,
+                &json!({ "deletion": { "sessionId": session_id, "state": "deleting", "cleanupPending": true } }),
+            ));
         }
-        session
-    };
-    let (Some(node_id), Some(pi_session_id)) =
-        (session.node_id.clone(), session.pi_session_id.clone())
-    else {
-        return Err(offline_chat_node().into());
-    };
-    if app.nodes.get(&node_id).is_none() {
-        return Err(offline_chat_node().into());
+        return Ok(no_content());
     }
-    // Persist intent before the remote call: delayed agent operations cannot add memory.
-    app.db.lock().begin_session_deletion(&session_id, user)?;
-    let claimed = Claimed {
-        session: session.clone(),
-        node_id: node_id.clone(),
-        pi_session_id,
-    };
-    let response = app
-        .relay(
-            &node_id,
-            &identity,
-            HttpMethod::Delete,
-            node_url(&claimed, ""),
-            None,
-        )
-        .await?;
-    if response.status >= 400 {
-        return Ok(forward(response));
-    }
-    {
-        let conn = app.db.lock();
-        atomic(&conn, |conn| {
-            app.forget_session_memory(conn, user, &session_id)?;
-            conn.finish_session_deletion(&session_id)
-        })?;
-    }
-    app.memory_changed(user);
-    app.events.publish(
-        &session_id,
-        session.runner_epoch,
-        "session_deleted",
-        json!({ "sessionId": session_id }),
-    );
-    app.events.forget(&session_id);
-    app.sessions_changed(Some(user));
-    app.schedules_changed(user);
+    let folder = query.folder == Some(crate::trash::Folder::Remove);
+    crate::trash::put_work(&app, &identity, &session_id, folder)?;
+    tokio::spawn(async move { crate::trash::halt_waiting(&app).await });
     Ok(no_content())
 }
 
-fn offline_chat_node() -> ApiError {
-    ApiError::new(
-        503,
-        "node_offline",
-        "Connect the chat node before deleting this chat",
-    )
+/// Remove a conversation for good, which its owner decided before; whether
+/// it is gone. Its node has to be connected.
+pub(crate) async fn remove_session(
+    app: &AppState,
+    owner: &str,
+    session_id: &str,
+) -> ApiResult<bool> {
+    if let Some(gone) = crate::conversation_submissions::try_delete(app, owner, session_id).await? {
+        return Ok(gone);
+    }
+    let (session, folder) = {
+        let conn = app.db.lock();
+        // Persist intent before the remote call: delayed agent operations cannot add memory.
+        conn.record_session_deletion(session_id, owner)?;
+        (
+            conn.get_session(session_id)?,
+            crate::trash::folder_query(&conn, session_id)?,
+        )
+    };
+    let (Some(node_id), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
+        forget_session(app, owner, session_id)?;
+        return Ok(true);
+    };
+    let response = app
+        .nodes
+        .request(
+            node_id,
+            pirc_protocol::NodeHttpRequest {
+                method: HttpMethod::Delete,
+                url: format!("/api/sessions/{}{folder}", urlencoding_component(remote)),
+                user: owner.to_owned(),
+                payload: None,
+                body_base64: None,
+                content_type: None,
+            },
+        )
+        .await?;
+    // Removed now, or the node has no such session.
+    if response.status >= 400 && response.status != 404 {
+        let code = crate::trash::refusal(&response);
+        crate::trash::note_problem(&app.db.lock(), session_id, code)?;
+        return Err(ApiError::new(
+            503,
+            "node_cleanup_unavailable",
+            "The node has not removed the conversation yet",
+        ));
+    }
+    forget_session(app, owner, session_id)?;
+    Ok(true)
+}
+
+/// The Gateway's own rows of a conversation that its node removed, or that is
+/// on a node that can never be asked again.
+pub(crate) fn forget_session(app: &AppState, owner: &str, session_id: &str) -> ApiResult<()> {
+    let epoch = {
+        let conn = app.db.lock();
+        let epoch = conn.get_session(session_id)?.runner_epoch;
+        atomic(&conn, |conn| {
+            conn.record_session_deletion(session_id, owner)?;
+            crate::conversation_submissions::give_up(conn, session_id)?;
+            app.forget_session_memory(conn, owner, session_id)?;
+            conn.finish_session_deletion(session_id)
+        })?;
+        epoch
+    };
+    app.memory_changed(owner);
+    app.events.publish(
+        session_id,
+        epoch,
+        "session_deleted",
+        json!({ "sessionId": session_id }),
+    );
+    app.events.forget(session_id);
+    app.sessions_changed(Some(owner));
+    app.schedules_changed(owner);
+    Ok(())
 }
 
 #[derive(Deserialize)]

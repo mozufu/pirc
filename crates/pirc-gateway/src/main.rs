@@ -53,6 +53,7 @@ mod standalone_work;
 mod sweeps;
 #[cfg(test)]
 mod test_support;
+mod trash;
 mod updates;
 mod upload_references;
 mod usage;

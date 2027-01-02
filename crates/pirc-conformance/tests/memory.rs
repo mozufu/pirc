@@ -1159,6 +1159,11 @@ async fn memory() {
         None
     );
     call!("what it noted is forgotten", "GET", "/api/memory", None);
+    // It can be brought back until it is removed for good.
+    let removed = api
+        .send("DELETE", &format!("/api/trash/work/{b}"), &browser, None)
+        .await;
+    assert_eq!(removed.body["removed"], true, "{}", removed.body);
     op!(
         "its agent is gone",
         chat,

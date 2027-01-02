@@ -1024,22 +1024,44 @@ async fn retire_pot(
 ) -> ApiResult<axum::Json<Value>> {
     let input: super::retire::Retire = body.parse()?;
     let open = super::replies::open_threads(&app.db.lock(), "pot_id", &id);
-    let retired = super::retire::retire(&mut app.db.lock(), &identity.user, &id, input)?;
+    let deletes = input.mode == super::retire::Mode::Delete;
+    let retired = super::retire::retire(
+        &mut app.db.lock(),
+        &identity.user,
+        &id,
+        input,
+        identity.device_id.as_deref(),
+    )?;
+    if deletes {
+        let app = app.clone();
+        tokio::spawn(async move { crate::trash::halt_waiting(&app).await });
+    }
     super::replies::changed_in(&app, &identity.user, &open);
     for pot in &retired.woken {
         super::runtime::kick(&app, &identity.user, pot);
-    }
-    for session in retired.session_id.iter().chain(&retired.past_sessions) {
-        delete_pot_session(&app, &identity.user, session).await;
-    }
-    // A deleted pot's kept browser profile goes with it.
-    if retired.kept_browser_logins {
-        super::browser_profiles::kept_changed(&app, &identity.user, &id, false).await;
     }
     app.pots_changed(&identity.user);
     app.threads_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok(axum::Json(retired.result))
+}
+
+/// What a pot that was removed for good leaves on its nodes goes too.
+pub(crate) async fn pot_removed(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    removed: &super::retire::Removed,
+) {
+    for session in &removed.sessions {
+        delete_pot_session(app, owner, session).await;
+    }
+    if removed.kept_browser_logins {
+        super::browser_profiles::kept_changed(app, owner, pot_id, false).await;
+    }
+    app.pots_changed(owner);
+    app.threads_changed(owner);
+    app.activity_changed(owner);
 }
 
 /// A deleted pot's session goes too; while its Node cannot be reached it stays
@@ -1236,8 +1258,12 @@ async fn delete_thread(
     Extension(identity): Extension<Identity>,
     Path(id): Path<String>,
 ) -> ApiResult<axum::http::StatusCode> {
-    threads::delete_group(&app.db.lock(), &identity.user, &id)?;
+    let writing = threads::trash_group(&app.db.lock(), (&identity).into(), &id)?;
+    for pot in &writing {
+        super::runtime::kick(&app, &identity.user, pot);
+    }
     app.threads_changed(&identity.user);
+    app.activity_changed(&identity.user);
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 

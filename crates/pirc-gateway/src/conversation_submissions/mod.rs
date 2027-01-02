@@ -9,7 +9,7 @@ pub const ATTACHMENT_RETENTION_DAYS: u32 = 7;
 mod dispatch;
 mod pre_stop;
 pub(crate) use acceptance::require_initial_submission_complete;
-pub(crate) use cancellation::try_delete;
+pub(crate) use cancellation::{give_up, try_delete};
 pub(crate) fn start_cleanup(app: &AppState) {
     attachments::start_cleanup(app);
     cancellation::start_cleanup(app);

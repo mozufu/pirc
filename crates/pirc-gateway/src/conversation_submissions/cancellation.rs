@@ -119,16 +119,19 @@ async fn attempt(app: &AppState, j: Job) -> ApiResult<()> {
         management_authorized: false,
     };
     let result = async {
+        let folder = crate::trash::folder_query(&app.db.lock(), &j.session)?;
         let response = app
             .relay(
                 &j.node,
                 &identity,
                 HttpMethod::Post,
-                format!("/api/session-creations/{}/cancel", j.creation),
+                format!("/api/session-creations/{}/cancel{folder}", j.creation),
                 Some(json!({"workspaceId":j.workspace,"submissionHash":j.hash})),
             )
             .await?;
         if response.status >= 400 {
+            let code = crate::trash::refusal(&response);
+            crate::trash::note_problem(&app.db.lock(), &j.session, code)?;
             return Err(ApiError::new(
                 503,
                 "node_cleanup_unavailable",
@@ -155,60 +158,43 @@ async fn attempt(app: &AppState, j: Job) -> ApiResult<()> {
     }
     Ok(())
 }
-/// Accepted-first-send sessions have a durable operation identity. Legacy
-/// deletion retains its existing route/permissions and remote-ID requirements.
+/// Remove a conversation that was made with its first message: it has a
+/// durable operation identity, and its removal is tried again by [`sweep`].
+/// `None` for one from before that; else whether it is gone. The caller has
+/// decided that it may be removed.
 pub(crate) async fn try_delete(
     app: &AppState,
-    identity: &Identity,
+    owner: &str,
     session: &str,
-) -> ApiResult<Option<axum::response::Response>> {
+) -> ApiResult<Option<bool>> {
     let op = {
         let db = app.db.lock();
-        if !queued(&db, &identity.user, session)? {
+        if !queued(&db, owner, session)? {
             return Ok(None);
         }
-        let op:String=db.query_row("SELECT operation_id FROM conversation_submissions WHERE owner_user=?1 AND session_id=?2",params![identity.user,session],|r|r.get(0))?;
-        let deletion = db.session_deletion(session)?;
-        if let Some(deletion) = &deletion {
-            if deletion.owner_user != identity.user {
-                return Err(ApiError::not_found("Conversation not found"));
-            }
-            if deletion.status == crate::db::DeletionStatus::Deleted
-                && read(&db, &identity.user, &op)?.is_none()
-            {
-                return Ok(Some(crate::http::no_content()));
-            }
-        }
-        if deletion.is_none() && lookup(&db, &identity.user, &op)?.state != Phase::Cancelled {
-            let row = db.claim_session(session, &identity.user, true)?;
-            if !app
-                .require_mode(&db.get_workspace(&row.workspace_id)?)?
-                .delete_sessions
-            {
-                return Err(ApiError::new(
-                    400,
-                    "invalid_input",
-                    "Conversations in this workspace cannot be deleted",
-                ));
-            }
+        let op:String=db.query_row("SELECT operation_id FROM conversation_submissions WHERE owner_user=?1 AND session_id=?2",params![owner,session],|r|r.get(0))?;
+        if db.session_deletion(session)?.is_none() {
             // The trigger scrubs the payload and queues remote cleanup in this
             // same commit, before a request is sent or a connection is required.
-            crate::db::atomic(&db, |tx| tx.begin_session_deletion(session, &identity.user))?;
+            crate::db::atomic(&db, |tx| tx.record_session_deletion(session, owner))?;
         }
         op
     };
-    app.sessions_changed(Some(&identity.user));
-    let pending = read(&app.db.lock(), &identity.user, &op)?;
+    app.sessions_changed(Some(owner));
+    let pending = read(&app.db.lock(), owner, &op)?;
     if let Some(j) = pending {
         attempt(app, j).await?;
     }
-    if read(&app.db.lock(), &identity.user, &op)?.is_none() {
-        return Ok(Some(crate::http::no_content()));
-    }
-    Ok(Some(crate::error::json_response(
-        202,
-        &json!({"deletion":{"sessionId":session,"state":"deleting","cleanupPending":true}}),
-    )))
+    let gone = read(&app.db.lock(), owner, &op)?.is_none();
+    Ok(Some(gone))
+}
+/// Its node can never be asked again: nothing waits for it.
+pub(crate) fn give_up(db: &Connection, session: &str) -> ApiResult<()> {
+    db.execute(
+        "DELETE FROM conversation_submission_remote_cleanup WHERE session_id=?1",
+        [session],
+    )?;
+    Ok(())
 }
 async fn sweep(app: &AppState) -> ApiResult<()> {
     let jobs = {

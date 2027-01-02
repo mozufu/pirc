@@ -688,6 +688,15 @@ pub trait Store {
     fn validate_lease(&self, session_id: &str, client_id: &str, generation: i64) -> ApiResult<()>;
 }
 
+/// A schedule's run ends with the conversation it is in.
+pub fn end_schedule_runs(conn: &Connection, session_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE schedule_runs SET status='failed', result='The chat was deleted.', finished_at=? WHERE session_id=? AND status IN ('running','waiting_input')",
+        params![now_ms(), session_id],
+    )?;
+    Ok(())
+}
+
 fn finish_deletion(conn: &Connection, session_id: &str) -> ApiResult<()> {
     if conn.session_deletion(session_id)?.is_none() {
         crate::log::error("session deletion must be fenced first");
@@ -702,10 +711,7 @@ fn finish_deletion(conn: &Connection, session_id: &str) -> ApiResult<()> {
     // Deletion fences the final node events, so the scheduler cannot rely
     // on an agent-stop event to settle a run. Keep its audit record and
     // the schedule, but release the open-run guard and the dead link.
-    conn.execute(
-        "UPDATE schedule_runs SET status='failed', result='The chat was deleted.', finished_at=? WHERE session_id=? AND status IN ('running','waiting_input')",
-        params![now_ms(), session_id],
-    )?;
+    end_schedule_runs(conn, session_id)?;
     conn.execute(
         "UPDATE schedule_runs SET session_id=NULL WHERE session_id=?",
         [session_id],
@@ -1208,7 +1214,7 @@ impl Store for Connection {
     }
 
     fn list_sessions(&self) -> ApiResult<Vec<Session>> {
-        let mut statement = self.prepare(&format!("{SESSION_SELECT} WHERE workspace_id NOT IN (SELECT workspace_id FROM workspace_removals WHERE status='removed') ORDER BY updated_at DESC"))?;
+        let mut statement = self.prepare(&format!("{SESSION_SELECT} WHERE workspace_id NOT IN (SELECT workspace_id FROM workspace_removals WHERE status='removed') AND id NOT IN (SELECT ref FROM trash WHERE kind='work') ORDER BY updated_at DESC"))?;
         let rows = statement.query_map([], Session::from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -1351,7 +1357,7 @@ impl Store for Connection {
                 "This chat is being deleted. Retry Delete to finish cleanup.",
             ));
         }
-        Ok(())
+        crate::trash::require_not_here(self, session_id)
     }
 
     fn begin_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()> {

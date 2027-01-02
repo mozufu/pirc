@@ -58,15 +58,18 @@ pub fn refusal(status: u16, code: &str) -> Option<ApiError> {
         .map(|(code, message)| ApiError::new(status, code, *message))
 }
 
-fn answer(response: NodeHttpResponse) -> Handled {
-    // The node's router has no error code for an unknown route.
-    if response.status == 404
+/// Whether the node has no such route: its router gives no error code then.
+pub fn unknown_route(response: &NodeHttpResponse) -> bool {
+    response.status == 404
         && response
             .body
             .as_ref()
             .and_then(|body| body.pointer("/error/code"))
             .is_none()
-    {
+}
+
+fn answer(response: NodeHttpResponse) -> Handled {
+    if unknown_route(&response) {
         return Err(ApiError::new(
             409,
             "standalone_work_unsupported",

@@ -867,6 +867,9 @@ pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<BudgetRequest
 }
 
 /// The owner's requests, newest first, optionally only one state.
+/// A pot in the trash asks for nothing.
+const NOT_IN_TRASH: &str = "pot_id NOT IN (SELECT ref FROM trash WHERE kind='pot')";
+
 pub fn list(
     conn: &Connection,
     owner: &str,
@@ -874,9 +877,13 @@ pub fn list(
 ) -> ApiResult<Vec<BudgetRequest>> {
     let query = match state {
         Some(_) => {
-            format!("{SELECT} WHERE owner_user=?1 AND state=?2 ORDER BY created_at DESC,rowid DESC")
+            format!(
+                "{SELECT} WHERE owner_user=?1 AND state=?2 AND {NOT_IN_TRASH} ORDER BY created_at DESC,rowid DESC"
+            )
         }
-        None => format!("{SELECT} WHERE owner_user=?1 ORDER BY created_at DESC,rowid DESC"),
+        None => format!(
+            "{SELECT} WHERE owner_user=?1 AND {NOT_IN_TRASH} ORDER BY created_at DESC,rowid DESC"
+        ),
     };
     let mut statement = conn.prepare(&query)?;
     let requests = match state {

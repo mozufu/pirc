@@ -333,9 +333,10 @@ impl<'a> Store<'a> {
         kind: Option<Kind>,
         status: Option<EntryStatus>,
     ) -> ApiResult<Vec<Entry>> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT * FROM memory_entries WHERE owner_user=? ORDER BY created_at, id")?;
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT * FROM memory_entries WHERE owner_user=? AND {} ORDER BY created_at, id",
+            crate::trash::not_from("created_by_session")
+        ))?;
         let rows = statement.query_map([user], Entry::from_row)?;
         let mut entries = Vec::new();
         for entry in rows {
@@ -405,9 +406,10 @@ impl<'a> Store<'a> {
         user: &str,
         status: Option<ProposalStatus>,
     ) -> ApiResult<Vec<Proposal>> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT * FROM memory_proposals WHERE owner_user=? ORDER BY created_at, id")?;
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT * FROM memory_proposals WHERE owner_user=? AND {} ORDER BY created_at, id",
+            crate::trash::not_from("session_id")
+        ))?;
         let rows = statement.query_map([user], Proposal::from_row)?;
         let mut proposals = Vec::new();
         for proposal in rows {

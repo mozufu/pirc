@@ -56,9 +56,12 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
         [
             "budget_reservations_open",
             "causal_roots_suspended",
+            "deletion_records_owner",
             "pot_session_cleanups_thread",
+            "trash_owner",
             "update_activity_owner",
             "deleted_pot_appearances",
+            "deletion_records",
             "gateway_interaction_answers",
             "obs_notifications",
             "pot_activity",
@@ -67,9 +70,14 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
             "pot_session_cleanups",
             "pots",
             "threads",
+            "trash",
             "update_activity",
             "usage_events",
             "user_profiles",
+            "trash_group_removed",
+            "trash_pot_removed",
+            "trash_work_removed",
+            "unavailable_sessions",
         ]
     );
     let kept: (i64, i64, i64, i64) = conn

@@ -100,7 +100,8 @@ fn work_row(r: &Row) -> rusqlite::Result<Work> {
 pub fn list(conn: &Connection, owner: &str, pot_id: Option<&str>) -> ApiResult<Vec<Work>> {
     Ok(conn
         .prepare(&format!(
-            "{SELECT} WHERE owner_user=?1 AND (?2 IS NULL OR pot_id=?2) ORDER BY created_at DESC, rowid DESC LIMIT 200"
+            "{SELECT} WHERE owner_user=?1 AND (?2 IS NULL OR pot_id=?2) AND {} ORDER BY created_at DESC, rowid DESC LIMIT 200",
+            crate::trash::not_from("session_id")
         ))?
         .query_map(params![owner, pot_id], work_row)?
         .collect::<Result<_, _>>()?)
@@ -120,7 +121,10 @@ pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Work> {
 /// The pot's work in `session_id`; another pot's work is not found.
 fn pot_work(conn: &Connection, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<Work> {
     conn.query_row(
-        &format!("{SELECT} WHERE owner_user=?1 AND pot_id=?2 AND session_id=?3"),
+        &format!(
+            "{SELECT} WHERE owner_user=?1 AND pot_id=?2 AND session_id=?3 AND {}",
+            crate::trash::not_from("session_id")
+        ),
         params![owner, pot_id, session_id],
         work_row,
     )
@@ -169,7 +173,7 @@ fn running(app: &App, conn: &Connection, pot_id: &str) -> ApiResult<u32> {
             "SELECT w.session_id, w.created_at, COALESCE(s.activity_at,0) > w.created_at
              FROM pot_works w LEFT JOIN sessions s ON s.id=w.session_id
              WHERE w.pot_id=?1 AND w.state='open'
-               AND w.session_id NOT IN (SELECT session_id FROM session_deletions)",
+               AND w.session_id NOT IN (SELECT session_id FROM unavailable_sessions)",
         )?
         .query_map([pot_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;

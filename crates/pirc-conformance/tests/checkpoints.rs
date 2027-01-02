@@ -949,6 +949,19 @@ async fn the_shipped_panel_recovers_a_change() {
     panel_journey(&[]).await;
 }
 
+/// Deletes the conversation and removes it from the trash: whether it is gone.
+async fn remove_for_good(f: &RecoveryLab, report: &mut Vec<String>) -> bool {
+    let deleted = f
+        .send("DELETE", &format!("/api/sessions/{}", f.id), None)
+        .await;
+    assert!([202, 204].contains(&deleted.status), "{}", deleted.body);
+    let removed = f
+        .send("DELETE", &format!("/api/trash/work/{}", f.id), None)
+        .await;
+    report.push(format!("DELETE {} {}", removed.status, removed.body));
+    removed.status == 404 || removed.body["removed"] == true
+}
+
 /// Deletes the conversation, once with and once without a recovery copy.
 async fn delete_conversation(copy: bool) {
     let _fixture = NATIVE_FIXTURE.lock().await;
@@ -967,9 +980,8 @@ async fn delete_conversation(copy: bool) {
     };
     let session = format!("/api/sessions/{}", f.id);
     let mut report = Vec::new();
-    let mut deleted = f.send("DELETE", &session, None).await;
-    report.push(format!("DELETE {} {}", deleted.status, deleted.body));
-    if deleted.status != 204 {
+    let mut gone = remove_for_good(&f, &mut report).await;
+    if !gone {
         // A refusal has to leave a usable conversation, or a retry has to help.
         for path in [
             format!("{session}/snapshot"),
@@ -986,8 +998,7 @@ async fn delete_conversation(copy: bool) {
         f.cluster.restart_gateway(false).await;
         f.cluster.restart_node(false).await;
         for _ in 0..2 {
-            deleted = f.send("DELETE", &session, None).await;
-            report.push(format!("DELETE again {} {}", deleted.status, deleted.body));
+            gone = remove_for_good(&f, &mut report).await;
         }
     }
     let usable = f
@@ -998,7 +1009,7 @@ async fn delete_conversation(copy: bool) {
     let report = report.join("\n");
     eprintln!("copy={copy}\n{report}");
     assert!(
-        deleted.status == 204 || usable,
+        gone || usable,
         "the conversation is neither deleted nor usable:\n{report}"
     );
 }
@@ -1027,12 +1038,10 @@ async fn the_source_of_an_opened_recovery_is_deleted_and_the_recovery_stays() {
     let job = ok(f.try_prepare("opened").await, 200);
     let continued = ok(f.try_continue(&job).await, 200);
     let next = continued["session"]["id"].as_str().unwrap().to_owned();
-    let session = format!("/api/sessions/{}", f.id);
     let mut answers = Vec::new();
     // The Gateway repeats an unfinished cleanup every 5 seconds by itself.
     for _ in 0..3 {
-        let deleted = f.send("DELETE", &session, None).await;
-        answers.push(deleted.status);
+        answers.push(remove_for_good(&f, &mut Vec::new()).await);
         tokio::time::sleep(Duration::from_secs(6)).await;
     }
     let generation = control(&f.api, &f.web, &next, "web").await;
@@ -1054,7 +1063,7 @@ async fn the_source_of_an_opened_recovery_is_deleted_and_the_recovery_stays() {
     assert_eq!(fs::read(copy).unwrap(), b"copy\n");
     assert_eq!(
         answers.last(),
-        Some(&204),
+        Some(&true),
         "the source conversation is never deleted"
     );
 }

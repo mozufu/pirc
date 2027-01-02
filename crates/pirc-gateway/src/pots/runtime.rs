@@ -403,7 +403,7 @@ fn claim(
     zone: &str,
     models: Option<&Models>,
 ) -> ApiResult<Claim> {
-    let pot = store::read(conn, owner, pot_id)?;
+    let pot = store::read_any(conn, owner, pot_id)?;
     if pot.state != PotState::Active {
         return Ok(Claim::default());
     }
@@ -835,13 +835,25 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         Err(reason) => {
             // Nothing left: the wake waits for the chat node, attempts unchanged.
             app.db.lock().execute(
-                "UPDATE pot_wakes SET state='queued',error=?2 WHERE id=?1",
+                "UPDATE pot_wakes SET state='queued',error=?2 WHERE id=?1 AND state='delivering'",
                 params![id, reason],
             )?;
             return Ok(());
         }
     };
-    let settings = super::autonomy::wake_settings(&app.db.lock(), owner, pot_id)?;
+    let settings = {
+        let conn = app.db.lock();
+        // Closed while its session was made ready: its pot was deleted.
+        let wanted: bool = conn.query_row(
+            "SELECT state='delivering' FROM pot_wakes WHERE id=?1",
+            [&id],
+            |r| r.get(0),
+        )?;
+        if !wanted {
+            return Ok(());
+        }
+        super::autonomy::wake_settings(&conn, owner, pot_id)?
+    };
     let mut message = json!({ "customType": "pot-wake", "content": content, "details": details });
     if let Some((model, thinking)) = &settings {
         message["model"] = json!({ "provider": model.provider, "id": model.model });
@@ -865,7 +877,8 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
                     super::autonomy::mark_applied(&conn, pot_id, model, thinking)?;
                 }
                 conn.execute(
-                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=NULL,expires_at=?3 WHERE id=?1",
+                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=NULL,expires_at=?3
+                     WHERE id=?1 AND state='delivering'",
                     params![id, now_ms(), now_ms() + super::replies::EXPIRY_MS],
                 )?;
             }
@@ -873,7 +886,8 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
             // if the session never shows it, it is failed later.
             Sent::Uncertain(reason) => {
                 conn.execute(
-                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=?3,expires_at=?4 WHERE id=?1",
+                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=?3,expires_at=?4
+                     WHERE id=?1 AND state='delivering'",
                     params![id, now_ms(), reason, now_ms() + super::replies::EXPIRY_MS],
                 )?;
             }
@@ -896,6 +910,7 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
                 )?;
             }
         }
+        crate::trash::halt_again(&conn, pot_id)?;
         // The user asked to stop it while it was being sent.
         conn.query_row(
             "SELECT stop_state='stopping' AND state='delivered' FROM pot_wakes WHERE id=?1",
@@ -1069,7 +1084,7 @@ fn claim_join(
     zone: &str,
     models: Option<&Models>,
 ) -> ApiResult<Option<(String, String, Value)>> {
-    if store::read(conn, owner, pot_id)?.state != PotState::Active
+    if store::read_any(conn, owner, pot_id)?.state != PotState::Active
         || crate::updates::drain::fenced(conn)?
         || joined(conn, pot_id)?.is_some()
     {
@@ -1174,6 +1189,9 @@ struct Posted {
 impl Posted {
     /// Post the answer of the settled round, or why it failed without one.
     fn of(conn: &Connection, pot_id: &str, wake_id: &str) -> ApiResult<Self> {
+        if crate::trash::hides_wake(conn, wake_id)? {
+            return Ok(Self::default());
+        }
         if let Some(message) = super::threads::post_reply(conn, wake_id)? {
             return Ok(Self {
                 message: true,

@@ -199,7 +199,16 @@ async fn a_pot_created_with_the_setting_and_deleted_tells_the_nodes() {
     )
     .await;
     assert_eq!(status, 200, "{deleted}");
+    assert_eq!(seen.lock().unwrap().len(), 1, "it can be brought back");
+    remove(&app, &pot).await;
     assert_eq!(*seen.lock().unwrap(), [put(true), put(false)]);
+}
+
+/// Remove a deleted pot from the trash for good.
+async fn remove(app: &crate::app::AppState, pot: &str) {
+    let path = format!("/api/trash/pot/{pot}");
+    let (status, body) = call(app, "DELETE", &path, Some("alice"), None, None).await;
+    assert_eq!((status, &body["removed"]), (200, &json!(true)));
 }
 
 /// A pot that does not keep its logins is deleted without telling a Node.
@@ -219,6 +228,7 @@ async fn deleting_a_pot_that_keeps_nothing_tells_no_node() {
     )
     .await;
     assert_eq!(status, 200);
+    remove(&app, pot).await;
     assert!(seen.lock().unwrap().is_empty());
 }
 
@@ -365,6 +375,7 @@ async fn a_registering_node_is_told_an_empty_list_for_a_user_whose_pots_are_all_
     )
     .await;
     assert_eq!(status, 200, "{deleted}");
+    remove(&app, &pot).await;
     assert_eq!(
         *seen.lock().unwrap(),
         [(

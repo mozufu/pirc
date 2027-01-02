@@ -754,7 +754,7 @@ fn post_as(conn: &Connection, thread: &str, pot: &str, seq: i64) {
 
 fn delete(conn: &mut Connection, pot: &str) {
     let revision = store::read(conn, "alice", pot).unwrap().revision;
-    retire::retire(
+    retire::retire_for_good(
         conn,
         "alice",
         pot,
@@ -765,6 +765,11 @@ fn delete(conn: &mut Connection, pot: &str) {
         },
     )
     .unwrap();
+}
+
+/// The thread of two pots.
+fn between(conn: &Connection, a: &str, b: &str) -> String {
+    threads::pot_dm(conn, "alice", a, b).unwrap().id
 }
 
 #[test]
@@ -778,44 +783,35 @@ fn a_deleted_pot_keeps_its_name_and_look_for_its_history() {
         ..look("blob", 6)
     };
     let a = store::create(&mut conn, "alice", input_with("Rnd", Some(random.clone()))).unwrap();
-    let direct = threads::direct(&conn, "alice", &a.id).unwrap();
-    post_as(&conn, &direct.id, &a.id, 1);
+    let other = store::create(&mut conn, "alice", input_with("Other", None)).unwrap();
+    let dm = between(&conn, &a.id, &other.id);
+    post_as(&conn, &dm, &a.id, 1);
     // While it exists its look is the pot's own: nothing is copied to the
     // message.
-    let live = threads::messages(&conn, "alice", &direct.id, None).unwrap();
+    let live = threads::messages(&conn, "alice", &dm, None).unwrap();
     assert_eq!(live[0].author_appearance, None);
-    assert_eq!(
-        threads::get(&conn, "alice", &direct.id)
-            .unwrap()
-            .deleted_pot_appearance,
-        None
-    );
 
     delete(&mut conn, &a.id);
-    let messages = threads::messages(&conn, "alice", &direct.id, None).unwrap();
+    let messages = threads::messages(&conn, "alice", &dm, None).unwrap();
     assert_eq!(messages[0].author_name.as_deref(), Some("Rnd"));
     assert_eq!(messages[0].author_appearance.as_ref(), Some(&random));
     let json = serde_json::to_value(&messages[0]).unwrap();
     assert_eq!(json["authorAppearance"]["seed"], 11);
-    // The list summary and the thread row.
-    let thread = threads::get(&conn, "alice", &direct.id).unwrap();
-    assert_eq!(thread.deleted_pot_appearance.as_ref(), Some(&random));
+    // The list summary.
+    let thread = threads::get(&conn, "alice", &dm).unwrap();
     let last = thread.last_message.unwrap();
     assert_eq!(last.author_name, "Rnd");
     assert_eq!(last.author_appearance.as_ref(), Some(&random));
-    assert_eq!(
-        threads::list(&conn, "alice").unwrap()[0].deleted_pot_appearance,
-        Some(random.clone())
-    );
     // The activity rows say the same.
     let rows = activity::list(&conn, "alice", &activity::Query::default())
         .unwrap()
         .activity;
     assert!(
         rows.iter()
-            .all(|r| r.pot_appearance.as_ref() == Some(&random))
+            .filter(|r| r.pot_name == "Rnd")
+            .all(|r| r.pot_id.is_none() && r.pot_appearance.as_ref() == Some(&random))
     );
-    assert_eq!(rows[0].pot_id, None);
+    assert!(rows.iter().any(|r| r.pot_name == "Rnd"));
     // The retention that removes the thread removes the retained look.
     let later = crate::util::now_ms() + 91 * 86_400_000;
     assert_eq!(retire::sweep(&conn, later).unwrap(), 1);
@@ -843,12 +839,13 @@ fn a_deleted_pots_picture_falls_back_to_the_default_creature_and_is_released() {
     };
     let solid =
         store::create(&mut conn, "alice", input_with("Solid", Some(color.clone()))).unwrap();
+    let other = store::create(&mut conn, "alice", input_with("Other", None)).unwrap();
     let (dp, ds) = (
-        threads::direct(&conn, "alice", &pic.id).unwrap(),
-        threads::direct(&conn, "alice", &solid.id).unwrap(),
+        between(&conn, &pic.id, &other.id),
+        between(&conn, &solid.id, &other.id),
     );
-    post_as(&conn, &dp.id, &pic.id, 1);
-    post_as(&conn, &ds.id, &solid.id, 1);
+    post_as(&conn, &dp, &pic.id, 1);
+    post_as(&conn, &ds, &solid.id, 1);
     delete(&mut conn, &pic.id);
     delete(&mut conn, &solid.id);
     let author = |thread: &str| {
@@ -856,9 +853,9 @@ fn a_deleted_pots_picture_falls_back_to_the_default_creature_and_is_released() {
             .author_appearance
             .clone()
     };
-    assert_eq!(author(&dp.id), Some(look("blob", 1)));
+    assert_eq!(author(&dp), Some(look("blob", 1)));
     // A solid colour is kept as it was.
-    assert_eq!(author(&ds.id), Some(color));
+    assert_eq!(author(&ds), Some(color));
     assert!(!exists(&conn, &o) && !exists(&conn, &t));
     // No retained row names a picture.
     let columns: Vec<String> = conn
@@ -899,6 +896,7 @@ fn archiving_and_restoring_keep_the_appearance_and_its_pictures() {
             revision: 1,
             targets: vec![],
         },
+        None,
     )
     .unwrap();
     assert_eq!(

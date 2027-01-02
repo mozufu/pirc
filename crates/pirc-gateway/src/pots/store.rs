@@ -99,6 +99,7 @@ macro_rules! text_enum {
         crate::db::sql_text_enum!($type);
     };
 }
+pub(crate) use text_enum;
 text_enum!(Reach { Answer = "answer", Observe = "observe", Work = "work" });
 text_enum!(DmRule { All = "all", Selected = "selected", Off = "off" });
 text_enum!(PotState { Active = "active", Paused = "paused", Archived = "archived" });
@@ -479,7 +480,7 @@ pub(super) fn gone(conn: &Connection, kind: ScopeKind, id: &str) -> ApiResult<bo
     let sql = match kind {
         ScopeKind::Session => {
             "SELECT NOT EXISTS(SELECT 1 FROM sessions WHERE id=?1)
-                 OR EXISTS(SELECT 1 FROM session_deletions WHERE session_id=?1)"
+                 OR EXISTS(SELECT 1 FROM unavailable_sessions WHERE session_id=?1)"
         }
         ScopeKind::Workspace | ScopeKind::Project => {
             "SELECT NOT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)
@@ -680,16 +681,12 @@ pub fn create_once(
         None => new_id("pot"),
     };
     let count: i64 = tx.query_row(
-        "SELECT count(*) FROM pots WHERE owner_user=?1",
+        &format!("SELECT count(*) FROM pots p WHERE p.owner_user=?1 AND {LIVE}"),
         [owner],
         |r| r.get(0),
     )?;
     if count >= MAX_POTS {
-        return Err(ApiError::new(
-            409,
-            "limit_reached",
-            "You have the most pots allowed",
-        ));
+        return Err(too_many());
     }
     validate_references(&tx, owner, None, &input)?;
     if input.permissions.no_limits() && !no_limits_confirmed {
@@ -939,7 +936,23 @@ fn not_found() -> ApiError {
     ApiError::not_found("Pot not found")
 }
 
+fn too_many() -> ApiError {
+    ApiError::new(409, "limit_reached", "You have the most pots allowed")
+}
+
+/// Of `pots p`: those that are not in the trash (`trash.rs`).
+pub const LIVE: &str = "NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='pot' AND trash.ref=p.id)";
+
+/// A pot; one in the trash is not found.
 pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Pot> {
+    if crate::trash::contains(conn, crate::trash::Kind::Pot, id)? {
+        return Err(not_found());
+    }
+    read_any(conn, owner, id)
+}
+
+/// [`read`], also of one in the trash.
+pub fn read_any(conn: &Connection, owner: &str, id: &str) -> ApiResult<Pot> {
     let found = conn
         .query_row(
             &format!("{SELECT} WHERE p.id=?1 AND p.owner_user=?2"),
@@ -955,7 +968,7 @@ pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Pot> {
 pub fn list(conn: &Connection, owner: &str) -> ApiResult<Vec<Pot>> {
     let rows: Vec<(Pot, String)> = conn
         .prepare(&format!(
-            "{SELECT} WHERE p.owner_user=?1 ORDER BY p.created_at, p.id"
+            "{SELECT} WHERE p.owner_user=?1 AND {LIVE} ORDER BY p.created_at, p.id"
         ))?
         .query_map([owner], base)?
         .collect::<Result<_, _>>()?;
@@ -1130,6 +1143,27 @@ pub fn update_checked(
     }
     tx.commit()?;
     Ok(pot)
+}
+
+/// A pot that leaves the trash: paused, and under another name when its own
+/// was taken meanwhile. Returns the name.
+pub fn bring_back(conn: &Connection, owner: &str, id: &str) -> ApiResult<String> {
+    let others: Vec<String> = conn
+        .prepare(&format!(
+            "SELECT p.name FROM pots p WHERE p.owner_user=?1 AND p.id!=?2 AND {LIVE}"
+        ))?
+        .query_map([owner, id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if others.len() as i64 >= MAX_POTS {
+        return Err(too_many());
+    }
+    let name = read(conn, owner, id)?.input.profile.name;
+    let name = crate::trash::free_name(&others, &name, 40);
+    conn.execute(
+        "UPDATE pots SET state='paused',name=?2,revision=revision+1,updated_at=?3 WHERE id=?1",
+        params![id, name, now_ms()],
+    )?;
+    Ok(name)
 }
 
 /// Pause, resume, archive or restore. Archived pots are restored to paused.

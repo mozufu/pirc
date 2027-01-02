@@ -164,6 +164,13 @@ async fn a_deleted_pots_transcript_goes(offline: bool) {
         .await,
         200,
     );
+    // It stops and can be brought back; the user removes it for good.
+    let removed = ok(
+        api.send("DELETE", &format!("/api/trash/pot/{a}"), &web, None)
+            .await,
+        200,
+    );
+    assert_eq!(removed["removed"], !offline);
     if offline {
         cluster.resume_node().await;
     }

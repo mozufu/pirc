@@ -269,6 +269,8 @@ impl App {
 /// The kind of an entry about no pot: an update of pirc. Only listed for a
 /// client that asks ([`Query::include_updates`]).
 pub const UPDATE_KIND: &str = "update";
+/// The kind of an entry about the trash (`trash.rs`).
+pub const DELETION_KIND: &str = "deletion";
 
 /// One activity row as clients see it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -331,6 +333,9 @@ pub struct Query {
     /// `1`: also the entries about updates of pirc. An app that does not ask
     /// gets only what pots did, which is all an older one can show.
     pub include_updates: Option<String>,
+    /// `1`: also who deleted, brought back or finally removed something
+    /// (`trash.rs`).
+    pub include_deletions: Option<String>,
 }
 
 pub const PAGE: u32 = 50;
@@ -423,11 +428,13 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
     if !(1..=MAX_PAGE).contains(&limit) {
         return Err(invalid("limit is 1 to 200"));
     }
-    let include_updates = match query.include_updates.as_deref() {
-        None => false,
-        Some("1") => true,
-        Some(_) => return Err(invalid("includeUpdates is 1 or absent")),
+    let asked = |value: &Option<String>, name: &str| match value.as_deref() {
+        None => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err(invalid(&format!("{name} is 1 or absent"))),
     };
+    let include_updates = asked(&query.include_updates, "includeUpdates")?;
+    let include_deletions = asked(&query.include_deletions, "includeDeletions")?;
     let kinds: Option<Vec<&str>> = query.kind.as_ref().map(|kinds| {
         kinds
             .split(',')
@@ -435,16 +442,20 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
             .filter(|k| !k.is_empty())
             .collect()
     });
-    let known = |k: &&str| KINDS.contains(k) || (include_updates && *k == UPDATE_KIND);
+    let known = |k: &&str| {
+        KINDS.contains(k)
+            || (include_updates && *k == UPDATE_KIND)
+            || (include_deletions && *k == DELETION_KIND)
+    };
     if kinds.as_ref().is_some_and(|kinds| {
-        kinds.is_empty() || kinds.len() > KINDS.len() + 1 || !kinds.iter().all(known)
+        kinds.is_empty() || kinds.len() > KINDS.len() + 2 || !kinds.iter().all(known)
     }) {
         return Err(invalid("Unknown activity kind"));
     }
     let cursor = query
         .before
         .as_deref()
-        .map(|before| cursor(conn, owner, before, include_updates))
+        .map(|before| cursor(conn, owner, before, include_updates, include_deletions))
         .transpose()?;
 
     let mut rows = pot_rows(conn, owner, query, kinds.as_deref(), cursor, limit)?;
@@ -456,8 +467,15 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
             .is_none_or(|kinds| kinds.contains(&UPDATE_KIND))
     {
         rows.extend(update_rows(conn, owner, query, cursor, limit)?);
-        rows.sort_by_key(|(place, _)| std::cmp::Reverse(*place));
     }
+    if include_deletions
+        && kinds
+            .as_ref()
+            .is_none_or(|kinds| kinds.contains(&DELETION_KIND))
+    {
+        rows.extend(deletion_rows(conn, owner, query, cursor, limit)?);
+    }
+    rows.sort_by_key(|(place, _)| std::cmp::Reverse(*place));
     let more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
     let activity: Vec<Activity> = rows.into_iter().map(|(_, activity)| activity).collect();
@@ -469,16 +487,23 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
 }
 
 /// Where a row stands in the list, newest first: its time, then which of the
-/// two tables holds it, then its row.
+/// tables holds it, then its row.
 type Place = (i64, Source, i64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Source {
     Pot,
     Update,
+    Deletion,
 }
 
-fn cursor(conn: &Connection, owner: &str, id: &str, include_updates: bool) -> ApiResult<Place> {
+fn cursor(
+    conn: &Connection,
+    owner: &str,
+    id: &str,
+    include_updates: bool,
+    include_deletions: bool,
+) -> ApiResult<Place> {
     let place = |table: &str| {
         conn.query_row(
             &format!("SELECT at,rowid FROM {table} WHERE id=?1 AND owner_user=?2"),
@@ -493,10 +518,13 @@ fn cursor(conn: &Connection, owner: &str, id: &str, include_updates: bool) -> Ap
     if include_updates && let Some((at, rowid)) = place("update_activity")? {
         return Ok((at, Source::Update, rowid));
     }
+    if include_deletions && let Some((at, rowid)) = place("deletion_records")? {
+        return Ok((at, Source::Deletion, rowid));
+    }
     Err(invalid("Unknown page cursor"))
 }
 
-/// The conditions both tables share: the owner, the time range and the rows
+/// The conditions the tables share: the owner, the time range and the rows
 /// after `cursor`.
 fn narrowed(
     sql: &mut String,
@@ -612,9 +640,53 @@ fn update_rows(
         .collect::<Result<_, _>>()?)
 }
 
+fn deletion_rows(
+    conn: &Connection,
+    owner: &str,
+    query: &Query,
+    cursor: Option<Place>,
+    limit: u32,
+) -> ApiResult<Vec<(Place, Activity)>> {
+    let mut sql = format!(
+        "SELECT {} FROM deletion_records r WHERE owner_user=?",
+        crate::trash::RECORD_COLUMNS
+    );
+    let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];
+    if let Some(pot) = &query.pot_id {
+        sql.push_str(" AND kind='pot' AND ref=?");
+        args.push(pot.clone().into());
+    }
+    narrowed(&mut sql, &mut args, Source::Deletion, query, cursor);
+    sql.push_str(" ORDER BY at DESC, rowid DESC LIMIT ?");
+    args.push(i64::from(limit + 1).into());
+    Ok(conn
+        .prepare(&sql)?
+        .query_map(rusqlite::params_from_iter(args), |r| {
+            let record = crate::trash::listed(r)?;
+            let activity = Activity {
+                id: record.id,
+                pot_id: record.pot_id,
+                pot_name: String::new(),
+                pot_appearance: None,
+                pot_avatar_color: None,
+                at: record.at,
+                kind: DELETION_KIND.to_owned(),
+                counterpart: None,
+                summary: record.text.summary(),
+                text: record.text.words(),
+                refs: Refs::default(),
+                causal_root: None,
+                origin: None,
+                trust: None,
+            };
+            Ok(((record.at, Source::Deletion, record.row), activity))
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
 /// Remove rows older than each owner's retention (default 90 days).
 pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
-    let mut removed = 0;
+    let mut removed = crate::trash::sweep_records(conn, now)?;
     for table in ["pot_activity", "update_activity"] {
         removed += conn.execute(
             &format!(

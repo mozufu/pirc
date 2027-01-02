@@ -66,6 +66,10 @@ fn session_targets(
     owner: &str,
     session_id: &str,
 ) -> ApiResult<Vec<(String, bool)>> {
+    // What the trash ends is not news to anyone.
+    if crate::trash::contains(conn, crate::trash::Kind::Work, session_id)? {
+        return Ok(Vec::new());
+    }
     let session = conn.get_session(session_id)?;
     let project: Option<String> = conn
         .query_row(

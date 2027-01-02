@@ -443,11 +443,12 @@ async fn session_routes() {
     assert_eq!(nodes.body["nodes"][0]["online"], true);
     t.response("nodes", "GET /api/nodes", &nodes.without_node_online());
     call!("assistant node", "GET", "/api/assistant/node", None);
-    call!(
+    // The node hears of it in its own time, so what it is asked is not noted.
+    let deleted = api.send("DELETE", &path, &browser, None).await;
+    t.response(
         "delete a directory conversation",
-        "DELETE",
-        path.clone(),
-        None
+        &format!("DELETE {path}"),
+        &deleted,
     );
 
     node.abort();

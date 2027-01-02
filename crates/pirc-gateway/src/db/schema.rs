@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1152;
+pub const SCHEMA_VERSION: i64 = 1153;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -140,6 +140,9 @@ pub(super) const UPDATE_ACTIVITY: &str = include_str!("../updates/activity.sql")
 /// Schema 1151, without free colours (pots/custom_colors.sql).
 pub(super) const UPDATE_ACTIVITY_SCHEMA_VERSION: i64 = 1151;
 pub(super) const CUSTOM_COLORS: &str = include_str!("../pots/custom_colors.sql");
+/// Schema 1152, without the trash (trash/schema.sql).
+pub(super) const CUSTOM_COLORS_SCHEMA_VERSION: i64 = 1152;
+pub(super) const TRASH: &str = include_str!("../trash/schema.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -205,6 +208,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         ACTIVITY_TEXT,
         UPDATE_ACTIVITY,
         CUSTOM_COLORS,
+        TRASH,
     ],
     steps: &[
         Step {
@@ -330,6 +334,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: UPDATE_ACTIVITY_SCHEMA_VERSION,
             sql: CUSTOM_COLORS,
+        },
+        Step {
+            from: CUSTOM_COLORS_SCHEMA_VERSION,
+            sql: TRASH,
         },
     ],
 };

@@ -34,7 +34,7 @@ pub(super) fn open_work(conn: &Connection, pot: &str, remote: &str, trust: Trust
 fn retire_pot(conn: &mut Connection, pot: &str, mode: retire::Mode) {
     let revision = store::read(conn, "alice", pot).unwrap().revision;
     let targets = retire::to_nobody(conn, "alice", pot);
-    retire::retire(
+    retire::retire_for_good(
         conn,
         "alice",
         pot,
@@ -323,7 +323,7 @@ fn work_handed_to_another_pot_keeps_that_pots_gate() {
     let work = open_work(&conn, &w.pot, "work-a", Trust::External);
     let work_id = format!("w-{work}");
     let revision = store::read(&conn, "alice", &w.pot).unwrap().revision;
-    retire::retire(
+    retire::retire_for_good(
         &mut conn,
         "alice",
         &w.pot,

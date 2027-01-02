@@ -58,14 +58,21 @@ impl Kind {
 }
 
 /// In the transaction that makes it: `creation` sent by `owner`. What was
-/// deleted and is still named by something does not come back to life: the
-/// form then gets a random ID.
+/// deleted and is still named by something, the trash too, does not come back
+/// to life: the form then gets a random ID.
 pub fn id(conn: &Connection, owner: &str, kind: Kind, creation: &str) -> ApiResult<Id> {
     let id = kind.derived(owner, creation);
     let exists = match kind {
         Kind::Pot => "SELECT EXISTS(SELECT 1 FROM pots WHERE id=?1 AND owner_user=?2)",
         Kind::Group => "SELECT EXISTS(SELECT 1 FROM threads WHERE id=?1 AND owner_user=?2)",
     };
+    let trashed = match kind {
+        Kind::Pot => crate::trash::Kind::Pot,
+        Kind::Group => crate::trash::Kind::Group,
+    };
+    if crate::trash::contains(conn, trashed, &id)? {
+        return Ok(Id::New(new_id(kind.prefix())));
+    }
     if conn.query_row(exists, params![id, owner], |r| r.get(0))? {
         return Ok(Id::Made(id));
     }

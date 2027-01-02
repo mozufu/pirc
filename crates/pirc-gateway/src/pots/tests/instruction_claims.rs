@@ -154,7 +154,7 @@ impl World {
             }
             Change::DeletePot => {
                 let targets = retire::to_nobody(&conn, "alice", &self.pot);
-                retire::retire(
+                retire::retire_for_good(
                     &mut conn,
                     "alice",
                     &self.pot,

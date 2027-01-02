@@ -609,7 +609,8 @@ fn find_hits(
     let records = all_rows(
         &conn,
         &format!(
-            "SELECT * FROM memory_records WHERE owner_user=? AND status IN ('active','superseded'){records_in}"
+            "SELECT * FROM memory_records WHERE owner_user=? AND status IN ('active','superseded') AND {}{records_in}",
+            crate::trash::not_from("session_id")
         ),
         values,
     )?;

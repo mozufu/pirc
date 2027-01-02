@@ -151,7 +151,7 @@ fn retired(
             chosen.push(item);
         }
     }
-    retire::retire(
+    retire::retire_for_good(
         conn,
         "alice",
         pot,
@@ -161,6 +161,7 @@ fn retired(
             targets: chosen,
         },
     )
+    .map(|(retired, _)| retired)
 }
 
 fn one(conn: &Connection, sql: &str) -> i64 {
@@ -320,7 +321,7 @@ fn a_reminder_added_since_the_list_was_read_is_shown_before_it_is_cancelled() {
             revision,
             targets: seen.clone(),
         };
-        let error = retire::retire(&mut conn, "alice", &w.a, stale).unwrap_err();
+        let error = retire::retire(&mut conn, "alice", &w.a, stale, None).unwrap_err();
         assert_eq!(error.code, "held_changed", "{}", error.message);
     }
     assert_eq!(one(&conn, "SELECT count(*) FROM pot_reminders"), 2);
@@ -491,11 +492,14 @@ fn a_work_whose_conversation_was_deleted_is_not_handed_over() {
     assert!(!preview.to_string().contains("w-here"), "{preview}");
 }
 
+/// Of a pot deleted before there was a trash, whose thread stays for a while.
 #[test]
 fn a_message_to_a_deleted_pot_is_refused() {
     let w = world();
     let mut conn = w.db.lock();
     let thread = threads::direct(&conn, "alice", &w.b).unwrap().id;
+    conn.execute("UPDATE threads SET pot_a=NULL WHERE id=?1", [&thread])
+        .unwrap();
     retired(&mut conn, &w.b, Mode::Delete, json!([])).unwrap();
     let error = threads::post_user(
         &conn,

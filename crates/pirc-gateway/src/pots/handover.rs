@@ -137,12 +137,14 @@ pub fn held(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Vec<Held>
         ItemKind::Work,
         // A work whose conversation was deleted is gone.
         "SELECT id, title FROM pot_works WHERE pot_id=?1 AND state='open'
-           AND session_id NOT IN (SELECT session_id FROM session_deletions)
+           AND session_id NOT IN (SELECT session_id FROM unavailable_sessions)
          ORDER BY created_at",
     )?;
     add(
         ItemKind::GroupHost,
-        "SELECT id, name FROM threads WHERE host_pot_id=?1 AND kind='group' ORDER BY created_at",
+        "SELECT id, name FROM threads WHERE host_pot_id=?1 AND kind='group'
+           AND id NOT IN (SELECT ref FROM trash WHERE kind='group')
+         ORDER BY created_at",
     )?;
     Ok(out)
 }
@@ -446,7 +448,10 @@ pub fn list(conn: &Connection, owner: &str, state: Option<&str>) -> ApiResult<Ve
     }
     let rows: Vec<Handover> = conn
         .prepare(&format!(
-            "{SELECT} WHERE owner_user=?1 AND (?2 IS NULL OR state=?2) ORDER BY created_at DESC, rowid DESC LIMIT 200"
+            "{SELECT} WHERE owner_user=?1 AND (?2 IS NULL OR state=?2)
+               AND NOT (state='proposed' AND EXISTS(SELECT 1 FROM trash WHERE kind='pot'
+                 AND ref IN (from_pot_id,to_pot_id)))
+             ORDER BY created_at DESC, rowid DESC LIMIT 200"
         ))?
         .query_map(params![owner, state], handover_row)?
         .collect::<Result<_, _>>()?;
@@ -834,7 +839,7 @@ fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -
         (ItemKind::Work, To::Pot { pot_id }) => {
             let moved = conn.execute(
                 "UPDATE pot_works SET pot_id=?2, updated_at=?4 WHERE id=?1 AND pot_id=?3 AND state='open'
-                   AND session_id NOT IN (SELECT session_id FROM session_deletions)",
+                   AND session_id NOT IN (SELECT session_id FROM unavailable_sessions)",
                 params![item.r#ref, pot_id, from.id, now_ms()],
             )?;
             // The event the work was opened for stays claimed, by its receiver.
@@ -847,7 +852,7 @@ fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -
         (ItemKind::Work, To::User) => {
             let open: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pot_works WHERE id=?1 AND pot_id=?2 AND state='open'
-                   AND session_id NOT IN (SELECT session_id FROM session_deletions))",
+                   AND session_id NOT IN (SELECT session_id FROM unavailable_sessions))",
                 params![item.r#ref, from.id],
                 |r| r.get(0),
             )?;

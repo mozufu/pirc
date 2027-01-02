@@ -5,13 +5,14 @@
 //! receiver cannot take is listed there and refuses the retirement until the
 //! user ends it or picks another, and a group gets a new host first. Then,
 //! in order: hand over, drop what has no target, fail the queued wakes, and
-//! archive, or delete the pot's session and the pot. Restoring an archived pot
-//! does not take handed-over items back.
+//! archive, or put the pot in the trash (`trash.rs`). Restoring it does not
+//! take handed-over items back.
 //!
-//! A deleted pot's activity, messages, direct and DM threads keep its name
-//! and its look (a creature or solid colour; a picture falls back to the
-//! default creature, and its pictures are released) until the owner's
-//! activity retention removes them.
+//! A pot that is removed for good takes its conversation with the user with
+//! it. Its activity, its messages in groups and its threads with other pots
+//! keep its name and its look (a creature or solid colour; a picture falls
+//! back to the default creature, and its pictures are released) until the
+//! owner's activity retention removes them.
 
 use super::activity_text::Text;
 use std::collections::BTreeMap;
@@ -156,8 +157,10 @@ fn check_seen(held: &[Held], targets: &[ItemTarget]) -> ApiResult<()> {
 fn dropped(item: &Held, mode: Mode) -> &'static str {
     match (item.kind, mode) {
         (ItemKind::Responsibility, Mode::Archive) => "stays with the archived pot",
-        (ItemKind::Responsibility, Mode::Delete) => "is removed",
-        (ItemKind::Reminder, _) => "is cancelled",
+        (ItemKind::Responsibility | ItemKind::Reminder, Mode::Delete) => {
+            "goes to the trash with it"
+        }
+        (ItemKind::Reminder, Mode::Archive) => "is cancelled",
         (ItemKind::Work, _) => "goes on without a pot; you take it over",
         (ItemKind::GroupHost, _) => "the group has no host",
     }
@@ -241,9 +244,10 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
         |r| r.get(0),
     )?;
     let mut stops = vec![format!("{queued} waiting messages and events are dropped")];
-    let mut kept = vec!["Its activity and its messages in threads, with its name and look, until your retention removes them".to_owned()];
+    let mut kept = Vec::new();
     match plan.mode {
         Mode::Archive => {
+            kept.push("Its activity and its messages in threads, with its name and look, until your retention removes them".to_owned());
             stops.push(format!(
                 "{} takes no wakes and does nothing until restored",
                 pot.input.profile.name
@@ -251,7 +255,15 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
             kept.push("Its personality, settings and memory; restoring does not take handed-over items back".to_owned());
         }
         Mode::Delete => {
-            stops.push("Its session, memory, personality and settings are deleted".to_owned());
+            stops.push(format!(
+                "{} stops at once and goes to the trash",
+                pot.input.profile.name
+            ));
+            kept.push(format!(
+                "Its conversation, memory, personality and settings, for {} days in the trash",
+                crate::trash::KEEP_DAYS
+            ));
+            kept.push("Its activity and its messages in groups, with its name and look, until your retention removes them".to_owned());
         }
     }
     Ok(
@@ -266,21 +278,16 @@ pub struct Retired {
     pub result: Value,
     /// Pots that received items, to kick.
     pub woken: Vec<String>,
-    /// The deleted pot's session, to delete on its node.
-    pub session_id: Option<String>,
-    /// The sessions it left behind at trust resets, to delete too.
-    pub past_sessions: Vec<String>,
-    /// The deleted pot kept its browser logins: its Nodes remove the kept
-    /// profile.
-    pub kept_browser_logins: bool,
 }
 
-/// Apply a retire plan in one transaction.
+/// Apply a retire plan in one transaction. A deleted pot goes to the trash,
+/// from where it comes back paused, or is removed for good ([`remove`]).
 pub fn retire(
     conn: &mut Connection,
     owner: &str,
     pot_id: &str,
     input: Retire,
+    device: Option<&str>,
 ) -> ApiResult<Retired> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let pot = store::read(&tx, owner, pot_id)?;
@@ -298,10 +305,6 @@ pub fn retire(
             "The pot is already archived",
         ));
     }
-    let past_sessions = match input.mode {
-        Mode::Delete => super::trust::past_sessions(&tx, pot_id)?,
-        Mode::Archive => Vec::new(),
-    };
     let held = handover::held(&tx, owner, pot_id)?;
     check_targets(&held, &input.targets)?;
     check_seen(&held, &input.targets)?;
@@ -370,6 +373,8 @@ pub fn retire(
     for item in &nowhere {
         match item.kind {
             ItemKind::Responsibility => {}
+            // It comes back with the pot; none is delivered meanwhile.
+            ItemKind::Reminder if input.mode == Mode::Delete => {}
             ItemKind::Reminder => {
                 tx.execute(
                     "DELETE FROM pot_reminders WHERE id=?1 AND pot_id=?2",
@@ -417,89 +422,123 @@ pub fn retire(
             json!({ "pot": store::read(&tx, owner, pot_id)?, "handovers": handovers })
         }
         Mode::Delete => {
-            activity::log(
+            // What it is doing ends here, whatever still comes of it.
+            tx.execute(
+                "UPDATE pot_wakes SET state='settled',stop_state='stopped',reply=NULL,error=NULL,
+                   settled_at=?2,stop_requested_at=COALESCE(stop_requested_at,?2)
+                 WHERE pot_id=?1 AND state IN ('delivering','delivered')",
+                params![pot_id, now_ms()],
+            )?;
+            // Its approvals end with the revision, as an archived pot's do.
+            tx.execute(
+                "UPDATE pots SET state='archived', revision=revision+1, updated_at=?2 WHERE id=?1",
+                params![pot_id, now_ms()],
+            )?;
+            crate::trash::put(
                 &tx,
-                owner,
+                crate::trash::By { owner, device },
+                crate::trash::Kind::Pot,
                 pot_id,
-                Entry::new(Kind::Deleted, Text::Deleted { name: name.clone() })
-                    .toward(Counterpart::User),
+                false,
             )?;
-            // Its files are removed by their Node, which may be away: the
-            // thread says so until it is confirmed.
-            let mut sessions = pot.session_id.iter().chain(&past_sessions).peekable();
-            if sessions.peek().is_some() {
-                let thread = super::threads::direct(&tx, owner, pot_id)?.id;
-                for session in sessions {
-                    super::cleanup::queue(&tx, owner, session, Some(&thread))?;
-                }
-            }
-            // What outlives the pot keeps its name.
-            tx.execute(
-                "UPDATE messages SET author_name=?2 WHERE author_kind='pot' AND author_id=?1",
-                params![pot_id, name],
-            )?;
-            tx.execute(
-                "UPDATE threads SET name=?2 WHERE kind='direct' AND pot_a=?1",
-                params![pot_id, name],
-            )?;
-            tx.execute(
-                "UPDATE threads SET name=COALESCE(NULLIF(name,''), ?2) WHERE kind='pot_dm' AND (pot_a=?1 OR pot_b=?1)",
-                params![pot_id, format!("{name} (deleted)")],
-            )?;
-            // Work that is still open stays open for the user (P25), under
-            // the gate: its record outlives the pot's rows.
-            super::tombstone::keep_works_of(&tx, owner, pot_id, &name)?;
-            // Handovers to it keep saying who received, or would have.
-            tx.execute(
-                "UPDATE pot_handovers SET to_name=?2 WHERE to_pot_id=?1",
-                params![pot_id, name],
-            )?;
-            // A notification it wrote in keeps its name, not its note.
-            super::observe::keep_noter_name(&tx, pot_id, &name)?;
-            // The history keeps its look (a picture as the default creature)
-            // beside its name; the pictures go with the pot.
-            super::appearance::retain(&tx, owner, pot_id)?;
-            // Other pots still waiting under a root this pot started keep it:
-            // it passes to one of them instead of going with the pot.
-            tx.execute(
-                "UPDATE causal_roots SET initiator_pot=(
-                     SELECT w.pot_id FROM pot_wakes w
-                     WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
-                       AND w.state IN ('queued','delivering','delivered')
-                     ORDER BY w.created_at, w.rowid LIMIT 1)
-                 WHERE initiator_pot=?1 AND EXISTS(
-                     SELECT 1 FROM pot_wakes w
-                     WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
-                       AND w.state IN ('queued','delivering','delivered'))",
-                [pot_id],
-            )?;
-            tx.execute(
-                "DELETE FROM pots WHERE id=?1 AND owner_user=?2",
-                params![pot_id, owner],
-            )?;
-            for image in pot
-                .input
-                .profile
-                .appearance
-                .iter()
-                .flat_map(super::appearance::Appearance::images)
-            {
-                crate::images::release(&tx, Some(image))?;
-            }
             json!({ "deleted": true, "handovers": handovers })
         }
     };
     tx.commit()?;
-    Ok(Retired {
-        result,
-        woken,
-        session_id: match input.mode {
-            Mode::Delete => pot.session_id,
-            Mode::Archive => None,
-        },
-        past_sessions,
-        kept_browser_logins: input.mode == Mode::Delete && pot.input.trust.keep_browser_logins,
+    Ok(Retired { result, woken })
+}
+
+/// What is left to do once a pot is gone.
+#[derive(Debug)]
+pub struct Removed {
+    /// Its sessions, to delete on their nodes.
+    pub sessions: Vec<String>,
+    /// The pot kept its browser logins: its Nodes remove the kept profile.
+    pub kept_browser_logins: bool,
+}
+
+/// Remove a pot for good. What outlives it keeps its name and its look.
+pub fn remove(conn: &mut Connection, owner: &str, pot_id: &str) -> ApiResult<Removed> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let pot = store::read_any(&tx, owner, pot_id)?;
+    let past_sessions = super::trust::past_sessions(&tx, pot_id)?;
+    let name = pot.input.profile.name.clone();
+    // Its files are removed by their Node, which is asked until it confirms.
+    for session in pot.session_id.iter().chain(&past_sessions) {
+        super::cleanup::queue(&tx, owner, session, None)?;
+    }
+    tx.execute(
+        "DELETE FROM threads WHERE owner_user=?2 AND kind='direct' AND pot_a=?1",
+        params![pot_id, owner],
+    )?;
+    // What outlives the pot keeps its name.
+    tx.execute(
+        "UPDATE messages SET author_name=?2 WHERE author_kind='pot' AND author_id=?1",
+        params![pot_id, name],
+    )?;
+    tx.execute(
+        "UPDATE threads SET name=COALESCE(NULLIF(name,''), ?2) WHERE kind='pot_dm' AND (pot_a=?1 OR pot_b=?1)",
+        params![pot_id, format!("{name} (deleted)")],
+    )?;
+    // Work that is still open stays open for the user (P25), under
+    // the gate: its record outlives the pot's rows.
+    super::tombstone::keep_works_of(&tx, owner, pot_id, &name)?;
+    // Handovers to it keep saying who received, or would have.
+    tx.execute(
+        "UPDATE pot_handovers SET to_name=?2 WHERE to_pot_id=?1",
+        params![pot_id, name],
+    )?;
+    // A notification it wrote in keeps its name, not its note.
+    super::observe::keep_noter_name(&tx, pot_id, &name)?;
+    // The history keeps its look (a picture as the default creature)
+    // beside its name; the pictures go with the pot.
+    super::appearance::retain(&tx, owner, pot_id)?;
+    // Other pots still waiting under a root this pot started keep it:
+    // it passes to one of them instead of going with the pot.
+    tx.execute(
+        "UPDATE causal_roots SET initiator_pot=(
+             SELECT w.pot_id FROM pot_wakes w
+             WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
+               AND w.state IN ('queued','delivering','delivered')
+             ORDER BY w.created_at, w.rowid LIMIT 1)
+         WHERE initiator_pot=?1 AND EXISTS(
+             SELECT 1 FROM pot_wakes w
+             WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
+               AND w.state IN ('queued','delivering','delivered'))",
+        [pot_id],
+    )?;
+    tx.execute(
+        "DELETE FROM pots WHERE id=?1 AND owner_user=?2",
+        params![pot_id, owner],
+    )?;
+    for image in pot
+        .input
+        .profile
+        .appearance
+        .iter()
+        .flat_map(super::appearance::Appearance::images)
+    {
+        crate::images::release(&tx, Some(image))?;
+    }
+    tx.commit()?;
+    Ok(Removed {
+        sessions: pot.session_id.into_iter().chain(past_sessions).collect(),
+        kept_browser_logins: pot.input.trust.keep_browser_logins,
     })
+}
+
+/// [`retire`], where a deletion goes all the way at once.
+#[cfg(test)]
+pub fn retire_for_good(
+    conn: &mut Connection,
+    owner: &str,
+    pot_id: &str,
+    input: Retire,
+) -> ApiResult<(Retired, Option<Removed>)> {
+    let deletes = input.mode == Mode::Delete;
+    let retired = retire(conn, owner, pot_id, input, None)?;
+    let removed = deletes.then(|| remove(conn, owner, pot_id)).transpose()?;
+    Ok((retired, removed))
 }
 
 /// Threads left by deleted pots, older than the owner's retention.

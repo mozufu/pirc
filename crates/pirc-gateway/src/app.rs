@@ -593,6 +593,7 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::antigravity::routes())
         .merge(crate::agent_preferences::routes())
         .merge(crate::proposals::routes())
+        .merge(crate::trash::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         // Inside `authenticate`: only a known caller learns of an update.
@@ -630,6 +631,8 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/workspaces/{workspace_id}/project-config"),
     ("POST", "/api/workspaces/{workspace_id}/project-trust"),
     ("DELETE", "/api/sessions/{id}"),
+    ("DELETE", "/api/trash/{kind}/{id}"),
+    ("POST", "/api/trash/{kind}/{id}/restore"),
     ("PATCH", "/api/sessions/{id}"),
     ("POST", "/api/sessions/{id}/read"),
     ("GET", "/api/sessions/{id}/snapshot"),
