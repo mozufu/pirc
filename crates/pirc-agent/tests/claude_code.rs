@@ -991,6 +991,21 @@ async fn full_access_allows_after_the_lease_except_the_deny_list() {
         fixture.logged("permission")[1]["permission"]["behavior"],
         "deny"
     );
+    // A whole project asks too; a disk is refused without a question.
+    node.prompt("bash rm -rf ./*").await;
+    let card = node.card().await;
+    assert_eq!(card["title"], pirc_protocol::AUTO_MODE_APPROVAL_TITLE);
+    node.confirm(&card, false).await;
+    node.settle().await;
+    let cards = node.cards();
+    node.run("bash mkfs.ext4 /dev/sda").await;
+    assert_eq!(node.cards(), cards);
+    let refused = &fixture.logged("permission")[3]["permission"];
+    assert_eq!(refused["behavior"], "deny");
+    assert!(
+        refused.to_string().contains("the disk /dev/sda"),
+        "{refused}"
+    );
     node.stop().await;
     // The mode is the conversation's.
     let mut node = fixture.start().await;

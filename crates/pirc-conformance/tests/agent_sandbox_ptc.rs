@@ -109,7 +109,7 @@ async fn agent_sandbox_tools() {
                 ),
                 (
                     "unsandboxed_bash",
-                    json!({ "command": "rm -rf /", "reason": "refused" }),
+                    json!({ "command": "make all", "reason": "refused" }),
                 ),
             ]),
         ),

@@ -47,12 +47,12 @@ async fn gate(
 async fn judges_keystrokes_together_with_the_rest_of_their_line() {
     let host = default_host();
     let auto = AutoMode::new();
-    // Each fragment alone looks harmless or unclear; together they are `rm -rf ~`.
+    // Each fragment alone looks harmless or unclear; together they are `rm -rf ~/x`.
     assert_eq!(
         gate(&auto, &host, "background_task", write("t1", "r")).await,
         None
     );
-    let refused = gate(&auto, &host, "background_task", write("t1", "m -rf ~\n"))
+    let refused = gate(&auto, &host, "background_task", write("t1", "m -rf ~/x\n"))
         .await
         .unwrap();
     assert!(refused.contains("deletes"), "{refused}");
@@ -99,7 +99,7 @@ async fn judges_concurrent_keystrokes_to_one_task_in_order() {
     let auto = AutoMode::new();
     let (first, second) = tokio::join!(
         gate(&auto, &host, "background_task", write("t1", "r")),
-        gate(&auto, &host, "background_task", write("t1", "m -rf ~\n")),
+        gate(&auto, &host, "background_task", write("t1", "m -rf ~/x\n")),
     );
     assert_eq!(first, None);
     assert!(second.unwrap().contains("deletes"));
@@ -275,7 +275,7 @@ fn no_longer_gates_the_retired_code_tool() {
 async fn asks_a_human_about_danger_when_there_is_one() {
     let host = host(json!({}), true);
     let auto = AutoMode::new();
-    let command = args(json!({ "command": "rm -rf ~" }));
+    let command = args(json!({ "command": "rm -rf ~/x" }));
     host.ui.answer.set(Some(false));
     let refused = gate(&auto, &host, "bash", command.clone()).await.unwrap();
     assert!(refused.ends_with(
@@ -285,7 +285,7 @@ async fn asks_a_human_about_danger_when_there_is_one() {
     assert_eq!(
         asked,
         format!(
-            "Command (bash, in {WORKSPACE}):\n\nrm -rf ~\n\nReason: deletes {}, outside the workspace",
+            "Command (bash, in {WORKSPACE}):\n\nrm -rf ~/x\n\nReason: deletes {}/x, outside the workspace",
             real_resolve(&std::env::var("HOME").unwrap())
         )
     );
@@ -934,9 +934,14 @@ async fn read_only_mode_asks_for_anything_that_may_write() {
     }
     assert!(host.leases.borrow().is_empty());
     // Danger is still called dangerous.
-    let refused = gate(&auto, &host, "bash", args(json!({ "command": "rm -rf ~" })))
-        .await
-        .unwrap();
+    let refused = gate(
+        &auto,
+        &host,
+        "bash",
+        args(json!({ "command": "rm -rf ~/x" })),
+    )
+    .await
+    .unwrap();
     assert!(
         refused.contains("Dangerous actions need a human"),
         "{refused}"
@@ -1013,4 +1018,82 @@ async fn full_access_mode_skips_the_gate_but_keeps_the_deny_list_and_the_lease()
     .await
     .unwrap();
     assert!(refused.contains("deny-list"), "{refused}");
+}
+
+#[tokio::test]
+async fn what_would_erase_everything_is_refused_in_every_mode_and_never_asked() {
+    for mode in ["read-only", "auto", "full-access"] {
+        let host = moded(mode, true);
+        host.ui.answer.set(Some(true));
+        let auto = AutoMode::new();
+        for (tool, call) in [
+            ("bash", json!({ "command": "rm -rf ~" })),
+            ("bash", json!({ "command": "echo $(date); rm -rf /*" })),
+            (
+                "background_task",
+                json!({ "action": "start", "command": "mkfs.ext4 /dev/sda" }),
+            ),
+            (
+                "background_task",
+                json!({ "action": "write", "id": "t", "input": "rm -rf ~\n" }),
+            ),
+            (
+                "unsandboxed_bash",
+                json!({ "command": "rm -rf /usr", "reason": "x" }),
+            ),
+        ] {
+            let call = args(call);
+            let refused = gate(&auto, &host, tool, call.clone()).await.unwrap();
+            assert!(
+                refused.contains("pirc never runs such a command"),
+                "{refused}"
+            );
+            assert_eq!(auto.refusal(&host, tool, &call), Some(refused));
+        }
+        assert!(host.ui.confirms.borrow().is_empty());
+        assert!(host.leases.borrow().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn keystrokes_that_add_up_to_everything_are_refused() {
+    let host = moded("full-access", false);
+    let auto = AutoMode::new();
+    let first = gate(&auto, &host, "background_task", write("t", "rm -rf ")).await;
+    assert_eq!(first, None);
+    let refused = gate(&auto, &host, "background_task", write("t", "/\n")).await;
+    assert!(refused.unwrap().contains("the whole system (/)"));
+}
+
+#[tokio::test]
+async fn emptying_a_whole_workspace_asks_in_every_mode() {
+    for mode in ["read-only", "auto", "full-access"] {
+        let host = moded(mode, true);
+        host.ui.answer.set(Some(false));
+        let auto = AutoMode::new();
+        let call = args(json!({ "command": "echo $(date); rm -rf ./*" }));
+        let refused = gate(&auto, &host, "bash", call.clone()).await.unwrap();
+        assert!(refused.contains("The user declined it"), "{refused}");
+        assert!(
+            host.ui.confirms.borrow()[0].contains(&format!(
+                "deletes an entire workspace root ({})",
+                real_resolve(WORKSPACE)
+            )),
+            "{:?}",
+            host.ui.confirms.borrow()
+        );
+        assert_eq!(
+            *host.ui.confirm_titles.borrow(),
+            [pirc_protocol::AUTO_MODE_APPROVAL_TITLE]
+        );
+        // With an approval it runs, under the lease.
+        host.ui.answer.set(Some(true));
+        assert_eq!(gate(&auto, &host, "bash", call).await, None);
+        assert_eq!(host.leases.borrow().len(), 1);
+    }
+    // A part of it is ordinary work.
+    let host = moded("full-access", true);
+    let build = args(json!({ "command": "rm -rf target" }));
+    assert_eq!(gate(&AutoMode::new(), &host, "bash", build).await, None);
+    assert!(host.ui.confirms.borrow().is_empty());
 }

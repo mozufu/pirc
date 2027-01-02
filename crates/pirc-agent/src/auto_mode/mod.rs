@@ -26,7 +26,10 @@
 //! - `full-access`: no classification gate at all.
 //!
 //! In every mode the deny-list still asks the user and writes still take the
-//! lease; the OS sandbox does not depend on the mode.
+//! lease; the OS sandbox does not depend on the mode. Also in every mode a
+//! command that would erase the home folder, a disk or the system is refused
+//! without a question, and one that would empty a whole workspace asks
+//! ([`rules::erases`]).
 //!
 //! Keystrokes for a tty task are judged together with the rest of the line
 //! they belong to, so a command cannot be smuggled in one harmless-looking
@@ -49,7 +52,7 @@ use crate::signal::AbortSignal;
 use crate::tools::js::{self, JsRegex};
 use crate::ui::{DialogOptions, NotifyLevel};
 use classifier::{ClassifyResult, ModelChoice, classify_with_model};
-use rules::{Classification, RuleContext, Verdict, classify_shell};
+use rules::{Classification, Erases, RuleContext, Verdict, classify_shell, erases};
 pub(crate) use rules::{compile_deny, deny_match};
 
 /// How much an agent may do without asking (`features.autoMode.mode`, or
@@ -419,16 +422,24 @@ impl AutoMode {
         }
         let config = host.config();
         let guard = host.guard();
-        let rules = classify_shell(
-            &action.text,
-            &RuleContext {
-                cwd: &action.cwd,
-                roots: guard.allowed_roots(),
-                protected_paths: &config.protected_paths,
-                home: None,
-                deny: &deny,
-            },
-        );
+        let context = RuleContext {
+            cwd: &action.cwd,
+            roots: guard.allowed_roots(),
+            protected_paths: &config.protected_paths,
+            home: None,
+            deny: &deny,
+        };
+        let rules = classify_shell(&action.text, &context);
+        if !rules.denied
+            && let Some(Erases::Workspace(root)) = erases(&action.text, &context)
+        {
+            return Classification {
+                verdict: Verdict::Danger,
+                reason: format!("deletes an entire workspace root ({root})"),
+                denied: true,
+                writes: None,
+            };
+        }
         if action.kind == ActionKind::Input
             && action.text.contains('⟨')
             && matches!(rules.verdict, Verdict::Read | Verdict::Write)
@@ -441,6 +452,32 @@ impl AutoMode {
             };
         }
         rules
+    }
+
+    /// Why a call is refused in every mode, also after an approval: the shell
+    /// command it runs, inside the sandbox or outside it, would erase the home
+    /// folder, a disk or the system.
+    pub fn refusal(
+        &self,
+        host: &dyn AgentHost,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<String> {
+        let action = match (tool, args.get("command")) {
+            ("unsandboxed_bash", Some(Value::String(command))) => {
+                let dir = args.get("cwd").and_then(Value::as_str).unwrap_or(".");
+                ShellAction {
+                    tool: tool.to_owned(),
+                    kind: ActionKind::Command,
+                    text: command.clone(),
+                    cwd: resolve_path(&host.config().workspace, dir),
+                }
+            }
+            _ => self
+                .action_for(host, tool, args)
+                .filter(|action| action.kind != ActionKind::Script)?,
+        };
+        erases_everything(&action.text, &action.cwd, host.guard().allowed_roots())
     }
 
     /// The static rules' reason when they find the shell `command` (run in
@@ -702,6 +739,9 @@ impl AutoMode {
         args: &Map<String, Value>,
         signal: &AbortSignal,
     ) -> Result<Option<String>, String> {
+        if let Some(refusal) = self.refusal(host, tool, args) {
+            return Ok(Some(refusal));
+        }
         let mode = host.approval_mode();
         if mode == ApprovalMode::ReadOnly && matches!(tool, "write" | "edit") {
             // The file tools take their own lease; read-only asks first.
@@ -807,6 +847,39 @@ impl AutoMode {
                 "did not approve"
             }
         ))
+    }
+}
+
+/// The refusal of a shell command that would erase the home folder, a disk or
+/// the system.
+pub(crate) fn erases_everything(command: &str, cwd: &str, roots: &[String]) -> Option<String> {
+    let context = RuleContext {
+        cwd,
+        roots,
+        protected_paths: &[],
+        home: None,
+        deny: &[],
+    };
+    match erases(command, &context)? {
+        Erases::Everything(what) => Some(format!(
+            "This command would erase {what}. pirc never runs such a command, in any approval mode and also not after an approval. Do not try to reach the same effect another way; name the exact files to delete, or ask the user to do it themselves."
+        )),
+        Erases::Workspace(_) => None,
+    }
+}
+
+/// The folder a shell command would empty, when it is a whole one of `roots`.
+pub(crate) fn erases_workspace(command: &str, cwd: &str, roots: &[String]) -> Option<String> {
+    let context = RuleContext {
+        cwd,
+        roots,
+        protected_paths: &[],
+        home: None,
+        deny: &[],
+    };
+    match erases(command, &context)? {
+        Erases::Workspace(root) => Some(root),
+        Erases::Everything(_) => None,
     }
 }
 

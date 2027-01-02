@@ -4003,6 +4003,10 @@ impl Agent {
         if let Some(reason) = held() {
             return fail(OperationStage::Withheld, reason);
         }
+        // What would erase everything is refused before anybody is asked.
+        if let Some(refusal) = self.auto_mode.refusal(self, &name, &args) {
+            return fail(OperationStage::Denied, refusal);
+        }
         // The pot gate decides the final arguments before anything asks the
         // user or takes a lease.
         if let Some(stop) = self.ask_pot_gate(&name, &args, signal, tool_call_id).await {

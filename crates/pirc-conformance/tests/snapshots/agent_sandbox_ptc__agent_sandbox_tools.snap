@@ -1304,7 +1304,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
       {
         "assistantMessageEvent": {
           "contentIndex": 0,
-          "delta": "{\"code\":\"const out = [];\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"nix build\\\",\\\"reason\\\":\\\"daemon\\\",\\\"cwd\\\":\\\"sub\\\",\\\"timeout\\\":30}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"false\\\",\\\"reason\\\":\\\"fails\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"sleep 99\\\",\\\"reason\\\":\\\"slow\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"yes\\\",\\\"reason\\\":\\\"aborted\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"true\\\",\\\"reason\\\":\\\"no channel\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"rm -rf /\\\",\\\"reason\\\":\\\"refused\\\"}));\\nreturn JSON.stringify(out);\"}",
+          "delta": "{\"code\":\"const out = [];\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"nix build\\\",\\\"reason\\\":\\\"daemon\\\",\\\"cwd\\\":\\\"sub\\\",\\\"timeout\\\":30}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"false\\\",\\\"reason\\\":\\\"fails\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"sleep 99\\\",\\\"reason\\\":\\\"slow\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"yes\\\",\\\"reason\\\":\\\"aborted\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"true\\\",\\\"reason\\\":\\\"no channel\\\"}));\\nout.push(await tools.call(\\\"unsandboxed_bash\\\", {\\\"command\\\":\\\"make all\\\",\\\"reason\\\":\\\"refused\\\"}));\\nreturn JSON.stringify(out);\"}",
           "type": "toolcall_delta"
         },
         "type": "message_update"
@@ -1314,7 +1314,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
           "contentIndex": 0,
           "toolCall": {
             "arguments": {
-              "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+              "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
             },
             "id": "x1",
             "name": "ptc",
@@ -1331,7 +1331,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
           "content": [
             {
               "arguments": {
-                "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+                "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
               },
               "id": "x1",
               "name": "ptc",
@@ -1361,7 +1361,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
       },
       {
         "args": {
-          "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+          "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
         },
         "toolCallId": "x1",
         "toolName": "ptc",
@@ -1591,7 +1591,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
       },
       {
         "args": {
-          "command": "rm -rf /",
+          "command": "make all",
           "reason": "refused"
         },
         "parentToolCallId": "x1",
@@ -1606,7 +1606,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
       },
       {
         "args": {
-          "command": "rm -rf /",
+          "command": "make all",
           "reason": "refused"
         },
         "id": "<uuid:20>",
@@ -3626,7 +3626,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
                 },
                 "id": "x1",
                 "name": "ptc",
@@ -4776,7 +4776,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
                 },
                 "id": "x1",
                 "name": "ptc",
@@ -5422,7 +5422,7 @@ expression: "feature_support::without_ptc_progress(r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"rm -rf /\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"nix build\",\"reason\":\"daemon\",\"cwd\":\"sub\",\"timeout\":30}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"false\",\"reason\":\"fails\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"sleep 99\",\"reason\":\"slow\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"yes\",\"reason\":\"aborted\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"true\",\"reason\":\"no channel\"}));\nout.push(await tools.call(\"unsandboxed_bash\", {\"command\":\"make all\",\"reason\":\"refused\"}));\nreturn JSON.stringify(out);"
                 },
                 "id": "x1",
                 "name": "ptc",

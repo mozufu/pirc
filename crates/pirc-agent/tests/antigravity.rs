@@ -1024,6 +1024,11 @@ async fn full_access_allows_after_the_lease_except_the_deny_list() {
     node.confirm(&card, false).await;
     node.settle().await;
     assert_eq!(fixture.outcomes(), ["allow", "deny"]);
+    // A disk is refused without a question.
+    let cards = node.cards();
+    node.run("bash mkfs.ext4 /dev/sda").await;
+    assert_eq!(node.cards(), cards);
+    assert_eq!(fixture.outcomes(), ["allow", "deny", "deny"]);
     node.stop().await;
     // It is remembered.
     let mut node = fixture.start().await;

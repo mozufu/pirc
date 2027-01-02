@@ -17,7 +17,8 @@ use tokio::sync::{Notify, mpsc};
 use crate::LocalBoxFuture;
 use crate::agent::{Delivery, NameSource, Queue};
 use crate::auto_mode::{
-    APPROVAL_MODE_ENTRY, ApprovalMode, compile_deny, deny_match, recorded_approval_mode,
+    APPROVAL_MODE_ENTRY, ApprovalMode, compile_deny, deny_match, erases_everything,
+    erases_workspace, recorded_approval_mode,
 };
 use crate::channels::node_channels;
 use crate::rpc::{Commands, RpcUi, Write, stdout_write};
@@ -286,8 +287,18 @@ impl Conversation {
     /// whether it may go ahead. The message of a refusal is for the program.
     pub async fn approve(&self, ask: Ask, signal: &AbortSignal) -> Result<(), String> {
         let cwd = self.setup.cwd.as_str();
+        let roots = [cwd.to_owned()];
+        let command = ask.label == "Command";
+        if command && let Some(refusal) = erases_everything(&ask.text, cwd, &roots) {
+            return Err(refusal);
+        }
         let (patterns, _) = compile_deny(&self.setup.deny);
-        let listed = deny_match(&ask.text, &patterns);
+        let listed = deny_match(&ask.text, &patterns)
+            .map(|hit| hit.reason)
+            .or_else(|| {
+                let root = command.then(|| erases_workspace(&ask.text, cwd, &roots))??;
+                Some(format!("deletes an entire workspace root ({root})"))
+            });
         let read_only = self.mode.get() == ApprovalMode::ReadOnly;
         if read_only || listed.is_some() {
             let dangerous = listed.is_some();
@@ -296,7 +307,7 @@ impl Conversation {
                 ask.label,
                 ask.tool,
                 crate::tools::js::head16(&ask.text, 4_000),
-                listed.map_or(ask.reason, |hit| hit.reason),
+                listed.unwrap_or(ask.reason),
             );
             let answer = self
                 .ui

@@ -51,8 +51,8 @@ impl Verdict {
 pub struct Classification {
     pub verdict: Verdict,
     pub reason: String,
-    /// Danger because of the user's deny-list (holds even with auto mode
-    /// disabled).
+    /// Danger that the user is asked about in every mode: a match of their
+    /// deny-list, or a whole workspace that would be erased.
     pub denied: bool,
     /// With verdict `write`: every path the command writes, when the rules
     /// know all of them; `None` when any write has no known target.
@@ -3724,7 +3724,9 @@ pub fn classify_shell(command: &str, context: &RuleContext<'_>) -> Classificatio
     result
 }
 
+mod erase;
 mod network;
+pub use erase::{Erases, erases};
 pub use network::{destination as network_destination, outbound_or_deleting};
 
 #[cfg(test)]
