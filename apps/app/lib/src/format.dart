@@ -46,7 +46,9 @@ String formatBytes(num size) => size < 1024
     ? '$size B'
     : size < 1024 * 1024
     ? '${(size / 1024).toStringAsFixed(1)} KB'
-    : '${(size / 1024 / 1024).toStringAsFixed(1)} MB';
+    : size < 1024 * 1024 * 1024
+    ? '${(size / 1024 / 1024).toStringAsFixed(1)} MB'
+    : '${(size / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
 
 /// A whole number with the locale's grouping: `2,000,000`.
 String grouped(BuildContext context, int value) => NumberFormat.decimalPattern(

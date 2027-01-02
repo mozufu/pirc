@@ -544,6 +544,8 @@ class _RemoveIntent extends Intent {
 /// The icon of a file of [type].
 IconData fileTypeIcon(String type) {
   if (type.startsWith('image/')) return LucideIcons.fileImage;
+  if (type.startsWith('video/')) return LucideIcons.fileVideo;
+  if (type.startsWith('audio/')) return LucideIcons.fileMusic;
   if (type == 'application/json') return LucideIcons.fileCode;
   if (type == 'application/pdf' || type.startsWith('text/')) {
     return LucideIcons.fileText;

@@ -858,6 +858,13 @@ describe('a push', () => {
       target: { activity: true, summary: { count: 2 } },
     });
     await s.push({
+      title: '80% of the space for files is used',
+      body: 'Nothing is removed by itself. Delete files you no longer need, or allow more space.',
+      tag: 'chat-files',
+      target: { files: true },
+      text: { key: 'filesNearly', args: { percent: '80%' } },
+    });
+    await s.push({
       title: 'pirc notifications work',
       body: 'Scheduled runs and anything waiting for you will show up here.',
       tag: 'test',
@@ -868,6 +875,7 @@ describe('a push', () => {
       ['Butler 回覆了', '開啟對話閱讀。'],
       ['事件提醒：Review', '這個事件將於 2026-12-22 09:00 開始（Asia/Taipei）。'],
       ['2 則新動態', 'a, b'],
+      ['檔案空間已使用 80%', '不會自動移除任何檔案。請刪除不再需要的檔案，或調高上限。'],
       ['pirc 通知正常運作', '排程執行和等你處理的事都會顯示在這裡。'],
     ]);
 

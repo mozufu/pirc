@@ -46,6 +46,9 @@ abstract final class PrefKeys {
   /// The advisory IDs whose banner the user hid on this device.
   static const hiddenAdvisories = 'hiddenAdvisories';
 
+  /// How full the space for files was when its banner was hidden.
+  static const hiddenFileLevel = 'hiddenFileLevel';
+
   /// Local interaction preferences: motion effects, avatar movement,
   /// character-by-character replies, proactive expressions, idle motion and
   /// haptic feedback. None is synced to the Gateway.

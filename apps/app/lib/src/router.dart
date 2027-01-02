@@ -24,6 +24,7 @@ import 'settings/pot_domains_page.dart';
 import 'settings/pots_page.dart';
 import 'settings/providers_page.dart';
 import 'settings/settings_screen.dart';
+import 'settings/files_page.dart';
 import 'settings/trash_page.dart';
 import 'tab_screen.dart';
 import 'tab_transition.dart';
@@ -331,6 +332,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ('calendar', const CalendarAccessPage()),
         ('modes', const ModesPage()),
         ('trash', const TrashPage()),
+        ('files', const FilesPage()),
       ])
         GoRoute(
           path: '/settings/$path',

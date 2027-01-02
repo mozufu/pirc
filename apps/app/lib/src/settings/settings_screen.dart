@@ -9,6 +9,7 @@ import '../cache/snapshot_reads.dart';
 import 'basic_pages.dart';
 import 'pots_page.dart';
 import 'settings_widgets.dart';
+import '../files/files_banner.dart';
 import 'trash_page.dart';
 
 /// Settings (E22), opened from the drawer. A row is shown only when it does
@@ -24,6 +25,9 @@ class SettingsScreen extends ConsumerWidget {
     );
     final keepsTrash = ref.watch(
       knownCapabilitiesProvider.select((c) => c?.keepsTrash ?? false),
+    );
+    final listsFiles = ref.watch(
+      knownCapabilitiesProvider.select((c) => c?.listsFiles ?? false),
     );
     return SettingsPage(
       title: l10n.settings,
@@ -90,15 +94,22 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        if (keepsTrash) ...[
+        if (keepsTrash || listsFiles) ...[
           GroupLabel(l10n.settingsData),
           GroupedList(
             children: [
-              SettingsLink(
-                icon: LucideIcons.trash2,
-                label: l10n.trashTitle,
-                path: trashLocation,
-              ),
+              if (listsFiles)
+                SettingsLink(
+                  icon: LucideIcons.files,
+                  label: l10n.filesPageTitle,
+                  path: filesLocation,
+                ),
+              if (keepsTrash)
+                SettingsLink(
+                  icon: LucideIcons.trash2,
+                  label: l10n.trashTitle,
+                  path: trashLocation,
+                ),
             ],
           ),
         ],

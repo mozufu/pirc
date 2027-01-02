@@ -327,6 +327,7 @@ class PushReceiptTest {
             Triple(push("""{"potId":"p1","threadId":"t1"}""", "progress"), NotificationChannels.PROGRESS, mapOf("type" to "thread", "potId" to "p1", "threadId" to "t1")),
             Triple(push("""{"activityNotificationId":"n1"}""", "done"), NotificationChannels.DONE, mapOf("type" to "activityNotification", "activityNotificationId" to "n1")),
             Triple(push("""{"activity":true,"summary":{"count":2,"categories":{"done":2}}}""", null, "summary"), NotificationChannels.SUMMARY, mapOf("type" to "activity")),
+            Triple(push("""{"files":true}""", "needs_you"), NotificationChannels.NEEDS_YOU, mapOf("type" to "files")),
             Triple(push("""{"schedules":true}""", null, "test"), NotificationChannels.SUMMARY, mapOf("type" to "settings")),
         )
         for ((push, channel, open) in cases) {

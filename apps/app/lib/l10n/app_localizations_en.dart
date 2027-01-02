@@ -10447,4 +10447,135 @@ class AppLocalizationsEn extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get filesPageTitle => 'Files';
+
+  @override
+  String get filesShowAll => 'Show files';
+
+  @override
+  String get filesSpace => 'Space for files in Chat';
+
+  @override
+  String filesSpaceUsed(String used, String max) {
+    return '$used of $max used';
+  }
+
+  @override
+  String filesSpaceTrash(String size) {
+    return '$size of it is in the trash';
+  }
+
+  @override
+  String get filesSpaceMax => 'At most';
+
+  @override
+  String filesSpaceLevel(int percent) {
+    return 'More than $percent% of the space for files in Chat is used';
+  }
+
+  @override
+  String get filesSpaceNothingRemoved =>
+      'Nothing is removed by itself. When the space is used up, new files are refused.';
+
+  @override
+  String get filesSpaceFull =>
+      'The space is used up, so new files are refused. Delete files you no longer need, or allow more.';
+
+  @override
+  String get filesSearch => 'Search by name';
+
+  @override
+  String get filesPlace => 'Where';
+
+  @override
+  String get filesAllChats => 'All chats';
+
+  @override
+  String get filesOneChat => 'One chat';
+
+  @override
+  String filesInChat(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '1 file',
+    );
+    return '$_temp0 · $size';
+  }
+
+  @override
+  String filesWorkOn(String host) {
+    return 'Work on $host';
+  }
+
+  @override
+  String get filesWorkNote =>
+      'Files of Work stay on their host and are deleted with their conversation.';
+
+  @override
+  String get filesKind => 'Kind';
+
+  @override
+  String get filesKindAll => 'All kinds';
+
+  @override
+  String get filesKindImage => 'Pictures';
+
+  @override
+  String get filesKindVideo => 'Videos';
+
+  @override
+  String get filesKindAudio => 'Audio';
+
+  @override
+  String get filesKindOther => 'Documents and others';
+
+  @override
+  String get filesOrder => 'Order';
+
+  @override
+  String get filesOrderNewest => 'Newest first';
+
+  @override
+  String get filesOrderLargest => 'Largest first';
+
+  @override
+  String get filesMore => 'Show more';
+
+  @override
+  String get filesNone => 'No files yet';
+
+  @override
+  String get filesNoneFound => 'No file matches';
+
+  @override
+  String fileMenu(String name) {
+    return 'More for $name';
+  }
+
+  @override
+  String get fileShowMessage => 'Go to message';
+
+  @override
+  String get fileShowWork => 'Open conversation';
+
+  @override
+  String fileDeleteTitle(String name) {
+    return 'Delete $name?';
+  }
+
+  @override
+  String get fileDeleteBody =>
+      'Its content is removed and cannot be brought back. The message keeps its name. A copy that a pot was given stays in that pot\'s folder.';
+
+  @override
+  String fileDeletedNamed(String name) {
+    return '$name was deleted';
+  }
+
+  @override
+  String get messageNotFound => 'That message is no longer here';
 }

@@ -9345,6 +9345,8 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String errorByCode(String code, String message) {
     String _temp0 = intl.Intl.selectLogic(code, {
+      'files_full': '聊天檔案的空間已用完。請到「設定 → 檔案」刪除檔案或調高上限',
+      'files_unsupported': '這台主機的 pirc 版本太舊，無法列出檔案',
       'aborted': '作業已中止',
       'acceptance_not_found': '找不到已接受的環境切換',
       'account_changed': '登入的帳號已經換了。請用原本的帳號重新操作',
@@ -10151,4 +10153,125 @@ class AppLocalizationsZh extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get filesPageTitle => '檔案';
+
+  @override
+  String get filesShowAll => '查看檔案';
+
+  @override
+  String get filesSpace => '聊天檔案的空間';
+
+  @override
+  String filesSpaceUsed(String used, String max) {
+    return '已使用 $used，共 $max';
+  }
+
+  @override
+  String filesSpaceTrash(String size) {
+    return '其中 $size 在垃圾桶裡';
+  }
+
+  @override
+  String get filesSpaceMax => '上限';
+
+  @override
+  String filesSpaceLevel(int percent) {
+    return '聊天檔案的空間已使用超過 $percent%';
+  }
+
+  @override
+  String get filesSpaceNothingRemoved => '不會自動移除任何檔案。空間用完後，新檔案會被拒收。';
+
+  @override
+  String get filesSpaceFull => '空間已用完，新檔案會被拒收。請刪除不再需要的檔案，或調高上限。';
+
+  @override
+  String get filesSearch => '搜尋檔名';
+
+  @override
+  String get filesPlace => '位置';
+
+  @override
+  String get filesAllChats => '所有聊天';
+
+  @override
+  String get filesOneChat => '一個聊天';
+
+  @override
+  String filesInChat(int count, String size) {
+    return '$count 個檔案 · $size';
+  }
+
+  @override
+  String filesWorkOn(String host) {
+    return '工作 · $host';
+  }
+
+  @override
+  String get filesWorkNote => '工作的檔案留在主機上，會跟著對話一起刪除。';
+
+  @override
+  String get filesKind => '類型';
+
+  @override
+  String get filesKindAll => '所有類型';
+
+  @override
+  String get filesKindImage => '圖片';
+
+  @override
+  String get filesKindVideo => '影片';
+
+  @override
+  String get filesKindAudio => '音訊';
+
+  @override
+  String get filesKindOther => '文件與其他';
+
+  @override
+  String get filesOrder => '排序';
+
+  @override
+  String get filesOrderNewest => '最新優先';
+
+  @override
+  String get filesOrderLargest => '最大優先';
+
+  @override
+  String get filesMore => '顯示更多';
+
+  @override
+  String get filesNone => '還沒有檔案';
+
+  @override
+  String get filesNoneFound => '沒有符合的檔案';
+
+  @override
+  String fileMenu(String name) {
+    return '$name 的更多動作';
+  }
+
+  @override
+  String get fileShowMessage => '前往訊息';
+
+  @override
+  String get fileShowWork => '開啟對話';
+
+  @override
+  String fileDeleteTitle(String name) {
+    return '刪除「$name」？';
+  }
+
+  @override
+  String get fileDeleteBody => '內容會移除，無法復原；訊息裡會留下檔名。pot 收到的複本會留在它的資料夾裡。';
+
+  @override
+  String fileDeletedNamed(String name) {
+    return '「$name」已刪除';
+  }
+
+  @override
+  String get messageNotFound => '找不到這則訊息';
 }

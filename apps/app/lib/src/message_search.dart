@@ -255,6 +255,25 @@ class MessageSearchController extends ChangeNotifier {
   }
 }
 
+/// A message of a conversation of Chat to go to, until it is on screen. Set
+/// before its conversation opens.
+class WantedMessage extends Notifier<({String chatKey, String id})?> {
+  @override
+  ({String chatKey, String id})? build() => null;
+
+  void show(String chatKey, String id) => state = (chatKey: chatKey, id: id);
+
+  /// It was found, or nobody waits for it any more.
+  void done(String id) {
+    if (ref.mounted && state?.id == id) state = null;
+  }
+}
+
+final wantedMessageProvider =
+    NotifierProvider<WantedMessage, ({String chatKey, String id})?>(
+      WantedMessage.new,
+    );
+
 /// Couples a timeline to one [MessageSearchController].
 ///
 /// Pass the messages shown by the timeline oldest first. For a chat or group
@@ -324,6 +343,14 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
   int _navigationToken = 0;
   double? _lastAppliedPixels;
 
+  // A message to go to that no search found.
+  ProviderSubscription<({String chatKey, String id})?>? _wantedSubscription;
+  WantedMessage? _wantedMessage;
+  String? _wanted;
+  bool _wantedLoading = false;
+  final _shownId = ValueNotifier<String?>(null);
+  Timer? _shownTimer;
+
   bool _tickerEnabled = true;
   Route<dynamic>? _route;
   Element? _conversationBoundary;
@@ -340,6 +367,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _listenApi();
     _listenThread();
+    _listenWanted();
     _syncMessages();
     _expanded.value = _expandedId;
     if (widget.controller.isOpen) {
@@ -370,6 +398,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
       _cancelHistory();
       _listenApi();
       _listenThread();
+      _listenWanted();
     }
     if (old.controller != widget.controller) {
       old.controller.removeListener(_onControllerChanged);
@@ -394,6 +423,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     }
     _syncMessages();
     _ensureHistoryRunning();
+    if (_wanted != null) _goToWanted();
   }
 
   @override
@@ -404,10 +434,17 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     _threadSubscription = null;
     _apiSubscription?.close();
     _apiSubscription = null;
+    _wantedSubscription?.close();
+    if (_wanted case final id?) {
+      final message = _wantedMessage!;
+      Future.microtask(() => message.done(id));
+    }
+    _shownTimer?.cancel();
     _cancelHistory();
     _cancelNavigation();
     _rows.clear();
     _expanded.dispose();
+    _shownId.dispose();
     super.dispose();
   }
 
@@ -579,12 +616,97 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
             !identical(previous?.messages, next.messages) ||
             previous?.hasOlder != next.hasOlder;
         if (!changed) return;
+        if (_wanted != null) _goToWanted();
         if (widget.controller.isOpen &&
             widget.controller.query.trim().isNotEmpty) {
           _ensureHistoryRunning();
         }
       },
     );
+  }
+
+  // ---------------------------------------------------------------------
+  // A message to go to from another page.
+
+  void _listenWanted() {
+    _wantedSubscription?.close();
+    _wantedSubscription = null;
+    _wanted = null;
+    final key = widget.chatKey;
+    if (key == null) return;
+    _wantedMessage = ref.read(wantedMessageProvider.notifier);
+    _wantedSubscription = ref.listenManual(wantedMessageProvider, (_, next) {
+      if (next == null || next.chatKey != key) return;
+      _wanted = next.id;
+      if (widget.controller.isOpen) widget.controller.close();
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _goToWanted())
+        ..scheduleFrame();
+    }, fireImmediately: true);
+  }
+
+  /// Goes to [_wanted] once it is there, and reads the pages before the
+  /// loaded ones until it is.
+  void _goToWanted() {
+    final id = _wanted;
+    final key = widget.chatKey;
+    if (!mounted || id == null || key == null) return;
+    if (widget.messages.any((message) => message.id == id)) {
+      _wanted = null;
+      ref.read(threadControllerProvider(key).notifier).cancelHistoryLoad();
+      final match = MessageSearchMatch(messageId: id, start: 0, end: 0);
+      _shownId.value = id;
+      _shownTimer?.cancel();
+      _shownTimer = Timer(
+        const Duration(seconds: 2),
+        () => _shownId.value = null,
+      );
+      _navigationToken++;
+      _lastAppliedPixels = null;
+      unawaited(_navigateTo(match, _navigationToken));
+      final message = _wantedMessage!;
+      Future.microtask(() => message.done(id));
+      return;
+    }
+    final view = ref.read(threadControllerProvider(key));
+    if (view.thread == null || !view.loaded || _wantedLoading) return;
+    // Read, and on screen with the next frame.
+    if (view.messages.any((message) => message.id == id)) return;
+    if (!view.hasOlder) {
+      // A page saved earlier does not know the newest messages.
+      if (!view.saved) _wantedMissing(id);
+      return;
+    }
+    _wantedLoading = true;
+    unawaited(
+      ref
+          .read(threadControllerProvider(key).notifier)
+          .loadAllHistory()
+          .then((_) {}, onError: (Object _) {})
+          .whenComplete(() {
+            _wantedLoading = false;
+            WidgetsBinding.instance
+              ..addPostFrameCallback((_) {
+                if (!mounted || _wanted != id) return;
+                // What could not be read is not asked for again.
+                final view = ref.read(threadControllerProvider(key));
+                view.messages.any((message) => message.id == id)
+                    ? _goToWanted()
+                    : _wantedMissing(id);
+              })
+              ..scheduleFrame();
+          }),
+    );
+  }
+
+  void _wantedMissing(String id) {
+    _wanted = null;
+    final message = _wantedMessage!;
+    Future.microtask(() {
+      message.done(id);
+      if (!mounted) return;
+      showPircToast(context, AppLocalizations.of(context).messageNotFound);
+    });
   }
 
   void _onControllerChanged() {
@@ -741,7 +863,8 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
   bool _isCurrentNavigation(MessageSearchMatch match, int token) {
     if (!mounted || token != _navigationToken) return false;
     final controller = widget.controller;
-    return controller.isOpen && controller.current == match;
+    if (!controller.isOpen) return _shownId.value == match.messageId;
+    return controller.current == match;
   }
 
   Future<void> _navigateTo(MessageSearchMatch match, int token) async {
@@ -1399,6 +1522,9 @@ class _MessageSearchRowState extends State<MessageSearchRow> {
     final tokens = theme.extension<PircColorTokens>();
     final base = tokens?['status.warning'] ?? theme.colorScheme.tertiary;
     final dark = theme.brightness == Brightness.dark;
+    final duration = PircMotionPolicy.of(context).moves
+        ? PircMotion.standard
+        : Duration.zero;
     return CustomPaint(
       foregroundPainter: _MatchHighlightPainter(
         scope: scope,
@@ -1408,7 +1534,21 @@ class _MessageSearchRowState extends State<MessageSearchRow> {
         fill: base.withValues(alpha: dark ? 0.28 : 0.22),
         border: base.withValues(alpha: dark ? 0.5 : 0.42),
       ),
-      child: widget.child,
+      child: ValueListenableBuilder(
+        valueListenable: scope._shownId,
+        child: widget.child,
+        builder: (_, shown, child) => AnimatedContainer(
+          key: const ValueKey('shown-message'),
+          duration: duration,
+          decoration: BoxDecoration(
+            color: base.withValues(
+              alpha: shown == widget.id ? (dark ? 0.28 : 0.22) : 0,
+            ),
+            borderRadius: BorderRadius.circular(PircRadius.bubble),
+          ),
+          child: child,
+        ),
+      ),
     );
   }
 }

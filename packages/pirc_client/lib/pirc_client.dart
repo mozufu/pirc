@@ -16,6 +16,7 @@ export 'src/api/decisions_api.dart';
 export 'src/api/device_api.dart';
 export 'src/api/directory_api.dart';
 export 'src/api/environment_api.dart';
+export 'src/api/files_api.dart';
 export 'src/api/images_api.dart';
 export 'src/api/management_api.dart';
 export 'src/api/me_api.dart';

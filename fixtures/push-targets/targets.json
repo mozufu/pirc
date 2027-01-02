@@ -276,6 +276,29 @@
       "location": "/activity"
     },
     {
+      "name": "the space for the files of Chat",
+      "push": {
+        "title": "80% of the space for files is used",
+        "body": "Nothing is removed by itself. Delete files you no longer need, or allow more space.",
+        "tag": "chat-files",
+        "target": {
+          "files": true
+        },
+        "at": 1766400000000,
+        "category": "needs_you",
+        "text": {
+          "key": "filesNearly",
+          "args": {
+            "percent": "80%"
+          }
+        }
+      },
+      "open": {
+        "type": "files"
+      },
+      "location": "/settings/files"
+    },
+    {
       "name": "a target this app does not know",
       "push": {
         "title": "Something new",

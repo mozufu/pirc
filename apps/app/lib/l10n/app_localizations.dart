@@ -16783,6 +16783,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{what, select, work{Removed a work whose time in the trash was over} pot{Removed a pot whose time in the trash was over} group{Removed a group whose time in the trash was over} other{Removed something whose time in the trash was over}}'**
   String activitySayRemovedByTime(String what);
+
+  /// No description provided for @filesPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get filesPageTitle;
+
+  /// No description provided for @filesShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show files'**
+  String get filesShowAll;
+
+  /// No description provided for @filesSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space for files in Chat'**
+  String get filesSpace;
+
+  /// No description provided for @filesSpaceUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{used} of {max} used'**
+  String filesSpaceUsed(String used, String max);
+
+  /// No description provided for @filesSpaceTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} of it is in the trash'**
+  String filesSpaceTrash(String size);
+
+  /// No description provided for @filesSpaceMax.
+  ///
+  /// In en, this message translates to:
+  /// **'At most'**
+  String get filesSpaceMax;
+
+  /// No description provided for @filesSpaceLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'More than {percent}% of the space for files in Chat is used'**
+  String filesSpaceLevel(int percent);
+
+  /// No description provided for @filesSpaceNothingRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is removed by itself. When the space is used up, new files are refused.'**
+  String get filesSpaceNothingRemoved;
+
+  /// No description provided for @filesSpaceFull.
+  ///
+  /// In en, this message translates to:
+  /// **'The space is used up, so new files are refused. Delete files you no longer need, or allow more.'**
+  String get filesSpaceFull;
+
+  /// No description provided for @filesSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name'**
+  String get filesSearch;
+
+  /// No description provided for @filesPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Where'**
+  String get filesPlace;
+
+  /// No description provided for @filesAllChats.
+  ///
+  /// In en, this message translates to:
+  /// **'All chats'**
+  String get filesAllChats;
+
+  /// No description provided for @filesOneChat.
+  ///
+  /// In en, this message translates to:
+  /// **'One chat'**
+  String get filesOneChat;
+
+  /// No description provided for @filesInChat.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 file} other{{count} files}} · {size}'**
+  String filesInChat(int count, String size);
+
+  /// No description provided for @filesWorkOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Work on {host}'**
+  String filesWorkOn(String host);
+
+  /// No description provided for @filesWorkNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Files of Work stay on their host and are deleted with their conversation.'**
+  String get filesWorkNote;
+
+  /// No description provided for @filesKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Kind'**
+  String get filesKind;
+
+  /// No description provided for @filesKindAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All kinds'**
+  String get filesKindAll;
+
+  /// No description provided for @filesKindImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pictures'**
+  String get filesKindImage;
+
+  /// No description provided for @filesKindVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get filesKindVideo;
+
+  /// No description provided for @filesKindAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get filesKindAudio;
+
+  /// No description provided for @filesKindOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Documents and others'**
+  String get filesKindOther;
+
+  /// No description provided for @filesOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get filesOrder;
+
+  /// No description provided for @filesOrderNewest.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get filesOrderNewest;
+
+  /// No description provided for @filesOrderLargest.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest first'**
+  String get filesOrderLargest;
+
+  /// No description provided for @filesMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get filesMore;
+
+  /// No description provided for @filesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No files yet'**
+  String get filesNone;
+
+  /// No description provided for @filesNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No file matches'**
+  String get filesNoneFound;
+
+  /// No description provided for @fileMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'More for {name}'**
+  String fileMenu(String name);
+
+  /// No description provided for @fileShowMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to message'**
+  String get fileShowMessage;
+
+  /// No description provided for @fileShowWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Open conversation'**
+  String get fileShowWork;
+
+  /// No description provided for @fileDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {name}?'**
+  String fileDeleteTitle(String name);
+
+  /// No description provided for @fileDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its content is removed and cannot be brought back. The message keeps its name. A copy that a pot was given stays in that pot\'s folder.'**
+  String get fileDeleteBody;
+
+  /// No description provided for @fileDeletedNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was deleted'**
+  String fileDeletedNamed(String name);
+
+  /// No description provided for @messageNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'That message is no longer here'**
+  String get messageNotFound;
 }
 
 class _AppLocalizationsDelegate

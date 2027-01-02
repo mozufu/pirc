@@ -81,6 +81,9 @@ Map<String, Object?> capabilitiesJson({
   /// Messages of Chat carry files (`features.chatFiles`, version 1).
   bool chatFiles = false,
 
+  /// Every file is listed in Settings (`features.filesPage`, version 1).
+  bool filesPage = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -151,6 +154,14 @@ Map<String, Object?> capabilitiesJson({
         'maxBytes': 100 * 1024 * 1024,
         'pieceBytes': 1024 * 1024,
         'maxFiles': 16,
+      },
+    if (filesPage)
+      'filesPage': {
+        'supported': true,
+        'enabled': true,
+        'version': 1,
+        'minBytes': 1024 * 1024 * 1024,
+        'maxBytes': 1024 * 1024 * 1024 * 1024,
       },
     if (agentPreferences || compactionPercent)
       'agentPreferences': {

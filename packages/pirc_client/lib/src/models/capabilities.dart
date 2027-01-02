@@ -300,6 +300,15 @@ class Capabilities {
   /// How many files a message of Chat has at most.
   int get maxChatFiles => (chatFiles.extra['maxFiles'] as num?)?.toInt() ?? 16;
 
+  Feature get filesPage => features['filesPage'] ?? const Feature();
+
+  /// Whether every file can be listed and the space for those of Chat be
+  /// changed (`features.filesPage` version 1 or later, P91).
+  bool get listsFiles {
+    final version = filesPage.version;
+    return filesPage.usable && version != null && version >= 1;
+  }
+
   Feature get trash => features['trash'] ?? const Feature();
 
   /// Whether what is deleted stays in the trash for a time and can be brought

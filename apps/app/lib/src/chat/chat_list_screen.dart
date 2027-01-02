@@ -20,6 +20,7 @@ import '../list_ui.dart';
 import '../search_scaffold.dart';
 import 'any_color.dart';
 import 'chat_data.dart';
+import '../files/files_banner.dart';
 import '../updates/update_banner.dart';
 import '../updates/update_sheet.dart';
 import 'pot_avatar_adapter.dart';
@@ -219,7 +220,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
       onQueryChanged: ref.read(chatQueryProvider.notifier).set,
       onSearchStart: _onSearchStart,
       onSearchReset: _onSearchReset,
-      top: const [UpdateBanner(), UpdateDrainingBanner()],
+      top: const [UpdateBanner(), UpdateDrainingBanner(), FilesBanner()],
       filters: FilterChips<ChatFilter>(
         selected: filter,
         revealSelected: true,

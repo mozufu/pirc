@@ -132,6 +132,7 @@ class PushNoteTest {
         assertEquals(PushKind.BudgetRequest("b"), kind("""{"budgetRequestId":"b"}"""))
         assertEquals(PushKind.EffectApproval("e"), kind("""{"effectApprovalId":"e","potId":"p"}"""))
         assertEquals(PushKind.ActivityNotification("n"), kind("""{"activityNotificationId":"n"}"""))
+        assertEquals(PushKind.Files, kind("""{"files":true}"""))
         assertEquals(PushKind.Summary, kind("""{"activity":true}""", tag = "summary"))
         assertEquals(PushKind.Other, kind("""{}"""))
         assertEquals(
