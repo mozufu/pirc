@@ -132,7 +132,7 @@ pub fn role_limit_error(dirs: &[pirc_agent::roles::RoleDir], count: usize) -> St
 pub fn workspace_limit_message(count: usize) -> String {
     format!(
         "Workspace limit reached: this node accepts at most {MAX_WORKSPACES} workspaces (it has \
-         {count}). Stop the node and archive an existing workspace with `pirc-node archive \
+         {count}). Remove one in the app, or stop the node and archive an existing one with `pirc-node archive \
          --archive <workspace-id> --apply` using the node's environment before adding another; \
          the archive tool preserves workspace IDs, sessions and files."
     )
@@ -1797,7 +1797,7 @@ pub(crate) async fn registration(node: &Node) -> Registration {
         .unwrap_or_default()
         .into_iter()
         .filter(|workspace| {
-            workspace.host_id == node.config.node_id && !node.archive.contains_id(&workspace.id)
+            workspace.host_id == node.config.node_id && !node.archive().contains_id(&workspace.id)
         })
         .collect();
     // A Gateway refuses a node with more than the limit, so one that is full

@@ -49,9 +49,9 @@ pub struct Services {
     pub env: Env,
     /// The node's SQLite store (core).
     pub db: Db,
-    /// Offline archived workspaces loaded at startup (never mutated while
-    /// running; the archive tool needs the lifetime state lock).
-    pub archive: crate::archive::ArchiveList,
+    /// Archived workspaces: read at the start, and changed only by
+    /// `archive::live`, which holds the store while it does.
+    archive: RwLock<Arc<crate::archive::ArchiveList>>,
     /// Exclusive node-lifetime state lock, released by `close`.
     state_lock: Mutex<Option<crate::archive::StateLock>>,
     pub events: Arc<EventHub>,
@@ -114,6 +114,18 @@ pub(crate) fn mode_in(mode: &mut Mode, workspace_id: &str, recovered: bool) {
 }
 
 impl Services {
+    /// The archived workspaces as they are now.
+    pub fn archive(&self) -> Arc<crate::archive::ArchiveList> {
+        self.archive
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_archive(&self, list: crate::archive::ArchiveList) {
+        *self.archive.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(list);
+    }
+
     pub fn mode(&self, id: &ModeId) -> crate::error::ApiResult<Mode> {
         if !self.config.modes.contains(id) {
             return Err(crate::error::ApiError::forbidden(
@@ -138,9 +150,18 @@ impl Services {
         &self,
         workspace: &crate::store::Workspace,
     ) -> crate::error::ApiResult<Mode> {
-        if let Some(error) = crate::archive::archived_id_error(&self.archive, &workspace.id) {
+        if let Some(error) = crate::archive::archived_id_error(&self.archive(), &workspace.id) {
             return Err(error);
         }
+        self.mode_of(workspace)
+    }
+
+    /// The same also for an archived workspace, whose conversations can
+    /// still be deleted.
+    pub(crate) fn mode_of(
+        &self,
+        workspace: &crate::store::Workspace,
+    ) -> crate::error::ApiResult<Mode> {
         let mut mode = self.mode(&workspace.mode)?;
         let recovered = self
             .recovery_roots
@@ -233,7 +254,7 @@ impl Services {
             db.list_workspaces()
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|workspace| !self.archive.contains_id(&workspace.id))
+                .filter(|workspace| !self.archive().contains_id(&workspace.id))
                 .filter(|workspace| old.get(&workspace.mode) != next.get(&workspace.mode))
                 .flat_map(|workspace| db.workspace_sessions(&workspace.id).unwrap_or_default())
                 .map(|session| session.id)
@@ -405,7 +426,7 @@ impl Services {
                 config,
                 env,
                 db,
-                archive,
+                archive: RwLock::new(Arc::new(archive)),
                 state_lock: Mutex::new(Some(state_lock)),
                 events,
                 models: ModelStore::new(),

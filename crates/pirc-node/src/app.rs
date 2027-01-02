@@ -67,6 +67,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         put("/api/standalone-work", crate::standalone::set_place),
         post("/api/sessions/:id/work-folder", crate::standalone::restore),
         get("/api/workspaces/:id/removal-check", workspace_removal_check),
+        post("/api/workspaces/:id/archive", crate::archive::live::archive),
         get("/api/workspaces/:id/project-config", project_config),
         post("/api/workspaces/:id/project-trust", project_trust),
         get(
@@ -487,7 +488,7 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
             return Err(ApiError::invalid_input());
         }
         let id = workspace_id();
-        if let Some(entry) = node.archive.get_by_id(&id) {
+        if let Some(entry) = node.archive().get_by_id(&id) {
             return Err(crate::archive::archived_error(entry));
         }
         let pending_dir = config.state_dir.join("chat").join(&id);
@@ -498,7 +499,7 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
         }
         let workspace = {
             let db = node.db.lock();
-            ensure_workspace_capacity(&*db, &config.node_id, &node.archive)?;
+            ensure_workspace_capacity(&*db, &config.node_id, &node.archive())?;
             let dir = chat::chat_workspace_dir(config, &id)?;
             db.add_workspace(
                 &id,
@@ -514,7 +515,7 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
         let folder = crate::host_folders::create_for_project(&node, &display_name, |path| {
             // A project that is being removed counts too.
             let registered = !matches!(node.db.lock().find_workspace_by_path(path), Ok(None));
-            Ok(registered || node.archive.contains_path(path))
+            Ok(registered || node.archive().contains_path(path))
         })?;
         let path = folder.to_string_lossy().into_owned();
         let added = add_directory(&node, mode_id, path, display_name, false).await;
@@ -588,7 +589,7 @@ async fn add_directory(
             "Workspace must not contain or sit inside {clash} (pirc's state or a credential store)"
         )));
     }
-    if let Some(entry) = node.archive.get_by_path(&canonical) {
+    if !restore_existing && let Some(entry) = node.archive().get_by_path(&canonical) {
         return Err(crate::archive::archived_error(entry));
     }
     if let Some(message) = crate::link::workspace_role_limit_error(config, &canonical) {
@@ -610,9 +611,13 @@ async fn add_directory(
                     "Workspace ID or path is already registered",
                 ));
             }
+            if node.archive().contains_id(&workspace.id) {
+                ensure_workspace_capacity(&*db, &config.node_id, &node.archive())?;
+                crate::archive::live::bring_back(node, &workspace.id)?;
+            }
             workspace
         } else {
-            ensure_workspace_capacity(&*db, &config.node_id, &node.archive)?;
+            ensure_workspace_capacity(&*db, &config.node_id, &node.archive())?;
             db.add_workspace(
                 &workspace_id(),
                 &config.node_id,
@@ -639,11 +644,15 @@ async fn add_directory(
     created(json!({ "workspace": body }))
 }
 
-/// Read-only authoritative preflight. The gateway fences its mutations before
-/// calling this; delayed activity frames do not prove that the node is idle.
-async fn workspace_removal_check(node: Node, request: Request) -> ApiResult<Response> {
-    let db = node.db.lock();
-    let workspace = db.get_workspace(param(&request, "id"))?;
+/// A workspace that `user` may remove: a repository without conversations of
+/// anyone else.
+pub(crate) fn removable_workspace(
+    node: &Node,
+    db: &rusqlite::Connection,
+    id: &str,
+    user: &str,
+) -> ApiResult<Workspace> {
+    let workspace = db.get_workspace(id)?;
     if crate::standalone::is(&workspace.id)
         || node
             .mode(&workspace.mode)
@@ -655,7 +664,7 @@ async fn workspace_removal_check(node: Node, request: Request) -> ApiResult<Resp
     }
     let other: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1 AND (owner_user IS NULL OR owner_user!=?2))",
-        rusqlite::params![workspace.id, request.user],
+        rusqlite::params![workspace.id, user],
         |row| row.get(0),
     )?;
     if other {
@@ -663,6 +672,14 @@ async fn workspace_removal_check(node: Node, request: Request) -> ApiResult<Resp
             "Workspace contains another user's sessions",
         ));
     }
+    Ok(workspace)
+}
+
+/// Read-only authoritative preflight. The gateway fences its mutations before
+/// calling this; delayed activity frames do not prove that the node is idle.
+async fn workspace_removal_check(node: Node, request: Request) -> ApiResult<Response> {
+    let db = node.db.lock();
+    let workspace = removable_workspace(&node, &db, param(&request, "id"), &request.user)?;
     let busy: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.workspace_id=?1 AND r.status IN ('queued','running','waiting_input','stopping')) OR EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1 AND runner_state='starting') OR EXISTS(SELECT 1 FROM commands c JOIN sessions s ON s.id=c.session_id WHERE s.workspace_id=?1 AND c.status IN ('received','dispatched'))",
         [&workspace.id],
@@ -760,7 +777,7 @@ pub(crate) async fn delete_owned_session(
         }
         let session = db.claim_session(&session_id, &user, true)?;
         let workspace = db.session_workspace(&session)?;
-        if check_mode && !node.workspace_mode(&workspace)?.delete_sessions {
+        if check_mode && !node.mode_of(&workspace)?.delete_sessions {
             return Err(ApiError::bad_request(
                 "Conversations in this workspace cannot be deleted",
             ));
@@ -835,7 +852,7 @@ async fn remove_session(
     node.terminals.dispose_session(&session.id).await?;
     // A pot session's temporary browser profile goes with its browser.
     node.browser.close_session(&session.id).await?;
-    let mode = node.workspace_mode(workspace)?;
+    let mode = node.mode_of(workspace)?;
     // Both paths are allocated by the node, never supplied by the caller.
     let sessions_dir = node.config.sessions_dir.to_string_lossy().into_owned();
     let private = pirc_policy::resolve_path("/", &session.private_session_path);

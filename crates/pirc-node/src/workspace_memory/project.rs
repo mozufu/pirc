@@ -49,7 +49,7 @@ struct Record {
 fn scope_of(node: &Node, user: &str, key: &str) -> ApiResult<Scope> {
     let workspaces = node.db.lock().list_workspaces()?;
     for workspace in workspaces {
-        if node.archive.contains_id(&workspace.id) {
+        if node.archive().contains_id(&workspace.id) {
             continue;
         }
         let Ok(mode) = node.workspace_mode(&workspace) else {

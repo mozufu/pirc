@@ -1,4 +1,6 @@
-//! Offline, reversible archive of node directory workspaces.
+//! Reversible archive of node directory workspaces: offline with the command
+//! below, and on the running node when a workspace is removed in the app
+//! ([`live`]).
 //!
 //! The archive list is a private JSON file under the node's state directory;
 //! no database row, session file or workspace file is deleted. The admin
@@ -16,11 +18,14 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use pirc_config::{ConfigWorkspace, Env, NodeConfig};
+use pirc_protocol::HttpMethod;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult};
+
+pub(crate) mod live;
 
 pub const ARCHIVE_VERSION: u32 = 1;
 pub const ARCHIVE_FILE: &str = "archived-workspaces.json";
@@ -257,7 +262,8 @@ pub fn archived_error(entry: &ArchivedWorkspace) -> ApiError {
         409,
         "workspace_archived",
         format!(
-            "Workspace {} at {} is archived and unavailable. Stop the node and run \
+            "Workspace {} at {} is archived and unavailable. Add its folder again in the app, \
+             or stop the node and run \
              `pirc-node archive --restore {} --apply` with the node's environment to restore it.",
             entry.id, entry.canonical_path, entry.id
         ),
@@ -537,86 +543,135 @@ fn is_recovery_workspace(
         || Path::new(&row.canonical_path).starts_with(checkpoint_dir))
 }
 
-fn in_progress_blocker(db: &Connection, row: &WorkspaceRow) -> Result<Option<String>, String> {
-    let exists = |sql: &str| -> Result<bool, String> {
-        db.query_row(sql, [&row.id], |row| row.get(0))
-            .map_err(db_error)
-    };
-    if exists("SELECT EXISTS(SELECT 1 FROM workspace_deletions WHERE workspace_id=?1)")? {
-        return Ok(Some(
-            "a workspace deletion is in progress or recorded".to_owned(),
-        ));
+/// What runs in a workspace that cannot be archived now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Work {
+    Conversation,
+    Terminal,
+    Command,
+    /// A process of an agent, which may only be waiting for a message.
+    Agent,
+    /// A conversation is being created, moved or deleted.
+    Changing,
+}
+
+struct InProgress {
+    work: Work,
+    /// For the command, which has no other words for it.
+    reason: &'static str,
+}
+
+/// The first thing that runs in the workspace, except what is only `known`.
+fn in_progress(
+    db: &Connection,
+    row: &WorkspaceRow,
+    known: Option<Work>,
+) -> Result<Option<InProgress>, String> {
+    let checks: [(Work, &str, &'static str); 11] = [
+        (
+            Work::Changing,
+            "SELECT EXISTS(SELECT 1 FROM workspace_deletions WHERE workspace_id=?1)",
+            "a workspace deletion is in progress or recorded",
+        ),
+        (
+            Work::Conversation,
+            "SELECT EXISTS(SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id \
+             WHERE s.workspace_id=?1 AND r.status IN ('queued','running','waiting_input','stopping'))",
+            "an active or queued run remains",
+        ),
+        (
+            Work::Conversation,
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1 \
+             AND runner_state='starting')",
+            "a session runner is still starting",
+        ),
+        (
+            Work::Conversation,
+            "SELECT EXISTS(SELECT 1 FROM commands c JOIN sessions s ON s.id=c.session_id \
+             WHERE s.workspace_id=?1 AND c.status IN ('received','dispatched'))",
+            "an accepted or dispatched command remains",
+        ),
+        (
+            Work::Conversation,
+            "SELECT EXISTS(SELECT 1 FROM interactions i JOIN sessions s ON s.id=i.session_id \
+             WHERE s.workspace_id=?1 AND i.status='pending')",
+            "a pending interaction remains",
+        ),
+        (
+            Work::Changing,
+            "SELECT EXISTS(SELECT 1 FROM session_deletions d JOIN sessions s ON s.id=d.session_id \
+             WHERE s.workspace_id=?1 AND d.status='deleting')",
+            "a session deletion is in progress",
+        ),
+        (
+            Work::Changing,
+            "SELECT EXISTS(SELECT 1 FROM execution_fences f JOIN sessions s ON s.id=f.session_id \
+             WHERE s.workspace_id=?1 AND f.state NOT IN ('deleted','installed','released'))",
+            "a conversation environment transition is still in progress",
+        ),
+        (
+            Work::Command,
+            "SELECT EXISTS(SELECT 1 FROM host_command_runs WHERE workspace_id=?1 \
+             AND state IN ('launching','running'))",
+            "an approved host command is still launching or running",
+        ),
+        (
+            Work::Terminal,
+            "SELECT EXISTS(SELECT 1 FROM terminal_runs WHERE workspace_id=?1 \
+             AND state IN ('launching','running'))",
+            "a side-panel terminal is still launching or running",
+        ),
+        (
+            Work::Agent,
+            "SELECT EXISTS(SELECT 1 FROM sandbox_launches WHERE workspace_id=?1 \
+             AND state IN ('launching','running'))",
+            "a sandboxed process is still launching or running",
+        ),
+        (
+            Work::Changing,
+            "SELECT EXISTS(SELECT 1 FROM session_creations WHERE workspace_id=?1 \
+             AND state='reserved') OR EXISTS(SELECT 1 FROM creation_cancellations \
+             WHERE workspace_id=?1 AND complete=0)",
+            "a conversation creation or cancellation is still in progress",
+        ),
+    ];
+    for (work, sql, reason) in checks {
+        if known == Some(work) {
+            continue;
+        }
+        let found: bool = db
+            .query_row(sql, [&row.id], |row| row.get(0))
+            .map_err(db_error)?;
+        if found {
+            return Ok(Some(InProgress { work, reason }));
+        }
     }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id \
-         WHERE s.workspace_id=?1 AND r.status IN ('queued','running','waiting_input','stopping'))",
-    )? {
-        return Ok(Some("an active or queued run remains".to_owned()));
+    Ok(None)
+}
+
+/// Why the workspace is never archived, whatever runs in it.
+fn managed_blocker(
+    paths: &ArchivePaths,
+    db: &Connection,
+    row: &WorkspaceRow,
+) -> Result<Option<String>, String> {
+    if row.kind != "directory" {
+        return Ok(Some(format!(
+            "workspace {} uses mode {}; only normal directory workspaces can be archived",
+            row.id, row.kind
+        )));
     }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1 \
-         AND runner_state='starting')",
-    )? {
-        return Ok(Some("a session runner is still starting".to_owned()));
+    if let Some(reason) = system_path_blocker(paths, row) {
+        return Ok(Some(format!(
+            "workspace {} is a system or managed workspace: {reason}",
+            row.id
+        )));
     }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM commands c JOIN sessions s ON s.id=c.session_id \
-         WHERE s.workspace_id=?1 AND c.status IN ('received','dispatched'))",
-    )? {
-        return Ok(Some("an accepted or dispatched command remains".to_owned()));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM interactions i JOIN sessions s ON s.id=i.session_id \
-         WHERE s.workspace_id=?1 AND i.status='pending')",
-    )? {
-        return Ok(Some("a pending interaction remains".to_owned()));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM session_deletions d JOIN sessions s ON s.id=d.session_id \
-         WHERE s.workspace_id=?1 AND d.status='deleting')",
-    )? {
-        return Ok(Some("a session deletion is in progress".to_owned()));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM execution_fences f JOIN sessions s ON s.id=f.session_id \
-         WHERE s.workspace_id=?1 AND f.state NOT IN ('deleted','installed','released'))",
-    )? {
-        return Ok(Some(
-            "a conversation environment transition is still in progress".to_owned(),
-        ));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM host_command_runs WHERE workspace_id=?1 \
-         AND state IN ('launching','running'))",
-    )? {
-        return Ok(Some(
-            "an approved host command is still launching or running".to_owned(),
-        ));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM terminal_runs WHERE workspace_id=?1 \
-         AND state IN ('launching','running'))",
-    )? {
-        return Ok(Some(
-            "a side-panel terminal is still launching or running".to_owned(),
-        ));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM sandbox_launches WHERE workspace_id=?1 \
-         AND state IN ('launching','running'))",
-    )? {
-        return Ok(Some(
-            "a sandboxed process is still launching or running".to_owned(),
-        ));
-    }
-    if exists(
-        "SELECT EXISTS(SELECT 1 FROM session_creations WHERE workspace_id=?1 \
-         AND state='reserved') OR EXISTS(SELECT 1 FROM creation_cancellations \
-         WHERE workspace_id=?1 AND complete=0)",
-    )? {
-        return Ok(Some(
-            "a conversation creation or cancellation is still in progress".to_owned(),
-        ));
+    if is_recovery_workspace(paths, db, row)? {
+        return Ok(Some(format!(
+            "workspace {} is a checkpoint recovery workspace; recovery workspaces cannot be archived",
+            row.id
+        )));
     }
     Ok(None)
 }
@@ -626,25 +681,10 @@ fn archivable_blocker(
     db: &Connection,
     row: &WorkspaceRow,
 ) -> Result<(), String> {
-    if row.kind != "directory" {
-        return Err(format!(
-            "workspace {} uses mode {}; only normal directory workspaces can be archived",
-            row.id, row.kind
-        ));
+    if let Some(reason) = managed_blocker(paths, db, row)? {
+        return Err(reason);
     }
-    if let Some(reason) = system_path_blocker(paths, row) {
-        return Err(format!(
-            "workspace {} is a system or managed workspace: {reason}",
-            row.id
-        ));
-    }
-    if is_recovery_workspace(paths, db, row)? {
-        return Err(format!(
-            "workspace {} is a checkpoint recovery workspace; recovery workspaces cannot be archived",
-            row.id
-        ));
-    }
-    if let Some(reason) = in_progress_blocker(db, row)? {
+    if let Some(InProgress { reason, .. }) = in_progress(db, row, None)? {
         return Err(format!(
             "workspace {} has work in progress: {reason}; stop and finish work before archiving",
             row.id
@@ -681,15 +721,16 @@ fn validate_entries(
                 paths.previous_file().display()
             ));
         }
-        archivable_blocker(paths, db, &row).map_err(|reason| {
-            format!(
+        // What a crash left open there is closed by the start that follows.
+        if let Some(reason) = managed_blocker(paths, db, &row)? {
+            return Err(format!(
                 "workspace archive list {} entry {} is no longer valid: {reason}; restore {} \
                  from backup while the node is stopped",
                 paths.archive_file().display(),
                 entry.id,
                 paths.previous_file().display()
-            )
-        })?;
+            ));
+        }
     }
     Ok(())
 }
@@ -867,18 +908,24 @@ pub fn guard_request(
     pattern: &str,
     request: &crate::router::Request,
 ) -> ApiResult<()> {
-    if node.archive.is_empty() {
+    if node.archive().is_empty() {
         return Ok(());
     }
     let db = node.db.lock();
+    let archive = node.archive();
     if let Some(id) = request.param("id") {
         if pattern.starts_with("/api/workspaces/:id")
-            && let Some(entry) = node.archive.get_by_id(id)
+            // Asked again, it answers that it is done.
+            && pattern != "/api/workspaces/:id/archive"
+            && let Some(entry) = archive.get_by_id(id)
         {
             return Err(archived_error(entry));
         }
-        if pattern.starts_with("/api/sessions/:id") {
-            if let Some(entry) = node.archive.get_by_id(id) {
+        // What the user deleted is stopped and removed there too.
+        let deleted = pattern == "/api/sessions/:id/halt"
+            || (pattern == "/api/sessions/:id" && request.method == HttpMethod::Delete);
+        if pattern.starts_with("/api/sessions/:id") && !deleted {
+            if let Some(entry) = archive.get_by_id(id) {
                 return Err(archived_error(entry));
             }
             let workspace_id: Option<String> = db
@@ -891,18 +938,18 @@ pub fn guard_request(
                 .map_err(ApiError::database)?;
             if let Some(entry) = workspace_id
                 .as_deref()
-                .and_then(|workspace| node.archive.get_by_id(workspace))
+                .and_then(|workspace| archive.get_by_id(workspace))
             {
                 return Err(archived_error(entry));
             }
         }
         if pattern.starts_with("/api/session-creations/:id")
-            && let Some(entry) = creation_archived(&db, &node.archive, &request.user, id)?
+            && let Some(entry) = creation_archived(&db, &archive, &request.user, id)?
         {
             return Err(archived_error(&entry));
         }
     }
-    if let Some(entry) = request_body_archived(request.json(), &node.archive) {
+    if let Some(entry) = request_body_archived(request.json(), &archive) {
         return Err(archived_error(entry));
     }
     Ok(())
@@ -1271,14 +1318,14 @@ pub fn run_cli(args: Vec<String>) -> ExitCode {
 mod tests {
     use super::*;
     use crate::store::{Db, RunnerState, Store};
-    use pirc_protocol::{HttpMethod, NodeHttpRequest, NodeRole, mode::ModeId, mode::default_work};
+    use pirc_protocol::{NodeHttpRequest, NodeRole, mode::ModeId, mode::default_work};
     use std::os::unix::fs::PermissionsExt;
 
     fn args(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_owned()).collect()
     }
 
-    fn env_for(root: &Path, workspaces: &str) -> Env {
+    pub(super) fn env_for(root: &Path, workspaces: &str) -> Env {
         let state = root.join("state");
         let db = root.join("db");
         let home = root.join("home");
@@ -1307,7 +1354,7 @@ mod tests {
         )
     }
 
-    fn add_workspace(db: &Db, id: &str, path: &Path, mode: &str) -> (String, String) {
+    pub(super) fn add_workspace(db: &Db, id: &str, path: &Path, mode: &str) -> (String, String) {
         let workspace = db
             .lock()
             .add_workspace(
@@ -1321,7 +1368,7 @@ mod tests {
         (workspace.id, workspace.canonical_path)
     }
 
-    fn add_session(db: &Db, workspace_id: &str, path: &Path) -> String {
+    pub(super) fn add_session(db: &Db, workspace_id: &str, path: &Path) -> String {
         std::fs::create_dir_all(path).unwrap();
         std::fs::write(path.join("session.jsonl"), b"retained history\n").unwrap();
         db.lock()
@@ -1330,7 +1377,11 @@ mod tests {
             .id
     }
 
-    fn request(method: HttpMethod, url: &str, payload: Option<Value>) -> NodeHttpRequest {
+    pub(super) fn request(
+        method: HttpMethod,
+        url: &str,
+        payload: Option<Value>,
+    ) -> NodeHttpRequest {
         NodeHttpRequest {
             method,
             url: url.to_owned(),
@@ -1447,7 +1498,7 @@ mod tests {
         .await
         .unwrap();
         node.replace_modes(vec![default_work()]).await;
-        assert!(node.archive.contains_id(&workspace_id));
+        assert!(node.archive().contains_id(&workspace_id));
         let registered = crate::link::registration(&node).await;
         assert!(
             registered
@@ -1478,7 +1529,6 @@ mod tests {
                 Some(serde_json::json!({
                     "path": project.display().to_string(),
                     "displayName": "Again",
-                    "restoreExisting": true,
                 })),
             ),
         ] {
@@ -1805,7 +1855,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [active_id.as_str()]
         );
-        assert!(node.archive.contains_id("workspace-1"));
+        assert!(node.archive().contains_id("workspace-1"));
         node.close().await;
     }
 
@@ -1893,7 +1943,7 @@ mod tests {
             );
             assert_eq!(archived.display_name, "archived");
         }
-        assert!(node.archive.contains_id("workspace-3"));
+        assert!(node.archive().contains_id("workspace-3"));
         let registered: std::collections::HashSet<_> = crate::link::registration(&node)
             .await
             .workspaces

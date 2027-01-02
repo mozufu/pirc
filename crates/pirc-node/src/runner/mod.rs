@@ -723,6 +723,15 @@ impl RunnerManager {
             .is_some_and(|data| data.get("atWork") == Some(&Value::Bool(false)))
     }
 
+    /// Whether the session's agent does anything besides waiting for a
+    /// message. One that does not answer counts as working.
+    pub(crate) async fn at_work(&self, session_id: &str) -> bool {
+        let (Ok(node), Some(runner)) = (self.node(), self.get(session_id)) else {
+            return false;
+        };
+        runner.alive() && !self.unused(&node, &runner, Use::Running).await
+    }
+
     /// Look for idle agents for as long as the node runs.
     pub(crate) fn keep_reaping(&self) {
         let weak = self.node.clone();

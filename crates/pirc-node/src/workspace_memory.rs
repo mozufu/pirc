@@ -178,7 +178,7 @@ fn rows(node: &Node, s: &Scope) -> ApiResult<Vec<SessionRow>> {
         .lock()
         .list_workspaces()?
         .into_iter()
-        .filter(|workspace| !node.archive.contains_id(&workspace.id))
+        .filter(|workspace| !node.archive().contains_id(&workspace.id))
         .collect();
     let mut result = Vec::new();
     for w in workspaces {
@@ -825,7 +825,7 @@ fn cold_writers_stopped(node: &Node, db: &rusqlite::Connection, s: &Scope) -> Ap
     for workspace in db
         .list_workspaces()?
         .into_iter()
-        .filter(|workspace| !node.archive.contains_id(&workspace.id))
+        .filter(|workspace| !node.archive().contains_id(&workspace.id))
     {
         let (key, root) = pirc_agent::features::memory::workspace::resolve_workspace_from_files(
             &workspace.canonical_path,
