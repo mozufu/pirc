@@ -170,11 +170,25 @@ A node that takes projects also has one workspace for **Standalone** Work, with 
 
 A node accepts at most 200 workspaces and a workspace at most 100 roles.
 Conversations do not count: any number of them share a workspace's one place.
-Removing a workspace in the app only hides it (see
-[Session UI](../guides/session-ui.md)); the node keeps it and it still counts. To free a
-workspace slot without losing anything, use the offline, reversible archive tool
-below instead of deleting rows or files from the node state. The place is free once
-the node starts again.
+Removing a workspace in the app frees its place at once (see
+[Session UI](../guides/session-ui.md)): the running node archives it, by the rules of the
+command below and in the same list. Never delete rows or files from the node state for
+this.
+
+- Its folder, conversations and settings stay. Adding the same folder in the app brings the
+  same workspace back with its ID; a full node refuses that and changes nothing.
+- While something runs in it, the app says what: a conversation, a terminal or a command, or
+  that a conversation is being created, moved or deleted. An agent that only waits for a
+  message is ended.
+- A node that is away archives it when it is back. Until then the app hides the workspace and
+  shows under **Hosts** that it waits.
+- A workspace named in `PIRC_WORKSPACES` is removed there first: take its entry out and
+  restart the node, then remove it in the app.
+- Recovery and managed workspaces are only hidden, and go on counting. So does every
+  workspace of a node before this version until the node is updated.
+- A node that had no place for standalone Work offers it at its next connection.
+
+The command does the same without the app, for a node that is stopped.
 
 ### Archiving a workspace
 

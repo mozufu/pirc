@@ -184,7 +184,7 @@ async fn preview_survives_gateway_restart_and_node_offline_without_changing_bind
 
 mod switching {
     use pirc_conformance::{
-        Api, Cluster, FirstSend, GatewayOptions, Reply, TARGET_WORKSPACE_ID, WORKSPACE_ID,
+        Api, Cluster, FirstSend, GatewayOptions, NODE_ID, Reply, TARGET_WORKSPACE_ID, WORKSPACE_ID,
         browser_headers,
     };
     use serde_json::{Value, json};
@@ -800,8 +800,20 @@ mod switching {
         let headers = browser_headers();
         let api = cluster.api();
         let (id, generation) = conversation(&api, &headers).await;
-        confirm(&api, &headers, &id, &generation, "move-kept").await;
-        let target = format!("/api/workspaces/{TARGET_WORKSPACE_ID}");
+        // Added in the app: one that PIRC_WORKSPACES names cannot be removed here.
+        let folder = cluster.dir.path().join("node-home/other");
+        std::fs::create_dir_all(&folder).unwrap();
+        let added = ok(
+            &api,
+            &headers,
+            "POST",
+            "/api/workspaces",
+            json!({"nodeId":NODE_ID,"mode":"directory","path":folder,"displayName":"Other"}),
+        )
+        .await;
+        let project = added["workspace"]["id"].as_str().unwrap();
+        confirm_to(&api, &headers, &id, &generation, "move-kept", project).await;
+        let target = format!("/api/workspaces/{project}");
         let refused = api.send("DELETE", &target, &headers, None).await;
         assert_eq!(refused.status, 409, "{}", refused.body);
         assert_eq!(refused.body["error"]["code"], "workspace_switch_target");
@@ -823,7 +835,7 @@ mod switching {
                 "POST",
                 &format!("/api/sessions/{id}/environment-transitions/previews"),
                 &headers,
-                Some(json!({"operationId":"move-gone","targetWorkspaceId":TARGET_WORKSPACE_ID,"expectedBinding":binding})),
+                Some(json!({"operationId":"move-gone","targetWorkspaceId":project,"expectedBinding":binding})),
             )
             .await;
         assert_eq!(preview.status, 404, "{}", preview.body);

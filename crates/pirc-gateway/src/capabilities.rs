@@ -376,6 +376,16 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `DELETE /api/workspaces/{id}` also frees the place on
+            // its host, says what still runs (`workspace_*_running`,
+            // `workspace_changing`, `workspace_configured`), and answers 202
+            // `{ "waiting": true }` when the host is away; `waitingRemovals`
+            // of `GET /api/nodes` counts those.
+            "workspaceRemoval": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: what the user deletes can be brought back for 30
             // days: `GET`/`DELETE /api/trash`, `DELETE
             // /api/trash/{kind}/{id}`, `POST .../restore`, `folder=remove` on

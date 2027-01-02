@@ -700,6 +700,14 @@ impl NodeRegistry {
         state.test_request = Some(Arc::new(request));
     }
 
+    /// A test node no longer announces any workspace.
+    #[cfg(test)]
+    pub(crate) fn forget_test_workspaces(&self, node_id: &str) {
+        if let Some(node) = self.lock().test_connections.get_mut(node_id) {
+            node.workspaces.clear();
+        }
+    }
+
     /// A test node went offline.
     #[cfg(test)]
     pub(crate) fn drop_test_node(&self, node_id: &str) {
@@ -2245,6 +2253,7 @@ impl LinkSession {
             crate::pots::missed::host_back(&app, &node_id);
             crate::pots::cleanup::retry(&app).await;
             crate::trash::host_back(&app, &node_id).await;
+            crate::workspace_removal::host_back(&app, &node_id).await;
             crate::pots::release_held(&app);
             // Devices revoked while it was away.
             crate::device_revocations::drain(&app, Some(&node_id), None).await;

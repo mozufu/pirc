@@ -797,9 +797,7 @@ impl Store for Connection {
             // The events' sequence numbers start over with the process: a
             // cursor from before must not continue a new stream.
             tx.execute("UPDATE sessions SET runner_epoch=runner_epoch+1", [])?;
-            // Removal probes have no node-side effects. An interrupted probe
-            // must be retried, not leave a permanent checking fence.
-            tx.execute("DELETE FROM workspace_removals WHERE status='checking'", [])?;
+            crate::workspace_removal::recover_startup(tx)?;
             Ok(RecoveredStartup {
                 unknown_commands,
                 rejected_commands,

@@ -208,6 +208,12 @@ pub async fn list_nodes(
                 .offline_list(|id| app.config.node_tokens.contains_key(id));
             nodes.extend(offline.iter().map(|node| json!(node)));
         }
+        let waiting = crate::workspace_removal::waiting_by_host(&app.db.lock(), &identity.user)?;
+        for node in nodes.iter_mut() {
+            if let Some(count) = node["id"].as_str().and_then(|id| waiting.get(id)) {
+                node["waitingRemovals"] = json!(count);
+            }
+        }
     }
     Ok(ok(json!({ "nodes": nodes })))
 }
@@ -535,6 +541,14 @@ pub async fn create_workspace(
     if app.nodes.get(&node_id).is_none() {
         return Err(ApiError::new(503, "node_offline", "Node is offline").into());
     }
+    let _host = app.removals.hold(&node_id).await;
+    // Before the answer: a host's own command may have archived one that is
+    // still listed here, and adding its folder brings it back.
+    let counted: Vec<String> = app
+        .nodes
+        .get(&node_id)
+        .map(|node| node.workspaces.into_iter().map(|it| it.id).collect())
+        .unwrap_or_default();
     let remote = expect_ok(
         &app,
         &node_id,
@@ -577,7 +591,10 @@ pub async fn create_workspace(
     {
         let conn = app.db.lock();
         let id = format!("{node_id}:{}", workspace.id);
-        if conn.find_workspace(&id)?.is_some() && !crate::workspace_removal::removed(&conn, &id)? {
+        if conn.find_workspace(&id)?.is_some()
+            && counted.contains(&workspace.id)
+            && !crate::workspace_removal::removed(&conn, &id)?
+        {
             return Err(ApiError::new(
                 409,
                 "conflict",
@@ -586,7 +603,11 @@ pub async fn create_workspace(
             .into());
         }
         atomic(&conn, |conn| {
-            crate::workspace_removal::restore(conn, &id, &identity.user)?;
+            crate::workspace_removal::restore(conn, &id, &identity.user).inspect_err(|error| {
+                if error.status == 403 {
+                    crate::workspace_removal::put_away(&app, &id);
+                }
+            })?;
             conn.sync_remote_workspaces(
                 &node_id,
                 &[(workspace.id.clone(), workspace.display_name.clone(), mode)],

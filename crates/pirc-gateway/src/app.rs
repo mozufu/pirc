@@ -48,6 +48,8 @@ pub struct App {
     pub slots: crate::slots::Slots,
     pub preference_writes: crate::agent_preferences::Writes,
     pub file_space: crate::chat_files::space::Spaces,
+    /// What changes the workspaces of a host, one at a time.
+    pub removals: crate::workspace_removal::Hosts,
 }
 
 pub type AppState = Arc<App>;
@@ -90,6 +92,7 @@ impl App {
             slots: Default::default(),
             preference_writes: Default::default(),
             file_space: Default::default(),
+            removals: Default::default(),
         });
         let weak = Arc::downgrade(&app);
         crate::pots::threads::watch_messages(&app.db.lock(), move |owner| {

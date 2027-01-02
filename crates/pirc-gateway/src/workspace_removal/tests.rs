@@ -271,6 +271,10 @@ async fn http_removal_filters_node_lists_and_restores_only_on_add() {
         workspaces: vec![RegisteredWorkspace { id: "repo".into(), display_name: "Repo".into(), mode: ModeId::new("directory").unwrap(), roles: None, repo: None, ledger_key: None, checkpoint_private: false }],
         added: Default::default(), connected_at: 0, last_seen_at: 0,
     }, |request| {
+        // A node before archiving.
+        if request.url.ends_with("/archive") {
+            return Ok(NodeHttpResponse { status: 404, body: Some(json!({})) });
+        }
         if request.url.ends_with("/removal-check") {
             assert_eq!(request.method, pirc_protocol::HttpMethod::Get);
             return Ok(NodeHttpResponse { status: 200, body: Some(json!({"idle":true})) });
@@ -343,17 +347,9 @@ fn checking_fences_mutations_and_only_its_token_can_finalize_or_rollback() {
     let session = session(&app, "u");
     let conn = app.db.lock();
     schedule(&conn, "u");
+    let (_, token) = begin(&app, &conn, "work:repo", "u").unwrap().unwrap();
     assert_eq!(
-        begin(&app, &conn, "work:repo", "u", false)
-            .unwrap_err()
-            .status,
-        503
-    );
-    let (_, token) = begin(&app, &conn, "work:repo", "u", true).unwrap().unwrap();
-    assert_eq!(
-        begin(&app, &conn, "work:repo", "u", true)
-            .unwrap_err()
-            .status,
+        begin(&app, &conn, "work:repo", "u").unwrap_err().status,
         409
     );
     assert_eq!(restore(&conn, "work:repo", "u").unwrap_err().status, 409);
@@ -373,19 +369,16 @@ fn checking_fences_mutations_and_only_its_token_can_finalize_or_rollback() {
     );
     rollback(&conn, "work:repo", "wrong-token").unwrap();
     assert!(removed(&conn, "work:repo").unwrap());
-    assert!(finish(&conn, "work:repo", "wrong-token").is_err());
+    assert!(finish(&conn, "work:repo", "wrong-token", false).is_err());
     rollback(&conn, "work:repo", &token).unwrap();
     assert!(!removed(&conn, "work:repo").unwrap());
-    let (_, token) = begin(&app, &conn, "work:repo", "u", true).unwrap().unwrap();
-    finish(&conn, "work:repo", &token).unwrap();
+    let (_, token) = begin(&app, &conn, "work:repo", "u").unwrap().unwrap();
+    finish(&conn, "work:repo", &token, false).unwrap();
     rollback(&conn, "work:repo", &token).unwrap();
     assert!(removed(&conn, "work:repo").unwrap());
-    assert!(
-        begin(&app, &conn, "work:repo", "u", false)
-            .unwrap()
-            .is_none()
-    );
-    // Startup rolls back an interrupted probe without resurrecting completed removals.
+    assert!(begin(&app, &conn, "work:repo", "u").unwrap().is_none());
+    // A removal the Gateway stopped in goes on with its host: it may have
+    // archived the workspace already.
     conn.sync_remote_workspaces(
         "work",
         &[(
@@ -395,10 +388,12 @@ fn checking_fences_mutations_and_only_its_token_can_finalize_or_rollback() {
         )],
     )
     .unwrap();
-    begin(&app, &conn, "work:other", "u", true).unwrap();
+    begin(&app, &conn, "work:other", "u").unwrap();
     conn.recover_startup().unwrap();
-    assert!(!removed(&conn, "work:other").unwrap());
+    assert!(completed(&conn, "work:other").unwrap());
+    assert!(waiting(&conn, "work:other").unwrap());
     assert!(removed(&conn, "work:repo").unwrap());
+    assert!(!waiting(&conn, "work:repo").unwrap());
 }
 
 #[tokio::test]
@@ -434,6 +429,12 @@ async fn authoritative_node_check_rejects_accepted_command_before_activity_arriv
                 last_seen_at: 0,
             },
             move |request| {
+                if request.url == "/api/workspaces/repo/archive" {
+                    return Ok(NodeHttpResponse {
+                        status: 404,
+                        body: Some(json!({})),
+                    });
+                }
                 assert_eq!(request.method, pirc_protocol::HttpMethod::Get);
                 assert_eq!(request.url, "/api/workspaces/repo/removal-check");
                 let conn = checking_app.db.lock();
@@ -476,10 +477,7 @@ fn cancelled_probe_guard_rolls_back_only_its_pending_fence() {
     let token = {
         let conn = app.db.lock();
         schedule(&conn, "u");
-        begin(&app, &conn, "work:repo", "u", true)
-            .unwrap()
-            .unwrap()
-            .1
+        begin(&app, &conn, "work:repo", "u").unwrap().unwrap().1
     };
     let guard = PendingRemoval {
         app: app.clone(),
@@ -497,7 +495,7 @@ fn cancelled_probe_guard_rolls_back_only_its_pending_fence() {
             .unwrap(),
         "active"
     );
-    let new_token = begin(&app, &app.db.lock(), "work:repo", "u", true)
+    let new_token = begin(&app, &app.db.lock(), "work:repo", "u")
         .unwrap()
         .unwrap()
         .1;
@@ -508,7 +506,7 @@ fn cancelled_probe_guard_rolls_back_only_its_pending_fence() {
         armed: true,
     });
     assert!(removed(&app.db.lock(), "work:repo").unwrap());
-    finish(&app.db.lock(), "work:repo", &new_token).unwrap();
+    finish(&app.db.lock(), "work:repo", &new_token, false).unwrap();
     drop(PendingRemoval {
         app: app.clone(),
         id: "work:repo".into(),
@@ -524,9 +522,7 @@ fn pending_input_from_another_owner_blocks_workspace_removal() {
     let conn = app.db.lock();
     conn.execute("INSERT INTO conversation_submissions(owner_user,operation_id,workspace_id,node_id,local_workspace_id,session_id,node_operation_id,command_id,submission_hash,payload_json,state,created_at,updated_at) VALUES('other','draft','work:repo','work','repo','pending-session','pending-creation','pending-command',?1,'{}','preparing',1,1)", ["a".repeat(64)]).unwrap();
     assert_eq!(
-        begin(&app, &conn, "work:repo", "u", true)
-            .unwrap_err()
-            .status,
+        begin(&app, &conn, "work:repo", "u").unwrap_err().status,
         403
     );
     assert!(!removed(&conn, "work:repo").unwrap());
@@ -569,4 +565,293 @@ fn a_project_a_switch_leads_to_cannot_be_removed() {
     .unwrap();
     remove(&app, &conn, "work:repo", "u").unwrap();
     assert!(removed(&conn, "work:repo").unwrap());
+}
+
+type Asked = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// The host `work` connects, and answers a request to archive with `answer`.
+fn connect(
+    app: &AppState,
+    answer: impl Fn() -> Option<(u16, Value)> + Send + Sync + 'static,
+) -> Asked {
+    use pirc_protocol::{NodeRole, RegisteredWorkspace};
+    let asked = Asked::default();
+    let seen = asked.clone();
+    app.nodes.set_test_node(
+        crate::nodes::ConnectedNode {
+            updater: None,
+            host: None,
+            id: "work".into(),
+            role: NodeRole::Node,
+            modes: vec![ModeId::new("directory").unwrap()],
+            workspaces: vec![RegisteredWorkspace {
+                id: "repo".into(),
+                display_name: "Repo".into(),
+                mode: ModeId::new("directory").unwrap(),
+                roles: None,
+                repo: None,
+                ledger_key: None,
+                checkpoint_private: false,
+            }],
+            added: Default::default(),
+            connected_at: 0,
+            last_seen_at: 0,
+        },
+        move |request| {
+            seen.lock().unwrap().push(format!(
+                "{} {} {}",
+                if request.method == HttpMethod::Post {
+                    "POST"
+                } else {
+                    "GET"
+                },
+                request.url,
+                request.user
+            ));
+            if request.method == HttpMethod::Post && request.url == "/api/workspaces" {
+                return Ok(NodeHttpResponse {
+                    status: 201,
+                    body: Some(json!({ "workspace": {
+                        "id": "repo", "displayName": "Repo", "mode": "directory"
+                    } })),
+                });
+            }
+            let (status, body) =
+                answer().ok_or_else(|| ApiError::new(504, "node_timeout", "no answer"))?;
+            Ok(NodeHttpResponse {
+                status,
+                body: Some(body),
+            })
+        },
+    );
+    asked
+}
+
+const ARCHIVE: &str = "POST /api/workspaces/repo/archive u";
+
+fn archived() -> Option<(u16, Value)> {
+    Some((200, json!({ "archived": true })))
+}
+
+fn refusal(status: u16, code: &str) -> Option<(u16, Value)> {
+    Some((
+        status,
+        json!({ "error": { "code": code, "message": "why" } }),
+    ))
+}
+
+async fn delete_repo(router: &axum::Router) -> axum::response::Response {
+    call(router, "DELETE", "/api/workspaces/work:repo", None).await
+}
+
+async fn listed(router: &axum::Router) -> usize {
+    body(call(router, "GET", "/api/workspaces", None).await).await["workspaces"]
+        .as_array()
+        .unwrap()
+        .len()
+}
+
+async fn waits(router: &axum::Router) -> Value {
+    body(call(router, "GET", "/api/nodes", None).await).await["nodes"][0]["waitingRemovals"].clone()
+}
+
+#[tokio::test]
+async fn the_host_archives_a_removed_workspace_once() {
+    let (app, _dir) = fixture();
+    let asked = connect(&app, archived);
+    let router = crate::app::router(app.clone());
+    assert_eq!(delete_repo(&router).await.status(), 204);
+    assert_eq!(delete_repo(&router).await.status(), 204);
+    assert_eq!(*asked.lock().unwrap(), [ARCHIVE]);
+    assert_eq!(listed(&router).await, 0);
+    assert_eq!(waits(&router).await, Value::Null);
+    sweep(&app).await;
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn what_the_host_says_still_runs_reaches_the_client_and_nothing_is_hidden() {
+    for (status, code) in [
+        (409, "workspace_conversation_running"),
+        (409, "workspace_terminal_running"),
+        (409, "workspace_command_running"),
+        (409, "workspace_changing"),
+        (409, "workspace_configured"),
+        (403, "forbidden"),
+    ] {
+        let (app, _dir) = fixture();
+        connect(&app, move || refusal(status, code));
+        let router = crate::app::router(app.clone());
+        let answer = delete_repo(&router).await;
+        assert_eq!(answer.status(), status, "{code}");
+        assert_eq!(body(answer).await["error"]["code"], code);
+        assert_eq!(listed(&router).await, 1, "{code}");
+    }
+}
+
+#[tokio::test]
+async fn a_host_that_is_away_archives_when_it_is_back() {
+    let (app, _dir) = fixture();
+    schedule(&app.db.lock(), "u");
+    let router = crate::app::router(app.clone());
+    let answer = delete_repo(&router).await;
+    assert_eq!(answer.status(), 202);
+    assert_eq!(body(answer).await, json!({ "waiting": true }));
+    assert_eq!(delete_repo(&router).await.status(), 202);
+    assert_eq!(listed(&router).await, 0);
+    let paused: String = app
+        .db
+        .lock()
+        .query_row("SELECT status FROM schedules", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(paused, "paused");
+
+    // Work is under way there: it waits, and is asked again.
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let now = busy.clone();
+    let asked = connect(&app, move || {
+        if now.load(std::sync::atomic::Ordering::SeqCst) {
+            refusal(409, "workspace_conversation_running")
+        } else {
+            archived()
+        }
+    });
+    host_back(&app, "work").await;
+    assert_eq!(waits(&router).await, 1);
+    assert_eq!(listed(&router).await, 0);
+    busy.store(false, std::sync::atomic::Ordering::SeqCst);
+    sweep(&app).await;
+    assert_eq!(waits(&router).await, Value::Null);
+    sweep(&app).await;
+    assert_eq!(*asked.lock().unwrap(), [ARCHIVE, ARCHIVE]);
+    assert_eq!(listed(&router).await, 0);
+}
+
+#[tokio::test]
+async fn a_lost_answer_hides_the_workspace_and_is_asked_for_again() {
+    let (app, _dir) = fixture();
+    connect(&app, || None);
+    let router = crate::app::router(app.clone());
+    assert_eq!(delete_repo(&router).await.status(), 202);
+    assert_eq!(listed(&router).await, 0);
+    let asked = connect(&app, archived);
+    sweep(&app).await;
+    assert_eq!(*asked.lock().unwrap(), [ARCHIVE]);
+    assert_eq!(waits(&router).await, Value::Null);
+}
+
+#[tokio::test]
+async fn one_that_its_host_must_keep_is_listed_again() {
+    let (app, _dir) = fixture();
+    let router = crate::app::router(app.clone());
+    assert_eq!(delete_repo(&router).await.status(), 202);
+    connect(&app, || refusal(409, "workspace_configured"));
+    host_back(&app, "work").await;
+    assert_eq!(listed(&router).await, 1);
+}
+
+#[tokio::test]
+async fn an_older_host_only_hides_and_gets_its_place_back_after_its_update() {
+    let (app, _dir) = fixture();
+    let router = crate::app::router(app.clone());
+    assert_eq!(delete_repo(&router).await.status(), 202);
+    // It knows no archiving, and says that nothing runs there.
+    let idle = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let turn = idle.clone();
+    let asked = connect(&app, move || {
+        let first = turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+        Some(if first {
+            (404, json!({}))
+        } else {
+            (200, json!({ "idle": true }))
+        })
+    });
+    host_back(&app, "work").await;
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [ARCHIVE, "GET /api/workspaces/repo/removal-check u",]
+    );
+    assert_eq!(listed(&router).await, 0);
+    assert_eq!(waits(&router).await, Value::Null);
+
+    // After its update it still announces the workspace.
+    let asked = connect(&app, archived);
+    host_back(&app, "work").await;
+    assert_eq!(*asked.lock().unwrap(), [ARCHIVE]);
+    assert_eq!(listed(&router).await, 0);
+}
+
+#[tokio::test]
+async fn adding_it_before_the_host_archived_it_ends_the_wait() {
+    let (app, _dir) = fixture();
+    let router = crate::app::router(app.clone());
+    assert_eq!(delete_repo(&router).await.status(), 202);
+    let asked = connect(&app, archived);
+    let add = json!({"nodeId":"work", "mode":"directory", "path":"/repo", "displayName":"Repo"});
+    assert_eq!(
+        call(&router, "POST", "/api/workspaces", Some(add))
+            .await
+            .status(),
+        201
+    );
+    host_back(&app, "work").await;
+    sweep(&app).await;
+    assert_eq!(*asked.lock().unwrap(), ["POST /api/workspaces u"]);
+    assert_eq!(listed(&router).await, 1);
+}
+
+#[tokio::test]
+async fn someone_elses_removed_workspace_goes_back_to_the_archive() {
+    let (app, _dir) = fixture();
+    app.db
+        .lock()
+        .execute(
+            "INSERT INTO workspace_removals(workspace_id,owner_user,removed_at,status) VALUES('work:repo','other',1,'removed')",
+            [],
+        )
+        .unwrap();
+    let asked = connect(&app, archived);
+    let router = crate::app::router(app.clone());
+    let add = json!({"nodeId":"work", "mode":"directory", "path":"/repo", "displayName":"Repo"});
+    assert_eq!(
+        call(&router, "POST", "/api/workspaces", Some(add))
+            .await
+            .status(),
+        403
+    );
+    for _ in 0..100 {
+        if asked.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            "POST /api/workspaces u",
+            "POST /api/workspaces/repo/archive other",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn one_archived_by_the_hosts_own_command_comes_back_by_adding_its_folder() {
+    let (app, _dir) = fixture();
+    connect(&app, archived);
+    let router = crate::app::router(app.clone());
+    let add = json!({"nodeId":"work", "mode":"directory", "path":"/repo", "displayName":"Repo"});
+    // The host counts it: this folder is a project already.
+    assert_eq!(
+        call(&router, "POST", "/api/workspaces", Some(add.clone()))
+            .await
+            .status(),
+        409
+    );
+    app.nodes.forget_test_workspaces("work");
+    assert_eq!(
+        call(&router, "POST", "/api/workspaces", Some(add))
+            .await
+            .status(),
+        201
+    );
 }
