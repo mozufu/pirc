@@ -5,6 +5,8 @@
 //!   workspace.
 //! - `GET /api/sessions/:id/uploads/:upload/content?offset=`: a file that was
 //!   sent in the conversation.
+//! - `GET /api/uploads?search=&kind=&order=&in=&after=`: every file that was
+//!   sent in a conversation of this node, a page at a time.
 //! - `POST /api/sessions/:id/archives` `{path}`: a folder as one zip, made on
 //!   this node. Too much for one (413 `folder_too_large`) and no room on the
 //!   disk are answered at once. `GET …/archives/:archive` says how far it is,
@@ -29,6 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use pirc_protocol::file_list::{FILE_LIST_PAGE, FileListQuery};
 use pirc_protocol::{FILE_PIECE_BYTES, FOLDER_MAX_BYTES};
 use rustix::fs::{CWD, FileType, Mode, OFlags, openat};
 use serde_json::{Value, json};
@@ -39,6 +42,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::incoming::{require_room, written};
 use crate::router::{Request, Response};
 use crate::services::Node;
+use crate::store::Store as _;
 use crate::util::{prefix_uuid, sha256_hex};
 
 const KEPT: Duration = Duration::from_secs(60 * 60);
@@ -187,6 +191,56 @@ pub(super) async fn upload(node: Node, request: Request) -> ApiResult<Response> 
     )?;
     let file = crate::upload_origins::open(&node.config.uploads_dir, &upload)?;
     piece(file, &crate::upload_origins::shown_name(&upload), &wanted)
+}
+
+/// Files without a conversation, from before schema 2001, are not listed: the
+/// Gateway could not say where they belong.
+pub(super) async fn list(node: Node, request: Request) -> ApiResult<Response> {
+    let query: FileListQuery =
+        serde_json::from_value(request.query_object()).map_err(|_| ApiError::invalid_input())?;
+    let sql = query
+        .sql("COALESCE(filename,'file')")
+        .ok_or_else(ApiError::invalid_input)?;
+    let db = node.db.lock();
+    let mut found = db
+        .prepare(&format!(
+            "SELECT id,created_at FROM uploads
+             WHERE owner_user=:owner AND session_id IS NOT NULL
+               AND (:within IS NULL OR session_id=:within)
+               AND session_id NOT IN (SELECT session_id FROM session_deletions)
+               AND {} ORDER BY {} LIMIT :most",
+            sql.conditions, sql.order
+        ))?
+        .query_map(
+            rusqlite::named_params! {
+                ":owner": request.user, ":within": query.within, ":search": sql.search,
+                ":value": sql.after.0, ":id": sql.after.1,
+                ":most": i64::try_from(FILE_LIST_PAGE + 1).unwrap_or(i64::MAX),
+            },
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    let more = found.len() > FILE_LIST_PAGE;
+    found.truncate(FILE_LIST_PAGE);
+    let mut next = None;
+    let mut files = Vec::with_capacity(found.len());
+    for (id, at) in found {
+        let upload = db.get_upload(&id)?;
+        next = Some(query.next(at, upload.byte_size, &id));
+        files.push(json!({
+            "id": id,
+            "name": crate::upload_origins::shown_name(&upload),
+            "mimeType": upload.mime_type,
+            "byteSize": upload.byte_size,
+            "createdAt": at,
+            "sessionId": upload.session_id,
+        }));
+    }
+    let mut answer = json!({ "files": files });
+    if more {
+        answer["next"] = json!(next);
+    }
+    Ok(Response::json(answer))
 }
 
 // ---------------------------------------------------------------------------

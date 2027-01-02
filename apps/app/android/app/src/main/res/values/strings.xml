@@ -104,6 +104,8 @@
     <string name="push_schedule_missed_body">Allow it to run it now, or dismiss it.</string>
     <string name="push_schedule_waiting_body">The scheduled run needs your answer to go on.</string>
     <string name="push_schedule_result_body">Scheduled run: open it to read the result.</string>
+    <string name="push_files_nearly_title">%1$s of the space for files is used</string>
+    <string name="push_files_nearly_body">Nothing is removed by itself. Delete files you no longer need, or allow more space.</string>
     <string name="push_update_undone_title">An update was undone</string>
     <string name="push_update_undone_body">pirc runs the version it had before. Open About and updates for details.</string>
     <string name="push_confirm_memory_add_body">Add USER memory?</string>

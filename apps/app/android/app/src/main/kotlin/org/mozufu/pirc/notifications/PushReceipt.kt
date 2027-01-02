@@ -63,6 +63,8 @@ data class OpenTarget(val fields: Map<String, String>) {
 
         val notificationSettings = OpenTarget(mapOf("type" to "settings"))
 
+        val files = OpenTarget(mapOf("type" to "files"))
+
         val app = OpenTarget(mapOf("type" to "app"))
     }
 }
@@ -150,6 +152,7 @@ class PushReceipt(
         is PushKind.ActivityNotification -> show(note, OpenTarget.activityNotification(kind.id))
         PushKind.Summary -> show(note, OpenTarget.activity)
         PushKind.Test -> show(note, OpenTarget.notificationSettings)
+        PushKind.Files -> show(note, OpenTarget.files)
         PushKind.Other -> show(note, OpenTarget.app)
     }
 

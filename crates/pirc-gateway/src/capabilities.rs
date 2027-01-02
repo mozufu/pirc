@@ -356,6 +356,16 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "pieceBytes": pirc_protocol::FILE_PIECE_BYTES,
                 "maxFiles": crate::chat_files::MAX_FILES,
             },
+            // Version 1: every file sent in Chat, and in Work on each host,
+            // for a page in Settings (P91, chat_files/list.rs), and how much
+            // those of Chat may take (chat_files/space.rs).
+            "filesPage": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+                "minBytes": crate::chat_files::space::MIN_BYTES,
+                "maxBytes": crate::chat_files::space::MAX_BYTES,
+            },
             // Version 1: a workspace with `standalone: true` per node, whose
             // conversations each have a folder of their own; `GET`/`PUT
             // /api/nodes/{nodeId}/standalone-work` and `POST

@@ -127,6 +127,7 @@ pub fn routes() -> Vec<Route> {
                 })?))
             },
         ),
+        get("/api/uploads", outgoing::list),
         get("/api/sessions/:id/files/download", outgoing::file),
         get(
             "/api/sessions/:id/uploads/:upload/content",

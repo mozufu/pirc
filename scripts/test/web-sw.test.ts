@@ -1321,7 +1321,9 @@ describe('the Traditional Chinese words', () => {
 
   it('words each key as the Android app does', () => {
     const resource = (template: string) =>
-      template.replace(/\{(pot|schedule|event|when)\}/g, '%1$$s').replace('{timezone}', '%2$$s');
+      template
+        .replace(/\{(pot|schedule|event|when|percent)\}/g, '%1$$s')
+        .replace('{timezone}', '%2$$s');
     const words = table<Record<string, { title?: string; body?: string }>>('ZH_WORDS');
     for (const [key, entry] of Object.entries(words)) {
       // The digest's title is a plural; a title as sent has no words.

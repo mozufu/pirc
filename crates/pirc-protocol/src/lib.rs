@@ -16,6 +16,7 @@ pub mod antigravity;
 pub mod claude_code;
 pub mod effect;
 pub mod external;
+pub mod file_list;
 pub mod host;
 mod inference;
 mod link;

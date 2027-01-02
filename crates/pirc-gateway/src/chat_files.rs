@@ -17,7 +17,15 @@
 //! pictures also as pictures ([`hand_over`]); no other pot ever sees them.
 //! What a pot hands over itself is fetched from its host ([`fetch`]).
 //!
+//! All of them together have a limit ([`space`]); past it a new file is refused
+//! with 507 `files_full`. They are listed and deleted one by one in
+//! [`list`]; nothing else removes a file that was sent, but the removal of its
+//! conversation.
+//!
 //! Announced as `features.chatFiles`.
+
+pub mod list;
+pub mod space;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -29,7 +37,7 @@ use std::time::Duration;
 
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, Uri};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use pirc_protocol::effect::Trust;
 use pirc_protocol::{FILE_PIECE_BYTES, HttpMethod, NodeHttpRequest, NodeHttpResponse};
@@ -221,7 +229,7 @@ fn announce(app: &App, owner: &str, thread: &str, new: &NewFile) -> ApiResult<Va
     }
     let dir = directory(app)?;
     crate::files::require_room(&dir, new.byte_size)?;
-    add(&app.db.lock(), owner, Some(thread), None, new)?;
+    add(app, owner, Some(thread), None, new)?;
     Ok(progress(&new.file_id, new.byte_size, 0, false))
 }
 
@@ -229,15 +237,18 @@ fn taken() -> ApiError {
     ApiError::new(409, "file_exists", "Another file has this ID")
 }
 
-/// A new row. What was ever known as external content stays that (P29).
+/// A new row, if its owner's files have room for it. What was ever known as
+/// external content stays that (P29).
 fn add(
-    conn: &Connection,
+    app: &App,
     owner: &str,
     thread: Option<&str>,
     pot: Option<(&str, Trust)>,
     new: &NewFile,
 ) -> ApiResult<()> {
     let now = now_ms();
+    let conn = app.db.lock();
+    app.file_space.require(app, &conn, owner, new.byte_size)?;
     let added = conn.execute(
         "INSERT INTO chat_files(id,owner_user,thread_id,pot_id,name,mime_type,byte_size,sha256,trust,created_at,touched_at)
          SELECT ?1,?2,?3,?4,?5,?6,?7,?8,
@@ -340,6 +351,19 @@ fn take(
            width=?4,height=?5 WHERE id=?1",
         params![id, now_ms(), complete, width, height],
     )?;
+    let owner = complete
+        .then(|| {
+            conn.query_row("SELECT owner_user FROM chat_files WHERE id=?1", [id], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()
+        })
+        .transpose()?
+        .flatten();
+    drop(conn);
+    if let Some(owner) = owner {
+        space::tell(app, &owner);
+    }
     Ok(after)
 }
 
@@ -748,7 +772,7 @@ pub async fn fetch(
         Some((true, false)) => {}
         None => {
             crate::files::require_room(&directory(app)?, new.byte_size)?;
-            add(&app.db.lock(), owner, None, Some((pot, trust)), &new)?;
+            add(app, owner, None, Some((pot, trust)), &new)?;
         }
     }
     let fetched = fetch_pieces(app, session, owner, &offered.upload_id, &new).await;
@@ -962,7 +986,12 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/api/threads/{id}/files", post(begin))
         .route("/api/threads/{id}/files/{file}", put(piece).delete(cancel))
         .route("/api/threads/{id}/files/{file}/content", get(content))
+        .route("/api/chat-files", get(list::of_chat).put(space::change))
+        .route("/api/chat-files/space", get(space::show))
+        .route("/api/chat-files/{id}", delete(list::remove))
 }
 
+#[cfg(test)]
+mod page_tests;
 #[cfg(test)]
 pub(crate) mod tests;

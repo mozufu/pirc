@@ -53,6 +53,8 @@ pub const POT_REPLIED: &str = "potReplied";
 pub const POT_OPENED_WORK: &str = "potOpenedWork";
 /// `{pot}`: "<pot> noticed something".
 pub const POT_NOTICED: &str = "potNoticed";
+/// `{percent}`, such as "80%": "<percent> of the space for files is used".
+pub const FILES_NEARLY: &str = "filesNearly";
 /// `{schedule}`: "<schedule> finished", "… failed", "… was missed",
 /// "… is waiting for you".
 pub const SCHEDULE_FINISHED: &str = "scheduleFinished";
@@ -136,6 +138,7 @@ const TITLES: &[(&str, &str)] = &[
     (SCHEDULE_MISSED, "{schedule} was missed"),
     (SCHEDULE_WAITING, "{schedule} is waiting for you"),
     (POT_NOTICED, "{pot} noticed something"),
+    (FILES_NEARLY, "{percent} of the space for files is used"),
 ];
 
 /// The key and name of `title` by the first of `patterns` it has the shape of.
@@ -183,6 +186,8 @@ pub const SCHEDULE_RESULT_BODY: &str = "Scheduled run: open it to read the resul
 pub const UPDATE_UNDONE_TITLE: &str = "An update was undone";
 pub const UPDATE_UNDONE_BODY: &str =
     "pirc runs the version it had before. Open About and updates for details.";
+pub const FILES_NEARLY_BODY: &str =
+    "Nothing is removed by itself. Delete files you no longer need, or allow more space.";
 pub const TEST_TITLE: &str = "pirc notifications work";
 pub const TEST_BODY: &str = "Scheduled runs and anything waiting for you will show up here.";
 

@@ -123,6 +123,7 @@ sealed class NotificationOpen {
               ),
       'activity' => const LocationOpen('/activity'),
       'settings' => const LocationOpen('/settings/notifications'),
+      'files' => const LocationOpen('/settings/files'),
       _ => null,
     };
   }

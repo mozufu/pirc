@@ -100,6 +100,8 @@
     <string name="push_schedule_missed_body">現在執行，或略過這次。</string>
     <string name="push_schedule_waiting_body">這次排程執行需要你的回答才能繼續。</string>
     <string name="push_schedule_result_body">排程執行：開啟查看結果。</string>
+    <string name="push_files_nearly_title">檔案空間已使用 %1$s</string>
+    <string name="push_files_nearly_body">不會自動移除任何檔案。請刪除不再需要的檔案，或調高上限。</string>
     <string name="push_update_undone_title">更新已復原</string>
     <string name="push_update_undone_body">pirc 目前執行更新前的版本。詳情請看「關於與更新」。</string>
     <string name="push_confirm_memory_add_body">要新增使用者記憶嗎？</string>

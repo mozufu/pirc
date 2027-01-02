@@ -46,6 +46,9 @@ sealed interface PushKind {
     /** `POST /api/push/test`. */
     data object Test : PushKind
 
+    /** The space for the files of Chat is nearly used up. */
+    data object Files : PushKind
+
     /** A target this app does not know; it only opens the app. */
     data object Other : PushKind
 }
@@ -161,6 +164,7 @@ data class PushNote(
             if (pot != null && thread != null) return PushKind.PotThread(pot, thread)
             if (tag == "summary" || target.optBoolean("activity", false)) return PushKind.Summary
             if (tag == "test") return PushKind.Test
+            if (target.optBoolean("files", false)) return PushKind.Files
             if (target.optBoolean("calendar", false)) {
                 return PushKind.Calendar(target.text("eventId"), target.text("occurrenceStart"))
             }

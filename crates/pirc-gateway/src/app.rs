@@ -47,6 +47,7 @@ pub struct App {
     /// The feature modules' own state (push keys, schedulers, caches).
     pub slots: crate::slots::Slots,
     pub preference_writes: crate::agent_preferences::Writes,
+    pub file_space: crate::chat_files::space::Spaces,
 }
 
 pub type AppState = Arc<App>;
@@ -88,6 +89,7 @@ impl App {
             inference: pirc_providers::Inference::new(),
             slots: Default::default(),
             preference_writes: Default::default(),
+            file_space: Default::default(),
         });
         let weak = Arc::downgrade(&app);
         crate::pots::threads::watch_messages(&app.db.lock(), move |owner| {
@@ -493,6 +495,10 @@ pub fn router(app: AppState) -> Router {
             "/api/nodes/{node_id}/standalone-work",
             get(crate::standalone_work::place).put(crate::standalone_work::set_place),
         )
+        .route(
+            "/api/nodes/{node_id}/files",
+            get(crate::chat_files::list::of_host),
+        )
         .route("/api/assistant/node", get(routes::assistant_node))
         .route(
             "/api/assistant/node/release",
@@ -639,6 +645,8 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/workspaces/{workspace_id}/project-trust"),
     ("DELETE", "/api/sessions/{id}"),
     ("DELETE", "/api/trash/{kind}/{id}"),
+    ("DELETE", "/api/chat-files/{id}"),
+    ("GET", "/api/nodes/{node_id}/files"),
     ("POST", "/api/trash/{kind}/{id}/restore"),
     ("PATCH", "/api/sessions/{id}"),
     ("POST", "/api/sessions/{id}/read"),

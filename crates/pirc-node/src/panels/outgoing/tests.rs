@@ -1,7 +1,6 @@
 use super::*;
 use crate::router::Body;
 use crate::session_creation::uploads::tests::node;
-use crate::store::Store as _;
 use crate::store::UploadKind;
 use pirc_protocol::HttpMethod;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -89,6 +88,26 @@ async fn a_file_sent_in_the_conversation_is_read_under_its_name() {
     node.db.lock().create_upload(&sent).unwrap();
     fs::write(node.config.uploads_dir.join("saved.bin"), b"photo").unwrap();
     let asks = |id: &str| request(&session, &[("upload", id)], &[], Body::None);
+    // The page for all files finds it, and only its owner does.
+    let listed = |query: &[(&str, String)], user: &str| {
+        let mut asked = request(&session, &[], query, Body::None);
+        asked.user = user.into();
+        list(node.clone(), asked)
+    };
+    let all = listed(&[], "test-user").await.unwrap().body.unwrap();
+    assert_eq!(all["files"][0]["name"], "file.jpg");
+    assert_eq!(all["files"][0]["sessionId"], *session);
+    assert!(all.get("next").is_none());
+    for (query, user) in [
+        (vec![], "another"),
+        (vec![("kind", "other".to_owned())], "test-user"),
+        (vec![("search", "report".to_owned())], "test-user"),
+    ] {
+        let none = listed(&query, user).await.unwrap().body.unwrap();
+        assert_eq!(none["files"], json!([]), "{query:?}");
+    }
+    let bad = [("order", "oldest".to_owned())];
+    assert_eq!(listed(&bad, "test-user").await.unwrap_err().status, 400);
     let read = upload(node.clone(), asks("upload-1")).await.unwrap();
     let read = read.body.unwrap();
     assert_eq!(read["name"], "file.jpg");

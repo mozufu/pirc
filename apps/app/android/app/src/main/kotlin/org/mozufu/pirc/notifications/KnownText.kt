@@ -132,6 +132,8 @@ object KnownText {
         "Allow it to run it now, or dismiss it." to R.string.push_schedule_missed_body,
         "The scheduled run needs your answer to go on." to R.string.push_schedule_waiting_body,
         "Scheduled run: open it to read the result." to R.string.push_schedule_result_body,
+        "Nothing is removed by itself. Delete files you no longer need, or allow more space." to
+            R.string.push_files_nearly_body,
         "An update was undone" to R.string.push_update_undone_title,
         "pirc runs the version it had before. Open About and updates for details." to
             R.string.push_update_undone_body,
@@ -153,6 +155,7 @@ object KnownText {
             "potReplied" -> named(R.string.push_pot_replied_title, "pot")
             "potOpenedWork" -> named(R.string.push_pot_opened_work_title, "pot")
             "potNoticed" -> named(R.string.push_pot_noticed_title, "pot")
+            "filesNearly" -> named(R.string.push_files_nearly_title, "percent")
             "scheduleFinished" -> named(R.string.push_schedule_finished_title, "schedule")
             "scheduleFailed" -> named(R.string.push_schedule_failed_title, "schedule")
             "scheduleMissed" -> named(R.string.push_schedule_missed_title, "schedule")

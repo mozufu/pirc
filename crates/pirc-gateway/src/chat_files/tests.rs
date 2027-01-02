@@ -4,7 +4,7 @@ use crate::util::sha256_hex;
 
 const ALICE: &str = "alice";
 
-fn app() -> (AppState, tempfile::TempDir, String) {
+pub(super) fn app() -> (AppState, tempfile::TempDir, String) {
     let (app, dir) = crate::test_support::app_with_models(json!({}));
     let thread = {
         let mut conn = app.db.lock();
@@ -15,12 +15,17 @@ fn app() -> (AppState, tempfile::TempDir, String) {
     (app, dir, thread)
 }
 
-fn about(id: &str, name: &str, bytes: &[u8]) -> Value {
+pub(super) fn about(id: &str, name: &str, bytes: &[u8]) -> Value {
     json!({ "fileId": id, "name": name, "mimeType": "application/pdf",
         "byteSize": bytes.len(), "sha256": sha256_hex(bytes) })
 }
 
-async fn announced(app: &AppState, user: &str, thread: &str, body: Value) -> (u16, Value) {
+pub(super) async fn announced(
+    app: &AppState,
+    user: &str,
+    thread: &str,
+    body: Value,
+) -> (u16, Value) {
     let path = format!("/api/threads/{thread}/files");
     call(app, "POST", &path, Some(user), None, Some(body)).await
 }
@@ -76,11 +81,11 @@ async fn content_of(app: &AppState, user: &str, thread: &str, id: &str) -> (u16,
     (status, body.unwrap_or_default().to_vec())
 }
 
-fn code(body: &Value) -> &str {
+pub(super) fn code(body: &Value) -> &str {
     body["error"]["code"].as_str().unwrap_or("")
 }
 
-fn stored(app: &AppState) -> usize {
+pub(super) fn stored(app: &AppState) -> usize {
     fs::read_dir(app.config.state_dir.join("chat-files")).map_or(0, Iterator::count)
 }
 

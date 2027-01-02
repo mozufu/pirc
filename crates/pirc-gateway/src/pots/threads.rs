@@ -254,7 +254,7 @@ fn thread_columns() -> String {
 
 /// Of `threads`: those that are not in the trash, themselves or with the pot
 /// they are the direct conversation of.
-const LIVE: &str =
+pub const LIVE: &str =
     "NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='group' AND trash.ref=threads.id)
   AND NOT EXISTS(SELECT 1 FROM trash WHERE trash.kind='pot' AND trash.ref=threads.pot_a
     AND threads.kind='direct')";

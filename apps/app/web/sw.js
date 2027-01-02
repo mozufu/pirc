@@ -286,6 +286,7 @@ const ZH_WORDS = {
   potReplied: { title: '{pot} 回覆了' },
   potOpenedWork: { title: '{pot} 開了一項工作' },
   potNoticed: { title: '{pot} 注意到一件事' },
+  filesNearly: { title: '檔案空間已使用 {percent}' },
   scheduleFinished: { title: '{schedule} 已完成' },
   scheduleFailed: { title: '{schedule} 失敗了' },
   scheduleMissed: { title: '{schedule} 已錯過' },
@@ -336,6 +337,8 @@ const ZH_FIXED = {
   'An update was undone': '更新已復原',
   'pirc runs the version it had before. Open About and updates for details.':
     'pirc 目前執行更新前的版本。詳情請看「關於與更新」。',
+  'Nothing is removed by itself. Delete files you no longer need, or allow more space.':
+    '不會自動移除任何檔案。請刪除不再需要的檔案，或調高上限。',
   'pirc notifications work': 'pirc 通知正常運作',
   'Scheduled runs and anything waiting for you will show up here.':
     '排程執行和等你處理的事都會顯示在這裡。',
@@ -407,6 +410,7 @@ function openOf(message) {
     return { type: 'thread', potId: target.potId, threadId: target.threadId };
   if (message.tag === 'summary' || target.activity === true) return { type: 'activity' };
   if (message.tag === 'test') return { type: 'settings' };
+  if (target.files === true) return { type: 'files' };
   if (target.calendar === true)
     return {
       type: 'calendar',
@@ -467,6 +471,8 @@ function locationOf(open) {
         return '/activity';
       case 'settings':
         return '/settings/notifications';
+      case 'files':
+        return '/settings/files';
       default:
         return null;
     }

@@ -158,3 +158,51 @@ async fn a_project_can_ask_for_a_new_folder() {
         Some(json!({ "mode": "directory", "displayName": "My app", "createFolder": true }))
     );
 }
+
+#[tokio::test]
+async fn a_host_lists_its_files_under_the_names_of_their_conversations() {
+    let ((app, _dir), seen) = with_node(|| NodeHttpResponse {
+        status: 200,
+        body: Some(json!({ "next": "1.upload_2", "files": [
+            { "id": "upload_1", "sessionId": "remote-known" },
+            { "id": "upload_2", "sessionId": "remote-unknown" },
+        ] })),
+    });
+    {
+        let conn = app.db.lock();
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+             INSERT INTO sessions(id,workspace_id,pi_session_id,private_session_path,name,node_id,
+               owner_user,created_at,updated_at)
+             VALUES('session_known','project','remote-known','/p/known','Fix the login','work','alice',1,1);",
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE sessions SET owner_user=?1 WHERE id='session_known'",
+            [USER],
+        )
+        .unwrap();
+    }
+    let path = "/api/nodes/work/files?search=a%20b&kind=image";
+    let (status, body) = call(&app, "GET", path, Some(USER), None, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({ "next": "1.upload_2", "files": [{ "id": "upload_1",
+            "sessionId": "session_known", "sessionName": "Fix the login" }] })
+    );
+    assert_eq!(
+        seen.lock().unwrap()[0].url,
+        "/api/uploads?search=a%20b&kind=image"
+    );
+
+    let ((old, _dir), _) = with_node(|| NodeHttpResponse {
+        status: 404,
+        body: Some(json!({ "error": { "message": "Route not found" } })),
+    });
+    let (status, body) = call(&old, "GET", path, Some(USER), None, None).await;
+    assert_eq!(
+        (status, &body["error"]["code"]),
+        (409, &json!("files_unsupported"))
+    );
+}
