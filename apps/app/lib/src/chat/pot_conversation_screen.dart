@@ -26,6 +26,7 @@ import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'effect_sheet.dart';
 import 'not_sent.dart';
+import 'pot_sign.dart';
 import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
@@ -521,6 +522,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
             messages: view.messages,
             online: online,
             events: replies.events(ref.read(clockProvider)()),
+            sign: replies.sign,
+            open: replies.current?.id,
             name: name,
             deletedColor: thread?.avatarColor,
             showBack: widget.showBack,
@@ -592,6 +595,8 @@ class _Header extends ConsumerWidget {
     required this.messages,
     required this.online,
     required this.events,
+    required this.sign,
+    required this.open,
     required this.name,
     required this.showBack,
     required this.onOpen,
@@ -603,6 +608,10 @@ class _Header extends ConsumerWidget {
   final List<ThreadMessage> messages;
   final bool online;
   final List<PotTypingEvent> events;
+  final PotSign? sign;
+
+  /// The reply that goes on now.
+  final String? open;
   final String name;
   final int? deletedColor;
   final bool showBack;
@@ -652,13 +661,17 @@ class _Header extends ConsumerWidget {
         ? PircPaneAnchor(
             potId: summary.id,
             role: PircPaneAnchorRole.header,
-            child: PotAvatar(
-              pot: summary,
-              size: AvatarSize.md,
-              surface: PotSurface.dm,
-              threadId: events.firstOrNull?.threadId,
-              events: events,
-              excludeSemantics: events.isEmpty,
+            child: PotSigns(
+              sign: sign,
+              open: open,
+              builder: (context, shown) => PotAvatar(
+                pot: summary,
+                size: AvatarSize.md,
+                surface: PotSurface.dm,
+                threadId: events.firstOrNull?.threadId ?? shown?.threadId,
+                events: [...events, ?shown],
+                excludeSemantics: events.isEmpty,
+              ),
             ),
           )
         : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);

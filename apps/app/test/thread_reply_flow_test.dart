@@ -536,6 +536,73 @@ void main() {
     },
   );
 
+  appTest('the pot of a direct chat shows a question mark when it asks and an '
+      'exclamation mark when its reply fails, once each', (tester) async {
+    final fixture = _DmReplyFixture();
+    final gateway = await _pumpDm(tester, fixture);
+    final hints = gateway.socket('/api/hints')!;
+    Future<void> round(
+      String phase,
+      int version, {
+      bool asking = false,
+      int? settledAt,
+    }) async {
+      fixture.replies
+        ..clear()
+        ..add({
+          ..._replyJson(
+            id: 'r1',
+            threadId: 't-butler',
+            potId: 'p-butler',
+            phase: phase,
+            version: version,
+            triggerMessageId: 'm1',
+            settledAt: settledAt,
+          ),
+          'asking': asking,
+        });
+      hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Iterable<PotExpressionTrigger> shown() => _headerAvatar(
+      tester,
+    ).events.whereType<PotExpressionEvent>().map((event) => event.trigger);
+
+    await round('replying', 2);
+    expect(shown(), isEmpty);
+    await round('replying', 3, asking: true);
+    expect(shown(), [PotExpressionTrigger.asksYou]);
+    await tester.pump(const Duration(seconds: 2));
+    expect(shown(), isEmpty);
+    await round('replying', 4, asking: true);
+    expect(shown(), isEmpty, reason: 'the same question');
+    await round('failed', 5, settledAt: at(11));
+    expect(shown(), [PotExpressionTrigger.failedNeedsYou]);
+    await tester.pump(const Duration(seconds: 2));
+    expect(shown(), isEmpty);
+  });
+
+  appTest('a reply that failed before the chat was opened shows nothing', (
+    tester,
+  ) async {
+    final fixture = _DmReplyFixture()
+      ..replies.add(
+        _replyJson(
+          id: 'r1',
+          threadId: 't-butler',
+          potId: 'p-butler',
+          phase: 'failed',
+          version: 5,
+          triggerMessageId: 'm1',
+          settledAt: at(11),
+        ),
+      );
+    await _pumpDm(tester, fixture);
+    expect(_headerAvatar(tester).events, isEmpty);
+  });
+
   appTest('DM: a formal message that arrives before the reply snapshot '
       'suppresses the dots while keeping the message', (tester) async {
     final fixture = _DmReplyFixture();

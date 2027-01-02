@@ -4,6 +4,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../reason_words.dart';
 import '../../l10n/app_localizations.dart';
+import 'pot_sign.dart';
 import 'thread_data.dart';
 import 'thread_replies.dart';
 
@@ -16,6 +17,7 @@ class ReplyPresentation {
     this.typing = const [],
     this.notices = const {},
     this.waiting = const {},
+    this.sign,
   });
 
   final ThreadReply? current;
@@ -25,6 +27,9 @@ class ReplyPresentation {
   /// What the messages not yet with their pot say, by message ID, and
   /// whether each can be taken back.
   final Map<String, ({String text, bool canTakeBack})> waiting;
+
+  /// What the pot of a direct chat shows for a moment on its avatar.
+  final PotSign? sign;
 
   List<PotTypingEvent> events(DateTime now) {
     final reply = current;
@@ -171,8 +176,25 @@ ReplyPresentation presentReplies(
       ),
     );
   }
+  // The newest round that is settled, and only while nothing else goes on.
+  final told = current ?? (thread.isDirect ? rounds.lastOrNull : null);
+  final trigger = told == null || told.threadId != thread.id
+      ? null
+      : told.phase.isOpen && told.asking
+      ? PotExpressionTrigger.asksYou
+      : told.phase == ReplyPhase.failed
+      ? PotExpressionTrigger.failedNeedsYou
+      : null;
   return ReplyPresentation(
     current: current,
+    sign: trigger == null
+        ? null
+        : (
+            threadId: thread.id,
+            potId: told!.potId,
+            replyId: told.id,
+            trigger: trigger,
+          ),
     typing: typing,
     notices: notices,
     waiting: {

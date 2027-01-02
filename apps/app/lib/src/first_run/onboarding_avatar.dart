@@ -17,13 +17,9 @@ enum OnboardingMood { idle, thinking, awaiting, failed, success }
 final Color _onboardingAccent = pircLightColors['accent.default']!;
 
 /// The default expression bound to `failedNeedsYou` in the shared geometry.
-final String _failedNeedsYouExpression = PircPotGeometry.expressions.entries
-    .firstWhere(
-      (entry) =>
-          entry.value.defaultTrigger ==
-          PotExpressionTrigger.failedNeedsYou.wireId,
-    )
-    .key;
+final String _failedNeedsYouExpression = potExpressionFor(
+  PotExpressionTrigger.failedNeedsYou,
+)!;
 
 PotPresentation _presentationFor(OnboardingMood mood) => switch (mood) {
   OnboardingMood.idle => const PotPresentation(mood: PotMood.idle),

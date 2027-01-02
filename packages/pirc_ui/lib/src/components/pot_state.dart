@@ -230,6 +230,11 @@ enum PotExpressionTrigger {
   final String wireId;
 }
 
+/// The expression that always goes with [trigger], such as "?" with a question,
+/// or null where the pot chooses.
+String? potExpressionFor(PotExpressionTrigger trigger) =>
+    _defaultExpressionForTrigger[trigger.wireId];
+
 /// A short expression event (`pot.expression`) linked to a chat reply.
 @immutable
 class PotExpressionEvent extends PotEvent {
