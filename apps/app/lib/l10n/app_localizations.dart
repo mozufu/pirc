@@ -12140,12 +12140,6 @@ abstract class AppLocalizations {
   /// **'This picture could not be read.'**
   String get pictureNotRead;
 
-  /// No description provided for @pictureTooLarge.
-  ///
-  /// In en, this message translates to:
-  /// **'This picture is too large.'**
-  String get pictureTooLarge;
-
   /// No description provided for @shareFailed.
   ///
   /// In en, this message translates to:

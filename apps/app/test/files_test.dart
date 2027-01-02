@@ -2,9 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirc_app/src/chat/pot_draft.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/work/composer/attachment_input.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
@@ -225,34 +223,6 @@ void main() {
       expect(dropped.pick.files.single.name, 'drop.png');
       await files.clearDropTarget(3);
       expect(calls.last.method, 'clearDropTarget');
-    });
-  });
-
-  group('the avatar picture', () {
-    test('picks one image; cancelled is null, refused throws', () async {
-      final files = FakeFilesPlatform(
-        picks: [
-          FilePick.empty,
-          const FilePick(refused: [RefusedFile('big.png', 'TOO_LARGE')]),
-          const FilesFailure(FilesError.busy),
-        ],
-      );
-      final container = ProviderContainer(
-        overrides: [filesPlatformProvider.overrideWithValue(files)],
-      );
-      addTearDown(container.dispose);
-      final pick = container.read(avatarPicturePickerProvider);
-      expect(await pick(), isNull);
-      final (multiple, mimeTypes, maxBytes) = files.pickCalls.single;
-      expect(multiple, isFalse);
-      expect(mimeTypes, ['image/png', 'image/jpeg', 'image/webp']);
-      // The source may be larger than an upload: it is cropped first.
-      expect(maxBytes, FilesPlatform.maxPickBytes);
-      await expectLater(
-        pick(),
-        throwsA(isA<FilesFailure>().having((f) => f.code, 'code', 'TOO_LARGE')),
-      );
-      await expectLater(pick(), throwsA(isA<FilesFailure>()));
     });
   });
 

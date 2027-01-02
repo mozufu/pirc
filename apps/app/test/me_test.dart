@@ -36,7 +36,7 @@ Future<(FakeGateway, ProviderContainer)> _pump(
     location: location,
     overrides: [
       clockProvider.overrideWithValue(() => fixedNow),
-      avatarPicturePickerProvider.overrideWithValue(() async => _picture),
+      avatarPicturePickerProvider.overrideWithValue((_) async => _picture),
       initialDeviceZoneProvider.overrideWithValue(deviceZone),
     ],
     reduceMotion: true,

@@ -14,10 +14,16 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 class _Host extends StatefulWidget {
-  const _Host({super.key, this.original, this.initial});
+  const _Host({
+    super.key,
+    this.original,
+    this.initial,
+    this.resultOnly = false,
+  });
 
   final Uint8List? original;
   final PotImageAppearance? initial;
+  final bool resultOnly;
 
   @override
   State<_Host> createState() => _HostState();
@@ -34,6 +40,7 @@ class _HostState extends State<_Host> {
         context,
         original: widget.original,
         initial: widget.initial,
+        resultOnly: widget.resultOnly,
       );
       if (mounted) {
         setState(() {
@@ -116,6 +123,7 @@ Future<({ProviderContainer container, GlobalKey<_HostState> host})> _pump(
   Locale locale = const Locale('en'),
   Brightness brightness = Brightness.light,
   Size size = const Size(390, 844),
+  bool resultOnly = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -139,7 +147,12 @@ Future<({ProviderContainer container, GlobalKey<_HostState> host})> _pump(
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: _Host(key: host, original: original, initial: initial),
+        home: _Host(
+          key: host,
+          original: original,
+          initial: initial,
+          resultOnly: resultOnly,
+        ),
       ),
     ),
   );
@@ -250,6 +263,55 @@ void main() {
     expect(multiple, isFalse);
     expect(mimeTypes, ['image/png', 'image/jpeg', 'image/webp']);
     expect(maxBytes, potImageMaxBytes);
+  });
+
+  testWidgets('a picture of which only the result is sent may be larger', (
+    tester,
+  ) async {
+    // More pixels a side than a pot's original may have.
+    final bytes = (await tester.runAsync(
+      () => _makePng(
+        potImageMaxSide + 104,
+        42,
+        (canvas) => canvas.drawPaint(Paint()..color = const Color(0xFF336699)),
+      ),
+    ))!;
+    final refused = FakeFilesPlatform(picks: [_pick(bytes)]);
+    final pot = await _pump(tester, files: refused);
+    await _openEditor(tester, pot.host, expectRoute: false);
+    await _pumpUntil(
+      tester,
+      () => find.text('This picture is too large.').evaluate().isNotEmpty,
+    );
+    expect(refused.pickCalls.single.$3, potImageMaxBytes);
+    await _closeError(tester);
+
+    final files = FakeFilesPlatform(picks: [_pick(bytes)]);
+    final (:host, container: _) = await _pump(
+      tester,
+      files: files,
+      resultOnly: true,
+    );
+    await _openEditor(tester, host);
+    expect(files.pickCalls.single.$3, FilesPlatform.maxPickBytes);
+    // No pot's badge on the previews.
+    for (final preview in tester.widgetList<PircPotAvatar>(
+      find.byType(PircPotAvatar),
+    )) {
+      expect(preview.presentation.badge, isNull);
+    }
+    await _tapAndWait(
+      tester,
+      find.byKey(const ValueKey('pot-crop-done')),
+      host,
+    );
+    final result = host.currentState!.result!;
+    final size = await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(result.thumbnail);
+      final image = (await codec.getNextFrame()).image;
+      return (image.width, image.height);
+    });
+    expect(size, (potImageThumbnailSize, potImageThumbnailSize));
   });
 
   testWidgets('a new picture is edited locally and returned on Done', (

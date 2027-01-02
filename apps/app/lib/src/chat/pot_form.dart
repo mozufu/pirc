@@ -10,7 +10,6 @@ import '../diagnostics/shown_error.dart';
 import '../chatgpt_plan.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
-import '../platform/files.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -632,10 +631,10 @@ ImageProvider? avatarPicture(WidgetRef ref, String? image, Uint8List? bytes) =>
 
 /// `e-swatches` and its note: [leading] swatches (a group's "members'
 /// faces"), the five colours and the upload swatch, which picks a
-/// picture, crops it to 512 × 512 and uploads it (`POST /api/images`), or
-/// offers to remove the one there is. The note line shows [note], the
-/// upload's progress or its error. New pot, a pot's settings, New group
-/// and a group's info use it.
+/// picture, opens the picture editor on it and uploads the 512 × 512 result
+/// (`POST /api/images`), or offers to remove the one there is. The note line
+/// shows [note], the upload's progress or its error. New group, a group's
+/// info, the user's profile and the pots of an older Gateway use it.
 class AvatarPicker extends ConsumerStatefulWidget {
   const AvatarPicker({
     super.key,
@@ -706,25 +705,7 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
         return;
       }
     }
-    final Uint8List? bytes;
-    try {
-      bytes = await ref.read(avatarPicturePickerProvider)();
-    } on FilesFailure catch (error) {
-      // A picker that is already open answers this tap: nothing to say.
-      if (!mounted || error.code == FilesError.busy) return;
-      final l10n = AppLocalizations.of(context);
-      setState(
-        () => _uploadError = ShownError(switch (error.code) {
-          FilesError.unavailable => l10n.filePickerFailed,
-          RefusedFile.tooLarge => l10n.pictureTooLarge,
-          _ => l10n.pictureNotRead,
-        }),
-      );
-      return;
-    } on Object catch (error) {
-      if (mounted) setState(() => _uploadError = ShownError('$error'));
-      return;
-    }
+    final bytes = await ref.read(avatarPicturePickerProvider)(context);
     final api = ref.read(apiProvider);
     if (bytes == null || api == null || !mounted) return;
     setState(() {

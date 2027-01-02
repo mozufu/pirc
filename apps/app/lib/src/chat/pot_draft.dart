@@ -1,16 +1,11 @@
-import 'dart:math' as math;
-import 'dart:ui' as ui;
-
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
-import '../platform/files.dart';
 import '../work/composer/model_sheet.dart';
 import 'pot_image_editor.dart';
 import 'pot_look.dart';
@@ -775,74 +770,15 @@ Future<PotLook> uploadPotLook(
   );
 }
 
-/// Picks a picture and returns it cropped to a centred square and scaled
-/// to 512 × 512 PNG, or null when the user picks nothing. Tests replace
+/// Picks a picture for the user, a group or a pot of an older Gateway, lets
+/// the user move, zoom and brighten it in the pots' picture editor, and
+/// returns the 512 × 512 PNG, or null when nothing was chosen. The editor
+/// shows what went wrong itself. Only the result is uploaded. Tests replace
 /// it.
-final avatarPicturePickerProvider = Provider<Future<Uint8List?> Function()>((
-  ref,
-) {
-  final files = ref.watch(filesPlatformProvider);
-  if (files != null) {
-    // Android: the system picker; a refused picture throws its reason. The
-    // source may be larger than an upload: it is cropped to 512 × 512.
-    return () async {
-      final pick = await files.pick(
-        multiple: false,
-        mimeTypes: const ['image/png', 'image/jpeg', 'image/webp'],
-        maxBytes: FilesPlatform.maxPickBytes,
-      );
-      if (pick.refused.isNotEmpty) {
-        throw FilesFailure(pick.refused.first.reason);
-      }
-      if (pick.files.isEmpty) return null;
-      return squareAvatarPng(pick.files.first.bytes);
-    };
-  }
-  return () async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: 'images',
-          extensions: ['png', 'jpg', 'jpeg', 'webp'],
-          mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
-          uniformTypeIdentifiers: [
-            'public.png',
-            'public.jpeg',
-            'org.webmproject.webp',
-          ],
-        ),
-      ],
+final avatarPicturePickerProvider =
+    Provider<Future<Uint8List?> Function(BuildContext)>(
+      (ref) => (context) async {
+        final edit = await editPotImage(context, resultOnly: true);
+        return edit?.thumbnail;
+      },
     );
-    if (file == null) return null;
-    return squareAvatarPng(await file.readAsBytes());
-  };
-});
-
-/// [bytes] (any image the engine decodes) cropped to a centred square and
-/// scaled to [size] × [size], as PNG.
-Future<Uint8List> squareAvatarPng(Uint8List bytes, {int size = 512}) async {
-  final codec = await ui.instantiateImageCodec(bytes);
-  final image = (await codec.getNextFrame()).image;
-  codec.dispose();
-  final side = math.min(image.width, image.height).toDouble();
-  final source = Rect.fromLTWH(
-    (image.width - side) / 2,
-    (image.height - side) / 2,
-    side,
-    side,
-  );
-  final recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawImageRect(
-    image,
-    source,
-    Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
-    ui.Paint()..filterQuality = ui.FilterQuality.high,
-  );
-  final picture = recorder.endRecording();
-  final square = await picture.toImage(size, size);
-  picture.dispose();
-  image.dispose();
-  final data = await square.toByteData(format: ui.ImageByteFormat.png);
-  square.dispose();
-  return data!.buffer.asUint8List();
-}

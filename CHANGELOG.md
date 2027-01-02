@@ -30,6 +30,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - The menu of selected text shows copy, select all and share. What other apps on the phone add is behind **More**, and every text field has the same menu.
 - Every copy is confirmed in the same way, and the app says when it did not work.
 - Opening the app or coming back to it says nothing about the connection for five seconds, as it is usually there by then.
+- Your own picture and a group's are placed in the same editor as a pot's: move it, zoom and set its brightness.
 
 ### Fixed
 

@@ -6991,9 +6991,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pictureNotRead => '無法讀取這張圖片。';
 
   @override
-  String get pictureTooLarge => '這張圖片太大。';
-
-  @override
   String get shareFailed => '無法分享。';
 
   @override

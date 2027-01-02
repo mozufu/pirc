@@ -7454,9 +7454,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pictureNotRead => 'This picture could not be read.';
 
   @override
-  String get pictureTooLarge => 'This picture is too large.';
-
-  @override
   String get shareFailed => 'This could not be shared.';
 
   @override

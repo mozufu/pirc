@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -126,7 +125,7 @@ Future<(FakeGateway, _NewPot, ProviderContainer)> _pump(
     reduceMotion: reduceMotion,
     overrides: [
       clockProvider.overrideWithValue(() => fixedNow),
-      avatarPicturePickerProvider.overrideWithValue(() async => _picture),
+      avatarPicturePickerProvider.overrideWithValue((_) async => _picture),
     ],
   );
   return (gateway, n, container);
@@ -345,39 +344,6 @@ void main() {
         PotDraft(name: '😀' * 41).issues(PotStep.look),
         contains(PotIssue.nameTooLong),
       );
-    });
-
-    testWidgets('a picture is cropped to a centred square of 512', (
-      tester,
-    ) async {
-      await tester.runAsync(() async {
-        final recorder = ui.PictureRecorder();
-        final canvas = ui.Canvas(recorder);
-        canvas.drawRect(
-          const ui.Rect.fromLTWH(0, 0, 30, 10),
-          ui.Paint()..color = const ui.Color(0xFFFF0000),
-        );
-        canvas.drawRect(
-          const ui.Rect.fromLTWH(10, 0, 10, 10),
-          ui.Paint()..color = const ui.Color(0xFF0000FF),
-        );
-        final source = await recorder.endRecording().toImage(30, 10);
-        final png = (await source.toByteData(
-          format: ui.ImageByteFormat.png,
-        ))!.buffer.asUint8List();
-        final out = await squareAvatarPng(png);
-        final codec = await ui.instantiateImageCodec(out);
-        final image = (await codec.getNextFrame()).image;
-        expect((image.width, image.height), (512, 512));
-        final pixels = (await image.toByteData())!;
-        // The centre third (blue) fills the square (away from the edges,
-        // where scaling blends in the next source pixel).
-        for (final (x, y) in [(100, 256), (411, 256), (256, 100), (256, 411)]) {
-          final at = (y * 512 + x) * 4;
-          expect(pixels.getUint8(at), 0, reason: 'red at $x,$y');
-          expect(pixels.getUint8(at + 2), 255, reason: 'blue at $x,$y');
-        }
-      });
     });
   });
 

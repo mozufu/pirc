@@ -4176,7 +4176,6 @@
     }
   },
   "pictureNotRead": "This picture could not be read.",
-  "pictureTooLarge": "This picture is too large.",
   "shareFailed": "This could not be shared.",
   "messageMediaTap": "Tap to load the media",
   "messageMediaFrom": "From {host}",

@@ -64,17 +64,23 @@ class PotImageEdit {
 /// or read failure is shown in a pirc sheet. Nothing is uploaded or saved
 /// here, so the caller decides when the composed appearance is written and
 /// must not send it to a Gateway older than `features.pots.version` 2.
+///
+/// With [resultOnly] the original is not sent, so it may be larger than one a
+/// pot keeps (up to [FilesPlatform.maxPickBytes]); more pixels than
+/// [potImageMaxSide] a side are scaled down while it is read. The previews
+/// then show no pot's badge.
 Future<PotImageEdit?> editPotImage(
   BuildContext context, {
   Uint8List? original,
   PotImageAppearance? initial,
+  bool resultOnly = false,
 }) async {
   final l10n = AppLocalizations.of(context);
   Uint8List? bytes = original;
   var composition = initial;
   if (bytes == null) {
     try {
-      bytes = await _pickPotImageBytes(context, l10n);
+      bytes = await _pickPotImageBytes(context, l10n, resultOnly: resultOnly);
     } on _PotCropFailure catch (error) {
       if (context.mounted) await _showPotCropError(context, error.message);
       return null;
@@ -87,7 +93,7 @@ Future<PotImageEdit?> editPotImage(
   final sourceBytes = bytes;
   final ({ui.Image image, String contentType}) decoded;
   try {
-    decoded = await _decodePotImage(sourceBytes, l10n);
+    decoded = await _decodePotImage(sourceBytes, l10n, resultOnly: resultOnly);
   } on _PotCropFailure catch (error) {
     if (context.mounted) await _showPotCropError(context, error.message);
     return null;
@@ -104,6 +110,7 @@ Future<PotImageEdit?> editPotImage(
       sourceImage: decoded.image,
       contentType: decoded.contentType,
       initial: composition,
+      resultOnly: resultOnly,
     ),
   );
 }
@@ -113,10 +120,15 @@ class _PotCropFailure implements Exception {
   final String message;
 }
 
+int _maxBytes({required bool resultOnly}) =>
+    resultOnly ? FilesPlatform.maxPickBytes : potImageMaxBytes;
+
 Future<Uint8List?> _pickPotImageBytes(
   BuildContext context,
-  AppLocalizations l10n,
-) async {
+  AppLocalizations l10n, {
+  required bool resultOnly,
+}) async {
+  final maxBytes = _maxBytes(resultOnly: resultOnly);
   final container = ProviderScope.containerOf(context, listen: false);
   final files = container.read(filesPlatformProvider);
   if (files != null) {
@@ -125,7 +137,7 @@ Future<Uint8List?> _pickPotImageBytes(
       pick = await files.pick(
         multiple: false,
         mimeTypes: const ['image/png', 'image/jpeg', 'image/webp'],
-        maxBytes: potImageMaxBytes,
+        maxBytes: maxBytes,
       );
     } on FilesFailure catch (error) {
       if (error.code == FilesError.busy) return null;
@@ -160,7 +172,7 @@ Future<Uint8List?> _pickPotImageBytes(
       ],
     );
     if (file == null) return null;
-    if (await file.length() > potImageMaxBytes) {
+    if (await file.length() > maxBytes) {
       throw _PotCropFailure(l10n.potCropPictureTooLarge);
     }
     return await file.readAsBytes();
@@ -173,9 +185,10 @@ Future<Uint8List?> _pickPotImageBytes(
 
 Future<({ui.Image image, String contentType})> _decodePotImage(
   Uint8List bytes,
-  AppLocalizations l10n,
-) async {
-  if (bytes.length > potImageMaxBytes) {
+  AppLocalizations l10n, {
+  required bool resultOnly,
+}) async {
+  if (bytes.length > _maxBytes(resultOnly: resultOnly)) {
     throw _PotCropFailure(l10n.potCropPictureTooLarge);
   }
   final contentType = potImageContentType(bytes);
@@ -189,6 +202,12 @@ Future<({ui.Image image, String contentType})> _decodePotImage(
       buffer,
       getTargetSize: (width, height) {
         if (width > potImageMaxSide || height > potImageMaxSide) {
+          if (resultOnly) {
+            // One side only: the other follows the picture's own shape.
+            return width >= height
+                ? const ui.TargetImageSize(width: potImageMaxSide)
+                : const ui.TargetImageSize(height: potImageMaxSide);
+          }
           throw _PotCropFailure(l10n.potCropPictureTooLarge);
         }
         return const ui.TargetImageSize();
@@ -275,9 +294,12 @@ class _PotImageEditorScreen extends StatefulWidget {
     required this.originalBytes,
     required this.sourceImage,
     required this.contentType,
+    required this.resultOnly,
     this.initial,
   });
 
+  /// See [editPotImage].
+  final bool resultOnly;
   final Uint8List originalBytes;
   final ui.Image sourceImage;
   final String contentType;
@@ -538,7 +560,11 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
     final l10n = AppLocalizations.of(context);
     Uint8List? bytes;
     try {
-      bytes = await _pickPotImageBytes(context, l10n);
+      bytes = await _pickPotImageBytes(
+        context,
+        l10n,
+        resultOnly: widget.resultOnly,
+      );
     } on _PotCropFailure catch (error) {
       if (mounted) await _showPotCropError(context, error.message);
       return;
@@ -546,7 +572,11 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
     if (bytes == null || !mounted) return;
     final ({ui.Image image, String contentType}) decoded;
     try {
-      decoded = await _decodePotImage(bytes, l10n);
+      decoded = await _decodePotImage(
+        bytes,
+        l10n,
+        resultOnly: widget.resultOnly,
+      );
     } on _PotCropFailure catch (error) {
       if (mounted) await _showPotCropError(context, error.message);
       return;
@@ -1140,7 +1170,7 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                       keyName: 'pot-crop-preview-list',
                       caption: l10n.potCropPreviewList,
                       diameter: AvatarSize.standard.diameter,
-                      badge: true,
+                      badge: !widget.resultOnly,
                     ),
                     item(
                       keyName: 'pot-crop-preview-28',
@@ -1151,7 +1181,7 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                       keyName: 'pot-crop-preview-dark',
                       caption: l10n.potCropPreviewDark,
                       diameter: AvatarSize.standard.diameter,
-                      badge: true,
+                      badge: !widget.resultOnly,
                       dark: true,
                     ),
                   ],
