@@ -1,6 +1,6 @@
 # 13 Deleted things can be brought back for 30 days
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: [m12 15](../../m12/issues/15-pot-lifecycle.md), 11
 

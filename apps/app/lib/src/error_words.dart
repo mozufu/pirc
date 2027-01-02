@@ -76,6 +76,10 @@ final valuedReasons = <(String, String Function(AppLocalizations, String))>[
     r'At most (\d+) devices can be paired; revoke one first',
     (l10n, value) => l10n.errorDevicesMax(value),
   ),
+  (
+    r'Workspace limit reached: this node accepts at most (\d+) workspaces[\s\S]*',
+    (l10n, value) => l10n.errorProjectsMax(value),
+  ),
   (r'At most (\d+) schedules', (l10n, value) => l10n.errorSchedulesMax(value)),
   (
     r'(\d+) proposals are already waiting.*',

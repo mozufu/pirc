@@ -43,6 +43,7 @@ class HostRow {
     this.merged = false,
     this.chatOnline = true,
     this.duplicate = false,
+    this.waitingRemovals = 0,
   });
 
   /// The work node (its name is what the row shows).
@@ -57,6 +58,9 @@ class HostRow {
 
   /// A second machine with this row's identity was refused.
   final bool duplicate;
+
+  /// Projects the user removed that the host still has to put away.
+  final int waitingRemovals;
 }
 
 /// The node of `role == 'chat'` and the work nodes the app has seen with a
@@ -159,6 +163,7 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
           chatOnline: chatOnline,
           duplicate:
               chatDuplicate || (listed[merged]?.duplicateRefused ?? false),
+          waitingRemovals: listed[merged]?.waitingRemovals ?? 0,
         ),
       for (final node in listing)
         if (node.role != 'chat' && node.id != merged)
@@ -166,6 +171,7 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
             nodeId: node.id,
             workOnline: node.online,
             duplicate: node.duplicateRefused,
+            waitingRemovals: node.waitingRemovals,
           ),
     ],
   );

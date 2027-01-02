@@ -224,6 +224,11 @@ class _Hosts extends ConsumerWidget {
                         style: text.bodyLarge,
                       ),
                       Text(_state(l10n, sessions, row), style: text.bodySmall),
+                      if (row.waitingRemovals > 0)
+                        Text(
+                          l10n.hostRemovalsWaiting(row.waitingRemovals),
+                          style: text.bodySmall,
+                        ),
                     ],
                   ),
                 ),

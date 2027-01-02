@@ -47,6 +47,7 @@ class NodeInfo {
     this.connectedAt,
     this.lastSeenAt,
     this.duplicateRefused = false,
+    this.waitingRemovals = 0,
   });
 
   factory NodeInfo.fromJson(Object? json) => NodeInfo(
@@ -67,6 +68,7 @@ class NodeInfo {
     connectedAt: number(field(json, 'connectedAt')),
     lastSeenAt: number(field(json, 'lastSeenAt')),
     duplicateRefused: field(json, 'duplicateRefused') == true,
+    waitingRemovals: number(field(json, 'waitingRemovals')) ?? 0,
   );
 
   final String id;
@@ -92,6 +94,9 @@ class NodeInfo {
   /// Another machine lately tried to connect with this node's identity and
   /// the Gateway refused it. False from a Gateway before it did.
   final bool duplicateRefused;
+
+  /// How many projects the user removed that it still has to put away.
+  final int waitingRemovals;
 }
 
 /// Where a host makes the folders of Work without a project.
@@ -345,9 +350,12 @@ class DirectoryApi {
     ),
   );
 
-  /// Removes a project from the lists; the host keeps its folder and
-  /// history. Fails with `node_offline` while its host is offline.
-  Future<void> removeWorkspace(String id) => api.delete(_ws(id));
+  /// Removes a project from the lists and frees its place on the host, which
+  /// keeps its folder and history. Whether the host is away and does its part
+  /// when it is back; a Gateway before [Capabilities.freesRemovedProjects]
+  /// fails with `node_offline` then, and only hides the project.
+  Future<bool> removeWorkspace(String id) async =>
+      field(await api.delete(_ws(id)), 'waiting') == true;
 
   /// `{version, memory_search, remote_recall, schedules, web_search}`.
   Future<Map<String, Object?>> capabilities(String id) async =>

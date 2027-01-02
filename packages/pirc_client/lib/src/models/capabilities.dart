@@ -309,6 +309,16 @@ class Capabilities {
     return filesPage.usable && version != null && version >= 1;
   }
 
+  Feature get workspaceRemoval =>
+      features['workspaceRemoval'] ?? const Feature();
+
+  /// Whether removing a project also frees its place on the host, now or when
+  /// the host is back (`features.workspaceRemoval` version 1 or later).
+  bool get freesRemovedProjects {
+    final version = workspaceRemoval.version;
+    return workspaceRemoval.usable && version != null && version >= 1;
+  }
+
   Feature get trash => features['trash'] ?? const Feature();
 
   /// Whether what is deleted stays in the trash for a time and can be brought

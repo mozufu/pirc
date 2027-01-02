@@ -584,6 +584,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostRowOffline => '離線';
 
   @override
+  String hostRemovalsWaiting(int count) {
+    return '等待主機收起 $count 個已移除的專案';
+  }
+
+  @override
   String get hostDuplicate => '另一台使用相同身分的機器已被拒絕連線。請停掉不再使用的那一台。';
 
   @override
@@ -3890,6 +3895,13 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get projectRemoveBody =>
       '它會從列表中移除，agent 任務會暫停。資料夾、檔案和紀錄都留在主機上；再次加入同一個資料夾即可恢復。';
+
+  @override
+  String get projectRemoveFreesBody =>
+      '它會從列表中移除，agent 任務會暫停，也不再佔用主機的專案名額。資料夾、檔案和對話都留在主機上；再次加入同一個資料夾即可恢復。';
+
+  @override
+  String get projectRemoveWaiting => '已移除。等待主機回來後空出名額。';
 
   @override
   String get projectRemoveConfirm => '移除';
@@ -9345,6 +9357,13 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String errorByCode(String code, String message) {
     String _temp0 = intl.Intl.selectLogic(code, {
+      'workspace_conversation_running': '這個專案還有對話在執行。請先停止它。',
+      'workspace_terminal_running': '這個專案還有終端機開著。請先關閉它。',
+      'workspace_command_running': '這個專案還有指令在執行。請等它結束，或先停止它。',
+      'workspace_changing': '這個專案有對話正在建立、搬移或刪除。請稍後再試。',
+      'workspace_configured':
+          '這個專案寫在主機的 PIRC_WORKSPACES 設定裡。請先從設定拿掉它並重新啟動主機，再回來移除。',
+      'archive_failed': '主機無法更新已收起專案的清單',
       'files_full': '聊天檔案的空間已用完。請到「設定 → 檔案」刪除檔案或調高上限',
       'files_unsupported': '這台主機的 pirc 版本太舊，無法列出檔案',
       'aborted': '作業已中止',
@@ -9603,8 +9622,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'work_place_missing': '新的獨立工作要放的資料夾不在了。請接上它的磁碟，或到設定選擇另一個資料夾',
       'work_terminal_request_conflict': '這個要求屬於另一個終端機，請查詢原本的結果',
       'work_terminal_request_required': '隔離工作終端機需要固定的要求識別碼',
-      'workspace_archived':
-          '工作區已封存，無法使用。停止 Node 後用 pirc-node archive --restore 還原',
+      'workspace_archived': '這個專案已經收起。再次加入它的資料夾即可恢復',
       'workspace_authority_unavailable': '儲存庫記憶的授權目前無法使用',
       'workspace_removed': '請先還原原本的工作區',
       'workspace_shared': '這個工作區和其他使用者共用',
@@ -9833,6 +9851,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String antigravitySignInOn(String node) {
     return '要登入，請在 $node 的終端機執行下列指令。如果主機跑在容器裡，請在容器內執行。';
+  }
+
+  @override
+  String errorProjectsMax(String value) {
+    return '這台主機的專案已達上限 $value 個。請先移除一個不用的專案';
   }
 
   @override

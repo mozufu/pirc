@@ -38,6 +38,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Changed
 
 - A pot that you remove for good takes its direct conversation with it. It used to stay as a read-only conversation. Its messages in groups stay, with its name and look.
+- **Removing a project frees its place on the host**, which has 200. Until now it was only hidden and went on counting. Its folder, files and conversations stay, and adding the same folder again brings it back as it was. If something still runs there the app says what. A host that is away is waited for, which the menu shows under **Hosts**. Projects you removed before count no longer either once the host has this version.
 - The form for a new project lists only hosts that take projects, and asks for none when there is one. Without any it says how to add one.
 - Models you use through a ChatGPT plan are listed under **OpenAI (ChatGPT subscription)** everywhere, and the list of providers no longer shows technical names.
 - The three dots show from the moment a pot has your message until its answer is there, also while it uses tools. A pot that works on something else has a small gear instead of dots.

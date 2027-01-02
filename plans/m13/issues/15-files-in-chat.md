@@ -1,6 +1,6 @@
 # 15 Files in Work and Chat
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 14
 

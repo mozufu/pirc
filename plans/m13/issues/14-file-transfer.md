@@ -1,6 +1,6 @@
 # 14 Large files up and down
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 

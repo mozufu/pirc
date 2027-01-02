@@ -1,6 +1,6 @@
 # 17 Commands that would erase everything
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 

@@ -73,6 +73,7 @@ Map<String, Object?> capabilitiesJson({
   /// What is deleted stays in the trash for a time (`features.trash`,
   /// version 1).
   bool trash = false,
+  bool workspaceRemoval = false,
 
   /// Files of Work travel in pieces and can be saved (`features.largeFiles`,
   /// version 1), up to this many bytes. Null leaves the feature out.
@@ -210,6 +211,8 @@ Map<String, Object?> capabilitiesJson({
     if (hostFolders)
       'hostFolders': {'supported': true, 'enabled': true, 'version': 1},
     if (trash) 'trash': {'supported': true, 'enabled': true, 'version': 1},
+    if (workspaceRemoval)
+      'workspaceRemoval': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)
       'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
     if (projectMemory)

@@ -1,6 +1,6 @@
 # 16 A page for all files
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 15
 

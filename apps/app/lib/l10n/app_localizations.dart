@@ -1136,6 +1136,12 @@ abstract class AppLocalizations {
   /// **'Offline'**
   String get hostRowOffline;
 
+  /// No description provided for @hostRemovalsWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Waiting for the host to put away 1 removed project} other{Waiting for the host to put away {count} removed projects}}'**
+  String hostRemovalsWaiting(int count);
+
   /// No description provided for @hostDuplicate.
   ///
   /// In en, this message translates to:
@@ -6961,6 +6967,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'It leaves your lists and its agent tasks pause. Its folder, files and history stay on the host; adding the same folder again brings it back.'**
   String get projectRemoveBody;
+
+  /// No description provided for @projectRemoveFreesBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It leaves your lists, its agent tasks pause, and it no longer takes one of the host\'s places for projects. Its folder, files and conversations stay on the host; adding the same folder again brings it back.'**
+  String get projectRemoveFreesBody;
+
+  /// No description provided for @projectRemoveWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed. Waiting for the host to free its place.'**
+  String get projectRemoveWaiting;
 
   /// No description provided for @projectRemoveConfirm.
   ///
@@ -16303,6 +16321,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'To sign in, run this in a terminal on {node}. If the node runs in a container, run it inside the container.'**
   String antigravitySignInOn(String node);
+
+  /// No description provided for @errorProjectsMax.
+  ///
+  /// In en, this message translates to:
+  /// **'This host has the most projects it can have, {value}. Remove one that you no longer use first'**
+  String errorProjectsMax(String value);
 
   /// No description provided for @antigravitySignInAs.
   ///

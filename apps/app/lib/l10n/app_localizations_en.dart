@@ -602,6 +602,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hostRowOffline => 'Offline';
 
   @override
+  String hostRemovalsWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Waiting for the host to put away $count removed projects',
+      one: 'Waiting for the host to put away 1 removed project',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get hostDuplicate =>
       'A second machine with this identity was refused. Stop the one you no longer use.';
 
@@ -4121,6 +4132,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get projectRemoveBody =>
       'It leaves your lists and its agent tasks pause. Its folder, files and history stay on the host; adding the same folder again brings it back.';
+
+  @override
+  String get projectRemoveFreesBody =>
+      'It leaves your lists, its agent tasks pause, and it no longer takes one of the host\'s places for projects. Its folder, files and conversations stay on the host; adding the same folder again brings it back.';
+
+  @override
+  String get projectRemoveWaiting =>
+      'Removed. Waiting for the host to free its place.';
 
   @override
   String get projectRemoveConfirm => 'Remove';
@@ -10097,6 +10116,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String antigravitySignInOn(String node) {
     return 'To sign in, run this in a terminal on $node. If the node runs in a container, run it inside the container.';
+  }
+
+  @override
+  String errorProjectsMax(String value) {
+    return 'This host has the most projects it can have, $value. Remove one that you no longer use first';
   }
 
   @override

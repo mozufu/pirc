@@ -353,6 +353,10 @@
   },
   "hostWorkOffline": "This machine's Work is offline",
   "hostRowOffline": "Offline",
+  "hostRemovalsWaiting": "{count, plural, one{Waiting for the host to put away 1 removed project} other{Waiting for the host to put away {count} removed projects}}",
+  "@hostRemovalsWaiting": {
+    "placeholders": { "count": { "type": "int" } }
+  },
   "hostDuplicate": "A second machine with this identity was refused. Stop the one you no longer use.",
   "potsCannotReply": "Pots cannot reply right now",
   "hostRunning": "{count, plural, =1{1 session running} other{{count} sessions running}}",
@@ -2111,6 +2115,8 @@
     }
   },
   "projectRemoveBody": "It leaves your lists and its agent tasks pause. Its folder, files and history stay on the host; adding the same folder again brings it back.",
+  "projectRemoveFreesBody": "It leaves your lists, its agent tasks pause, and it no longer takes one of the host's places for projects. Its folder, files and conversations stay on the host; adding the same folder again brings it back.",
+  "projectRemoveWaiting": "Removed. Waiting for the host to free its place.",
   "projectRemoveConfirm": "Remove",
   "projectRemoveOffline": "The host is offline. Connect it so it can confirm the project is idle, then try again.",
   "projectRemoveSwitchTarget": "A conversation is switching to this project. Finish or cancel that switch first.",
@@ -5780,6 +5786,10 @@
         "type": "String"
       }
     }
+  },
+  "errorProjectsMax": "This host has the most projects it can have, {value}. Remove one that you no longer use first",
+  "@errorProjectsMax": {
+    "placeholders": { "value": { "type": "String" } }
   },
   "antigravitySignInAs": "To sign in, run this in a terminal on {node} as the account {account}. If the node runs in a container, run it inside the container.",
   "@antigravitySignInAs": {

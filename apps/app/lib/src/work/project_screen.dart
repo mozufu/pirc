@@ -243,7 +243,10 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       final sure = await showPircConfirmSheet(
         context,
         title: l10n.projectRemoveTitle(workspace?.displayName ?? ''),
-        message: l10n.projectRemoveBody,
+        message:
+            ref.read(knownCapabilitiesProvider)?.freesRemovedProjects ?? false
+            ? l10n.projectRemoveFreesBody
+            : l10n.projectRemoveBody,
         cancelLabel: l10n.cancel,
         confirmLabel: l10n.projectRemoveConfirm,
         danger: true,
@@ -251,13 +254,19 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       if (!sure || !mounted) return;
       setState(() => _failure = null);
       try {
-        await DirectoryApi(
+        final waiting = await DirectoryApi(
           ref.read(apiProvider)!,
         ).removeWorkspace(widget.workspaceId);
         if (!mounted) return;
+        // Its conversations go with it, not under "No project" for a moment.
+        ref.invalidate(sessionsProvider);
         ref.invalidate(workspacesProvider);
         PircHaptics.light(context);
         context.go('/work');
+        if (waiting) {
+          ref.invalidate(nodesProvider);
+          showPircToast(context, l10n.projectRemoveWaiting);
+        }
       } on PircException catch (error) {
         if (!mounted) return;
         final routed = ref.read(connectionProvider.notifier).report(error);
@@ -267,6 +276,16 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         final switching =
             error is ApiError && error.code == 'workspace_switch_target';
         final unknown = error is TransportException;
+        // A whole sentence each: what still runs, or why it stays.
+        final told =
+            error is ApiError &&
+            const {
+              'workspace_conversation_running',
+              'workspace_terminal_running',
+              'workspace_command_running',
+              'workspace_changing',
+              'workspace_configured',
+            }.contains(error.code);
         if (!unknown) PircHaptics.light(context);
         setState(() {
           _failure = (
@@ -276,6 +295,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                 ? l10n.projectRemoveOffline
                 : switching
                 ? l10n.projectRemoveSwitchTarget
+                : told
+                ? error.message
                 : l10n.actionFailed(error.message),
             unknown: unknown,
             retry: () => _remove(workspace),

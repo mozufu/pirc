@@ -1,6 +1,6 @@
 # 31 Removing a workspace frees its place
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -35,3 +35,18 @@ in the app; the app names the setting.
 
 **Done when.** A test for each; [node.md](../../../docs/deploy/node.md) describes removal
 in the app beside the command.
+
+## Comments
+
+1. `POST /api/workspaces/:id/archive` on the Node applies the rules and the list of
+   `pirc-node archive` while it runs. The Node looks and writes under one lock. An agent
+   that only waits for a message is ended first. Recovery and managed workspaces answer
+   `archived: false` and are only hidden, as before.
+2. The Gateway keeps "Waiting for the host" in the `token` of `workspace_removals`, so
+   there is no new database step. A host that returns is asked for everything that waits
+   and for what was removed before this version; a busy one is asked again every 30 s.
+   A removal made while the host was away and that the host refuses for good (a workspace
+   of `PIRC_WORKSPACES`) is undone: the project is listed again.
+3. A conversation in the trash of a removed project can still be removed for good.
+4. A start no longer refuses an archive list because a crash left a run open in an
+   archived workspace; the same start closes that run.
