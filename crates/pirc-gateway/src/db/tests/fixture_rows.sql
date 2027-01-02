@@ -221,3 +221,5 @@ INSERT INTO trash (kind,ref,owner_user,deleted_at,purge_at,state,halts,remove_fo
 VALUES ('pot','trash-ref','trash-owner_user',1,2,'removing',1,1,'user','trash-removed_device','trash-problem');
 INSERT INTO deletion_records (id,owner_user,at,action,kind,ref,actor,device_id)
 VALUES ('deletion_records-id','deletion_records-owner_user',1,'trashed','pot','deletion_records-ref','user','deletion_records-device_id');
+INSERT INTO chat_files (id,owner_user,thread_id,message_id,position,pot_id,name,mime_type,byte_size,sha256,trust,width,height,state,created_at,touched_at)
+VALUES ('chat_files-id','alice','t','m2',1,'p','report.pdf','application/pdf',1,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','external',1,1,'ready',1,1);

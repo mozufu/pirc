@@ -670,30 +670,18 @@ async fn list_messages(
     Ok(axum::Json(json!({ "messages": messages })))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct NewMessage {
-    body: String,
-    #[serde(default)]
-    mentions: Vec<String>,
-    #[serde(default)]
-    all: bool,
-}
-
 async fn post_message(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path(id): Path<String>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
-    let input: NewMessage = body.parse()?;
-    let posted = threads::post_user(
+    let input: threads::UserPost = body.parse()?;
+    let posted = threads::post_user_with(
         &app.db.lock(),
         &identity.user,
         &id,
-        &input.body,
-        input.mentions,
-        input.all,
+        input,
         &app.config.timezone,
     )?;
     for pot in &posted.woken {

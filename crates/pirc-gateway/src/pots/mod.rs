@@ -51,4 +51,4 @@ pub mod work;
 pub use runtime::release_held;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -600,6 +600,7 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::proposals::routes())
         .merge(crate::trash::routes())
         .merge(crate::files::routes())
+        .merge(crate::chat_files::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         // Inside `authenticate`: only a known caller learns of an update.
@@ -700,6 +701,10 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/sessions/{id}/files/content"),
     ("GET", "/api/sessions/{id}/files/download"),
     ("GET", "/api/sessions/{id}/uploads/{upload_id}/content"),
+    ("POST", "/api/threads/{id}/files"),
+    ("PUT", "/api/threads/{id}/files/{file}"),
+    ("DELETE", "/api/threads/{id}/files/{file}"),
+    ("GET", "/api/threads/{id}/files/{file}/content"),
     ("POST", "/api/sessions/{id}/transfers"),
     ("PUT", "/api/sessions/{id}/transfers/{transfer}"),
     ("DELETE", "/api/sessions/{id}/transfers/{transfer}"),

@@ -174,7 +174,7 @@ pub struct Combination {
 ///    - a tool the effect table classes as a reversible effect or as
 ///      irreversible or outbound (for a pot: `bash`, `unsandboxed_bash`,
 ///      `sandbox_allow_domains`, `write`, `edit`, `message_send`,
-///      `work_open`, `work_send`, `calendar`, `schedule`,
+///      `send_file`, `work_open`, `work_send`, `calendar`, `schedule`,
 ///      `handover_propose`, `budget_request`, `web_fetch` and the
 ///      `browser_*` tools that act on a page), or `web_read` (a read of an
 ///      address the pot was not given is an exit). `write` and `edit`
@@ -501,6 +501,7 @@ mod tests {
             ("history_read", legs(false, true, false, false)),
             ("work_status", legs(true, false, false, false)),
             ("message_send", legs(false, false, true, false)),
+            ("send_file", legs(false, false, true, false)),
             ("work_open", legs(false, false, true, false)),
             ("work_send", legs(false, false, true, false)),
             ("handover_propose", legs(false, false, true, false)),

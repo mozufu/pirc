@@ -101,13 +101,14 @@ LABEL org.opencontainers.image.title="pirc-node" \
       org.opencontainers.image.revision="$REVISION"
 # bubblewrap: the agent sandbox. chromium and fonts: the browser tools. The
 # rest is what agents and approved commands use inside the sandbox, which
-# sees this image's /usr read-only. ffmpeg (browser recordings) is left out:
+# sees this image's /usr read-only. poppler-utils: the text and pages of a PDF
+# that someone sends to a pot. ffmpeg (browser recordings) is left out:
 # a recording then fails and says so.
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
       bash bubblewrap ca-certificates chromium curl fonts-liberation fonts-noto-cjk \
-      git git-lfs openssh-client procps tini util-linux; \
+      git git-lfs openssh-client poppler-utils procps tini util-linux; \
     rm -rf /var/lib/apt/lists/*; \
     useradd --uid 10001 --user-group --home-dir /var/lib/pirc/chat --no-create-home \
       --shell /bin/bash pirc; \

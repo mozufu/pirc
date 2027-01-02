@@ -27,7 +27,7 @@ mod tool_gate;
 mod trash;
 mod trust;
 
-pub(super) fn input(name: &str) -> PotInput {
+pub(crate) fn input(name: &str) -> PotInput {
     serde_json::from_value(json!({
         "profile": { "name": name, "avatarColor": 2, "personality": "Calm and exact." },
         "work": { "intro": "Tests things", "description": "Runs the nightly checks.",
@@ -46,7 +46,11 @@ pub(super) fn input(name: &str) -> PotInput {
     .unwrap()
 }
 
-pub(super) fn db_setup(conn: &rusqlite::Connection) {
+pub(crate) fn new_pot(conn: &mut rusqlite::Connection, name: &str) -> String {
+    create(conn, "alice", input(name)).unwrap().id
+}
+
+pub(crate) fn db_setup(conn: &rusqlite::Connection) {
     conn.sync_remote_workspaces(
         "node",
         &[(
@@ -435,6 +439,8 @@ mod budget {
             sender_trust: None,
             wake_id: None,
             handovers: vec![],
+            files: vec![],
+            only_files: false,
         };
         let card = message(&direct.id, "system");
         let handover = super::super::notify::handover(&conn, &pot.id, &card);
@@ -2503,9 +2509,11 @@ fn the_pots_context_budget_uses_the_gateways_windows() {
 
 mod runtime {
     use super::super::runtime::{self, NewWake, Source};
+    use super::super::{ops, threads};
     use crate::db::Store;
     use crate::nodes::ConnectedNode;
     use crate::util::now_ms;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     use pirc_protocol::{HttpMethod, ModeId, NodeHttpRequest, NodeHttpResponse};
     use serde_json::{Value, json};
     use std::sync::{Arc, Mutex};
@@ -2527,6 +2535,12 @@ mod runtime {
         /// The session is too large for one frame: only a chunked read of its
         /// snapshot is answered.
         large: Mutex<bool>,
+        /// A host before the files of Chat.
+        takes_no_files: Mutex<bool>,
+        /// The files that arrived: what was said of each, and its content.
+        files: Mutex<Vec<(Value, Vec<u8>)>>,
+        /// What the pot hands over.
+        gives: Mutex<Vec<u8>>,
     }
 
     fn chat_node() -> ConnectedNode {
@@ -2561,6 +2575,41 @@ mod runtime {
                 ok(201, json!({ "session": { "id": "remote-pot" } }))
             }
             (HttpMethod::Patch, "/api/sessions/remote-pot") => ok(200, json!({})),
+            (HttpMethod::Post, "/api/sessions/remote-pot/transfers") => {
+                if *fake.takes_no_files.lock().unwrap() {
+                    return ok(404, json!({}));
+                }
+                fake.files
+                    .lock()
+                    .unwrap()
+                    .push((request.payload.clone().unwrap(), Vec::new()));
+                ok(200, json!({ "transfer": { "received": 0 } }))
+            }
+            (HttpMethod::Put, url) if url.contains("/transfers/") => {
+                let mut files = fake.files.lock().unwrap();
+                let at = files.len();
+                let (about, content) = files.last_mut().unwrap();
+                content.extend(
+                    STANDARD
+                        .decode(request.body_base64.as_ref().unwrap())
+                        .unwrap(),
+                );
+                let mut transfer = json!({ "received": content.len() });
+                if about["byteSize"] == content.len() {
+                    transfer["upload"] = json!({ "id": format!("upload_{at}") });
+                }
+                ok(200, json!({ "transfer": transfer }))
+            }
+            (HttpMethod::Get, url) if url.contains("/uploads/") => {
+                let gives = fake.gives.lock().unwrap();
+                let from: usize = url.split_once("offset=").unwrap().1.parse().unwrap();
+                let to = (from + pirc_protocol::FILE_PIECE_BYTES).min(gives.len());
+                ok(
+                    200,
+                    json!({ "name": "x", "size": gives.len(), "version": "v",
+                        "offset": from, "dataBase64": STANDARD.encode(&gives[from..to]) }),
+                )
+            }
             (HttpMethod::Delete, "/api/sessions/remote-pot") => NodeHttpResponse {
                 status: 204,
                 body: None,
@@ -2629,6 +2678,9 @@ mod runtime {
             delivered: Mutex::new(None),
             holds: Mutex::new(true),
             large: Mutex::new(false),
+            takes_no_files: Mutex::new(false),
+            files: Mutex::default(),
+            gives: Mutex::default(),
         });
         let handler = fake.clone();
         app.nodes.set_test_node(chat_node(), move |request| {
@@ -2662,6 +2714,136 @@ mod runtime {
             },
         )
         .unwrap()
+    }
+
+    /// The pot's direct conversation with a message that has `files`.
+    async fn message_with_files(app: &crate::app::AppState, pot: &str, files: &[(&str, &[u8])]) {
+        let thread = threads::direct(&app.db.lock(), "alice", pot).unwrap().id;
+        let mut ids = Vec::new();
+        for (at, (name, content)) in files.iter().enumerate() {
+            let id = format!("chat-file-{at}");
+            crate::chat_files::tests::sent(app, &thread, &id, name, content).await;
+            ids.push(id);
+        }
+        let body = json!({ "body": "Look", "fileIds": ids });
+        let (status, answer) = crate::chat_files::tests::posted(app, &thread, body).await;
+        assert_eq!(status, 201, "{answer}");
+    }
+
+    async fn delivered(app: &crate::app::AppState, fake: &Fake, pot: &str) -> Value {
+        for _ in 0..50 {
+            runtime::check(app, "alice", pot).await.unwrap();
+            if let Some(message) = fake.delivered.lock().unwrap().clone() {
+                return message;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("nothing was delivered");
+    }
+
+    #[tokio::test]
+    async fn the_files_of_a_message_reach_the_pot_before_it() {
+        let (app, _dir, fake, pot) = setup();
+        let report = vec![7; pirc_protocol::FILE_PIECE_BYTES + 3];
+        message_with_files(&app, &pot, &[("r.pdf", &report), ("p.png", b"png")]).await;
+        let message = delivered(&app, &fake, &pot).await;
+        assert_eq!(message["uploadIds"], json!(["upload_1", "upload_2"]));
+        let content = message["content"].as_str().unwrap();
+        assert!(
+            content.contains("Look")
+                && content.contains("- r.pdf (application/pdf, 1048579 bytes)"),
+            "{content}"
+        );
+        let files = fake.files.lock().unwrap();
+        assert_eq!(files[0].1, report);
+        assert_eq!(files[1].0["transferId"], "chat-file-1");
+    }
+
+    #[tokio::test]
+    async fn a_host_that_takes_no_files_still_gets_the_message() {
+        let (app, _dir, fake, pot) = setup();
+        *fake.takes_no_files.lock().unwrap() = true;
+        message_with_files(&app, &pot, &[("r.pdf", b"report")]).await;
+        let message = delivered(&app, &fake, &pot).await;
+        assert!(message.get("uploadIds").is_none(), "{message}");
+        let content = message["content"].as_str().unwrap();
+        assert!(
+            content.contains("The files could not be brought to you"),
+            "{content}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pot_hands_a_file_over_with_its_message() {
+        let (app, _dir, fake, pot) = setup();
+        message_with_files(&app, &pot, &[]).await;
+        delivered(&app, &fake, &pot).await;
+        let thread = threads::direct(&app.db.lock(), "alice", &pot).unwrap().id;
+        let report = vec![9; pirc_protocol::FILE_PIECE_BYTES * 2 + 5];
+        *fake.gives.lock().unwrap() = report.clone();
+        let context = {
+            let conn = app.db.lock();
+            let session = super::read(&conn, "alice", &pot).unwrap().session_id;
+            let mut mode = pirc_protocol::mode::default_work();
+            mode.pot = true;
+            crate::agent_ops::OpContext {
+                session: conn.get_session(&session.unwrap()).unwrap(),
+                workspace: conn.get_workspace("chat:pots").unwrap(),
+                mode,
+                user: "alice".to_owned(),
+            }
+        };
+        let args = |upload: &str, sha256: &str| {
+            json!({ "file": { "uploadId": upload, "name": "out.pdf", "sha256": sha256,
+                "mimeType": "application/pdf", "byteSize": report.len() } })
+        };
+        let run = async |args: Value| {
+            let op = ops::parse_op("pot.file.send", &args).unwrap().unwrap();
+            ops::run_op(&app, &context, op).await
+        };
+        let sha256 = crate::util::sha256_hex(&report);
+        let sent = run(args("upload_aaaa", &sha256)).await.unwrap();
+        // Without a target: where the pot was woken from.
+        assert_eq!(sent["message"]["threadId"], thread.as_str());
+        assert_eq!(sent["message"]["files"][0]["name"], "out.pdf");
+        assert_eq!(sent["message"]["onlyFiles"], true);
+        let id = sent["message"]["files"][0]["id"].as_str().unwrap();
+        // What the pot does to its file afterwards changes nothing.
+        *fake.gives.lock().unwrap() = Vec::new();
+        let path = format!("/api/threads/{thread}/files/{id}/content");
+        let (status, _, body) =
+            crate::test_support::raw(&app, "GET", &path, "alice", &[], Vec::new()).await;
+        assert_eq!((status, body.unwrap().to_vec()), (200, report.clone()));
+
+        // Content other than announced is not kept, and no message shows it.
+        *fake.gives.lock().unwrap() = vec![1; report.len()];
+        let before = threads::messages(&app.db.lock(), "alice", &thread, None)
+            .unwrap()
+            .len();
+        assert!(run(args("upload_bbbb", &sha256)).await.is_err());
+        // Nor is a file for a conversation the pot is not in.
+        *fake.gives.lock().unwrap() = report.clone();
+        let other = {
+            let mut conn = app.db.lock();
+            let mut input = super::input("Other");
+            input.permissions.work_locations.clear();
+            input.models.work_models.clear();
+            input.permissions.reach = super::Reach::Observe;
+            let other = super::create(&mut conn, "alice", input).unwrap();
+            threads::direct(&conn, "alice", &other.id).unwrap().id
+        };
+        let mut elsewhere = args("upload_cccc", &sha256);
+        elsewhere["threadId"] = json!(other);
+        assert_eq!(run(elsewhere).await.unwrap_err().code, "not_a_member");
+        let conn = app.db.lock();
+        let after = threads::messages(&conn, "alice", &thread, None)
+            .unwrap()
+            .len();
+        assert_eq!(before, after);
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM chat_files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
     }
 
     /// While an update drains, a wake stays queued, nothing reaches the

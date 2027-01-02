@@ -87,6 +87,20 @@ else
   docker logs "$run_id-gateway" 2>&1 | tail -n 20
 fi
 
+# A PDF that someone sends to a pot: the program that reads it is there.
+text=$(printf '%s\n' '%PDF-1.4' \
+  '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj' \
+  '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj' \
+  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj' \
+  '4 0 obj<</Length 41>>stream' 'BT /F 18 Tf 20 100 Td (PDF text) Tj ET   ' 'endstream endobj' \
+  '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj' \
+  'trailer<</Root 1 0 R>>' '%%EOF' \
+  | docker run --rm -i --entrypoint sh "$node" -c 'cat > /tmp/a.pdf && pdftotext /tmp/a.pdf -' 2> /dev/null || true)
+case $text in
+  *'PDF text'*) pass "the node image reads the text of a PDF" ;;
+  *) fail "the node image does not read the text of a PDF: $text" ;;
+esac
+
 # -- chat node ------------------------------------------------------------------
 curl -fsSL --retry 4 --retry-connrefused --retry-max-time 90 "$profile_url" -o "$work/default.json"
 python3 -I "$here/seccomp.py" "$work/default.json" "$work/narrow.json" "${narrow[@]}"

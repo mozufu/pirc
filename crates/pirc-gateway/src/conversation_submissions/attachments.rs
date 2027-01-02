@@ -44,7 +44,7 @@ fn conflict() -> ApiError {
 fn root(app: &AppState) -> PathBuf {
     app.config.state_dir.join("submission-staging")
 }
-fn private_directory(path: &FsPath, create: bool) -> ApiResult<bool> {
+pub(crate) fn private_directory(path: &FsPath, create: bool) -> ApiResult<bool> {
     if create {
         match DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {
@@ -120,7 +120,7 @@ pub(super) fn verify(path: &FsPath, attachment: &Attachment) -> ApiResult<Vec<u8
     Ok(head)
 }
 /// The length, SHA-256 and first bytes of `file`.
-fn digest_of(mut file: File) -> std::io::Result<(u64, String, Vec<u8>)> {
+pub(crate) fn digest_of(mut file: File) -> std::io::Result<(u64, String, Vec<u8>)> {
     use sha2::{Digest as _, Sha256};
     let mut hasher = Sha256::new();
     let mut length = 0;
@@ -431,7 +431,7 @@ pub(super) fn stage_piece(
     receipt(app, owner, operation, attachment, &item, written)
         .map(|row| Staged::Whole(Box::new(row)))
 }
-fn written_error(error: &std::io::Error) -> ApiError {
+pub(crate) fn written_error(error: &std::io::Error) -> ApiError {
     match error.kind() {
         std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => ApiError::new(
             507,

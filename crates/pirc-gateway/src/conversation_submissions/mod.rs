@@ -2,7 +2,7 @@
 //! publishes one pending session; Node journal admission/execution remain distinct.
 //! Client activation stays gated until durable client recovery is integrated.
 pub(crate) mod acceptance;
-mod attachments;
+pub(crate) mod attachments;
 mod cancellation;
 /// Days a staged attachment of an unaccepted submission is kept.
 pub const ATTACHMENT_RETENTION_DAYS: u32 = 7;

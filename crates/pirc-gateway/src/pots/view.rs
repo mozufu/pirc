@@ -61,6 +61,7 @@ pub fn view(conn: &Connection, owner: &str, pot_id: &str, before: Option<&str>) 
     let (at, rowid) = cursor.unwrap_or((i64::MAX, i64::MAX));
     let mut sent = threads::sent_by(conn, owner, pot_id, (at, rowid), PAGE + 1)?;
     threads::attach_handovers(conn, owner, &mut sent)?;
+    threads::attach_files(conn, &mut sent)?;
     let next_before = if sent.len() > PAGE as usize {
         sent.truncate(PAGE as usize);
         sent.last().map(|m| m.id.clone())

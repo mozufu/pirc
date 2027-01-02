@@ -12,6 +12,7 @@ mod auth;
 mod backends;
 mod calendar;
 mod capabilities;
+mod chat_files;
 mod checkpoints;
 mod claude_code;
 mod clients;

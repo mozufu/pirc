@@ -36,10 +36,10 @@ Releases list images from `v0.11.0-dev.2` on, and the Web app's image, which the
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y git bubblewrap ffmpeg curl ca-certificates openssl nginx
+sudo apt-get install -y git bubblewrap ffmpeg poppler-utils curl ca-certificates openssl nginx
 ```
 
-`ffmpeg` is optional (browser recordings). Install Chromium or Chrome for the agents' browser tools and `web_read`:
+`ffmpeg` (browser recordings) and `poppler-utils` (agents read PDF files with it) are optional. Install Chromium or Chrome for the agents' browser tools and `web_read`:
 
 - **Debian 12**: `sudo apt-get install -y chromium`.
 - **Ubuntu 24.04**: Ubuntu's package archive has no Chromium `.deb`; `chromium-browser` is a snap stub. Install the Google Chrome `.deb` (x86_64) or another Chromium you maintain yourself, not the snap:

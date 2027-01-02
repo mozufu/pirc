@@ -125,6 +125,12 @@ pub struct Message {
     /// source counts, so a message is never given one by guesswork.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub handovers: Vec<super::handover::Summary>,
+    /// The files that came with it, in order (chat_files.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::chat_files::ChatFile>,
+    /// The body only names the files: the user wrote nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_files: bool,
 }
 
 /// What a card points at. The item's own route has its current state.
@@ -205,7 +211,7 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
 /// author pot last.
 fn message_columns() -> String {
     format!(
-        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{},wake_id,{}",
+        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{},wake_id,{},only_files",
         appearance::retained_json("pot_id", "messages.author_id"),
         cut_column()
     )
@@ -628,6 +634,8 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
         wake_id: row.get(13)?,
         cut: row.get(14)?,
         handovers: Vec::new(),
+        files: Vec::new(),
+        only_files: row.get(15)?,
     })
 }
 
@@ -874,6 +882,7 @@ pub fn messages(
         .collect::<Result<_, _>>()?;
     page.reverse();
     attach_handovers(conn, owner, &mut page)?;
+    attach_files(conn, &mut page)?;
     Ok(page)
 }
 
@@ -913,6 +922,16 @@ pub(super) fn attach_handovers(
     let mut found = super::handover::applied_from_messages(conn, owner, &ids)?;
     for message in messages {
         message.handovers = found.remove(&message.id).unwrap_or_default();
+    }
+    Ok(())
+}
+
+/// Give each message its files, in one query.
+pub(super) fn attach_files(conn: &Connection, messages: &mut [Message]) -> ApiResult<()> {
+    let ids: Vec<&str> = messages.iter().map(|m| m.id.as_str()).collect();
+    let mut found = crate::chat_files::of_messages(conn, &ids)?;
+    for message in messages {
+        message.files = found.remove(&message.id).unwrap_or_default();
     }
     Ok(())
 }
@@ -1009,11 +1028,13 @@ fn append(
 
 /// One message by id (callers have checked the owner).
 pub fn message(conn: &Connection, id: &str) -> ApiResult<Message> {
-    Ok(conn.query_row(
+    let mut message = conn.query_row(
         &format!("SELECT {} FROM messages WHERE id=?1", message_columns()),
         [id],
         message_row,
-    )?)
+    )?;
+    attach_files(conn, std::slice::from_mut(&mut message))?;
+    Ok(message)
 }
 
 /// Say which reply (wake round) a pot's message belongs to.
@@ -1127,6 +1148,7 @@ pub fn message_urls(body: &str) -> Vec<String> {
     urls
 }
 
+#[cfg(test)]
 /// The user posts in a thread. A user message starts a causal root that every
 /// wake it causes, and everything those wakes cause, inherits.
 pub fn post_user(
@@ -1138,22 +1160,46 @@ pub fn post_user(
     all: bool,
     zone: &str,
 ) -> ApiResult<Posted> {
-    // The message and the wakes it causes are saved together.
-    crate::db::atomic(conn, |conn| {
-        save_user_post(conn, owner, thread_id, body, mentions, all, zone)
-    })
+    let post = UserPost {
+        body: body.to_owned(),
+        mentions,
+        all,
+        file_ids: Vec::new(),
+    };
+    post_user_with(conn, owner, thread_id, post, zone)
 }
 
-fn save_user_post(
+/// What the user sends.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserPost {
+    /// May be empty with files.
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub mentions: Vec<String>,
+    #[serde(default)]
+    pub all: bool,
+    /// Files sent to this thread before (chat_files.rs).
+    #[serde(default)]
+    pub file_ids: Vec<String>,
+}
+
+pub fn post_user_with(
     conn: &Connection,
     owner: &str,
     thread_id: &str,
-    body: &str,
-    mentions: Vec<String>,
-    all: bool,
+    post: UserPost,
     zone: &str,
 ) -> ApiResult<Posted> {
-    let thread = get(conn, owner, thread_id)?;
+    // The message, its files and the wakes it causes are saved together.
+    crate::db::atomic(conn, |conn| {
+        save_user_post(conn, owner, thread_id, post, zone)
+    })
+}
+
+/// Whether the user can send into the thread.
+pub fn require_post(thread: &Thread) -> ApiResult<()> {
     if thread.kind == "pot_dm" {
         return Err(ApiError::new(
             403,
@@ -1173,23 +1219,58 @@ fn save_user_post(
             format!("{name} was deleted; the message was not sent"),
         ));
     }
+    Ok(())
+}
+
+fn save_user_post(
+    conn: &Connection,
+    owner: &str,
+    thread_id: &str,
+    post: UserPost,
+    zone: &str,
+) -> ApiResult<Posted> {
+    let thread = get(conn, owner, thread_id)?;
+    require_post(&thread)?;
+    let UserPost {
+        mut body,
+        mentions,
+        all,
+        file_ids,
+    } = post;
+    if file_ids.len() > crate::chat_files::MAX_FILES {
+        return Err(invalid("A message has at most 16 files"));
+    }
+    let only_files = body.trim().is_empty() && !file_ids.is_empty();
+    if only_files {
+        body = crate::chat_files::names(conn, owner, &file_ids)?.join(", ");
+    }
     if all && thread.kind != "group" {
         return Err(invalid("@all is for groups"));
     }
     if mentions.iter().any(|m| !thread.pots.contains(m)) {
         return Err(invalid("Mentions must be members of the thread"));
     }
-    let message = append(
+    let mut message = append(
         conn,
         &thread,
         &Author::User,
-        body,
+        &body,
         &mentions,
         all,
         None,
         None,
         None,
     )?;
+    let trust = crate::chat_files::attach(conn, owner, &thread.id, &message.id, &file_ids)?;
+    if only_files {
+        conn.execute(
+            "UPDATE messages SET only_files=1 WHERE id=?1",
+            [&message.id],
+        )?;
+    }
+    if !file_ids.is_empty() {
+        message = self::message(conn, &message.id)?;
+    }
     let mut woken = addressees(&thread, &Author::User, &mentions, all);
     // An archived pot is not woken; the sender is told.
     let mut refused = Vec::new();
@@ -1236,7 +1317,19 @@ fn save_user_post(
             super::store::UrlSource::User,
         )?;
     }
-    let text = wake_text(conn, owner, &thread, &Author::User, &message.body);
+    let files = crate::chat_files::described(&message.files);
+    let said = if only_files {
+        "(no text, only files)"
+    } else {
+        message.body.as_str()
+    };
+    let text = wake_text(
+        conn,
+        owner,
+        &thread,
+        &Author::User,
+        &format!("{said}{files}"),
+    );
     let source = if thread.kind == "group" {
         Source::Group
     } else {
@@ -1262,8 +1355,9 @@ fn save_user_post(
                 purpose: purpose.clone(),
                 content: &text,
                 details: json!({ "threadId": thread.id, "messageId": message.id }),
-                // The user's own text.
-                trust: super::trust::Trust::Clean,
+                // The user's own text, and files that may have come from
+                // outside.
+                trust,
             },
         )?;
     }
@@ -1308,6 +1402,9 @@ pub fn take_back(
                 "The message is no longer waiting",
             ));
         }
+        // With the message gone its files wait again: the draft it goes back
+        // to has them.
+        crate::chat_files::touch(conn, message_id)?;
         let removed = conn.execute(
             "DELETE FROM messages WHERE id=?1 AND NOT EXISTS(
                SELECT 1 FROM pot_wakes WHERE thread_id=?2
@@ -1342,6 +1439,21 @@ pub fn attempt_post(
     target: Target,
     body: &str,
     mentions: Vec<String>,
+    call: &super::gate::Call,
+) -> ApiResult<Attempted> {
+    attempt_post_with(conn, owner, from, target, body, mentions, None, call)
+}
+
+/// As [`attempt_post`], with a file the pot hands over (chat_files.rs).
+#[allow(clippy::too_many_arguments)]
+pub fn attempt_post_with(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    target: Target,
+    body: &str,
+    mentions: Vec<String>,
+    file: Option<&PotFile>,
     call: &super::gate::Call,
 ) -> ApiResult<Attempted> {
     use pirc_protocol::effect::EffectClass;
@@ -1394,7 +1506,7 @@ pub fn attempt_post(
         (Target::Thread(_), None, _) => None,
     };
     let Some((effect, class, target_name)) = decided else {
-        return post_pot(conn, owner, from, target, body, mentions, None)
+        return post_pot_with(conn, owner, from, target, body, mentions, file)
             .map(|posted| Attempted::Posted(Box::new(posted)));
     };
     // What the post itself would refuse is refused first, so a message
@@ -1420,7 +1532,7 @@ pub fn attempt_post(
     };
     // The approval or grant the decision uses is spent only with the post.
     match effects::admit_attempt(conn, owner, from, &effect, &attempt, |conn, _| {
-        post_pot(conn, owner, from, target, body, mentions, None)
+        post_pot_with(conn, owner, from, target, body, mentions, file)
     })? {
         effects::Admitted::Done(posted) => Ok(Attempted::Posted(Box::new(posted))),
         effects::Admitted::Refused(error) => Err(error),
@@ -1447,6 +1559,7 @@ fn reports_to(conn: &Connection, wake_id: &str, to: &str) -> ApiResult<bool> {
 /// allow; a pot can never address everyone. The message inherits the root and
 /// depth+1 of the wake the pot is handling; every message it causes does too.
 /// Callers hold the Gateway database lock across the checks and writes.
+#[cfg(test)]
 pub fn post_pot(
     conn: &Connection,
     owner: &str,
@@ -1455,6 +1568,42 @@ pub fn post_pot(
     body: &str,
     mentions: Vec<String>,
     causal_root: Option<&str>,
+) -> ApiResult<Posted> {
+    save_pot_post(conn, owner, from, target, body, mentions, causal_root, None)
+}
+
+/// A file a pot hands over, fetched already.
+pub struct PotFile {
+    pub id: String,
+    /// The pot wrote nothing: the body names the file.
+    pub only: bool,
+}
+
+/// The message and its file are saved together.
+fn post_pot_with(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    target: Target,
+    body: &str,
+    mentions: Vec<String>,
+    file: Option<&PotFile>,
+) -> ApiResult<Posted> {
+    crate::db::atomic(conn, |conn| {
+        save_pot_post(conn, owner, from, target, body, mentions, None, file)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn save_pot_post(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    target: Target,
+    body: &str,
+    mentions: Vec<String>,
+    causal_root: Option<&str>,
+    file: Option<&PotFile>,
 ) -> ApiResult<Posted> {
     let handling = super::roots::handling(conn, owner, from)?;
     let root = causal_root
@@ -1542,6 +1691,19 @@ pub fn post_pot(
             link_wake(conn, message, wake_id)?
         }
         _ => message,
+    };
+    let message = match file {
+        None => message,
+        Some(file) => {
+            crate::chat_files::attach_of_pot(conn, owner, &thread.id, &message.id, &file.id)?;
+            if file.only {
+                conn.execute(
+                    "UPDATE messages SET only_files=1 WHERE id=?1",
+                    [&message.id],
+                )?;
+            }
+            self::message(conn, &message.id)?
+        }
     };
     // A message the user reads is progress; a pot DM is part of a possible
     // no-progress exchange and counts as a message.

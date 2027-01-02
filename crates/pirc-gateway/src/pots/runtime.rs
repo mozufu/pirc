@@ -859,7 +859,10 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         message["model"] = json!({ "provider": model.provider, "id": model.model });
         message["thinking"] = json!(thinking);
     }
-    let sent = super::delivery::send(app, &session, owner, message).await;
+    let sent = match bring_files(app, &session, owner, &mut message).await {
+        Ok(()) => super::delivery::send(app, &session, owner, message).await,
+        Err(held) => held,
+    };
     if matches!(sent, Sent::Gone(_)) {
         // The next attempt makes a new session.
         forget_session(app, owner, pot_id, &session.id)?;
@@ -924,6 +927,37 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         kick(app, owner, pot_id);
     }
     Ok(())
+}
+
+/// The files of the message a wake is about go to the pot's folder first. A
+/// pot whose host cannot take them still gets the message, with the reason.
+async fn bring_files(
+    app: &AppState,
+    session: &Session,
+    owner: &str,
+    message: &mut Value,
+) -> Result<(), Sent> {
+    use crate::chat_files::Handed;
+    let Some(id) = message["details"]["messageId"].as_str().map(str::to_owned) else {
+        return Ok(());
+    };
+    match crate::chat_files::hand_over(app, session, owner, &id).await {
+        Handed::Uploads(uploads) if uploads.is_empty() => Ok(()),
+        Handed::Uploads(uploads) => {
+            message["uploadIds"] = json!(uploads);
+            Ok(())
+        }
+        Handed::Without(reason) => {
+            let content = message["content"].as_str().unwrap_or_default();
+            message["content"] = json!(format!(
+                "{content}\n\nThe files could not be brought to you: {reason}. \
+                 Tell the user if you need them."
+            ));
+            Ok(())
+        }
+        Handed::Offline(reason) => Err(Sent::Offline(reason)),
+        Handed::Failed(reason) => Err(Sent::Refused(reason)),
+    }
 }
 
 /// The push for a pot's reply: only a pot's message in a thread the user
@@ -1167,8 +1201,12 @@ async fn join(
     let Some((id, content, details)) = claimed else {
         return Ok(());
     };
-    let message = json!({ "customType": "pot-wake", "content": content, "details": details });
-    match super::delivery::send(app, session, owner, message).await {
+    let mut message = json!({ "customType": "pot-wake", "content": content, "details": details });
+    let sent = match bring_files(app, session, owner, &mut message).await {
+        Ok(()) => super::delivery::send(app, session, owner, message).await,
+        Err(held) => held,
+    };
+    match sent {
         // Whether an uncertain one arrived shows in the session.
         Sent::Delivered | Sent::Uncertain(_) => {}
         Sent::Refused(_) => part_again(&app.db.lock(), &id, true)?,

@@ -50,14 +50,34 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/api/sessions/{id}/archives/{archive}/content", get(zip))
 }
 
+/// An upload of the session on its host.
+pub(crate) fn host_upload(
+    app: &AppState,
+    identity: Identity,
+    session: &str,
+    upload: &str,
+) -> ApiResult<HostFile> {
+    let rest = format!("/uploads/{}/content", segment(upload)?);
+    HostFile::of(app, identity, session, rest, Vec::new())
+}
+
 /// The routes that take a piece of a file, whatever one request may upload.
 pub fn takes_piece(path: &str) -> bool {
+    if path.starts_with("/api/threads/") && path.contains("/files/") {
+        return true;
+    }
     (path.starts_with("/api/sessions/") && path.contains("/transfers/"))
         || (path.starts_with("/api/conversation-submissions/") && path.contains("/attachments/"))
 }
 
 /// Whether the path is one of a file to save, which a browser asks for itself.
 pub fn saves(path: &str) -> bool {
+    if path
+        .strip_prefix("/api/threads/")
+        .is_some_and(|rest| rest.contains("/files/") && rest.ends_with("/content"))
+    {
+        return true;
+    }
     path.strip_prefix("/api/sessions/")
         .and_then(|rest| rest.split_once('/'))
         .is_some_and(|(_, rest)| {
@@ -271,8 +291,8 @@ async fn file(
         _ => return Err(ApiError::invalid_input().into()),
     };
     let query = vec![("path", path)];
-    let source = Source::of(&app, identity, &session, "/files/download".into(), query)?;
-    download(source, &headers).await
+    let source = HostFile::of(&app, identity, &session, "/files/download".into(), query)?;
+    download(Source::Host(Box::new(source)), &headers).await
 }
 
 async fn upload(
@@ -281,9 +301,8 @@ async fn upload(
     Path((session, upload)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Handled {
-    let rest = format!("/uploads/{}/content", segment(&upload)?);
-    let source = Source::of(&app, identity, &session, rest, Vec::new())?;
-    download(source, &headers).await
+    let source = host_upload(&app, identity, &session, &upload)?;
+    download(Source::Host(Box::new(source)), &headers).await
 }
 
 async fn zip(
@@ -293,12 +312,62 @@ async fn zip(
     headers: HeaderMap,
 ) -> Handled {
     let rest = format!("/archives/{}/content", segment(&archive)?);
-    let source = Source::of(&app, identity, &session, rest, Vec::new())?;
-    download(source, &headers).await
+    let source = HostFile::of(&app, identity, &session, rest, Vec::new())?;
+    download(Source::Host(Box::new(source)), &headers).await
 }
 
-/// A file on a node, read a piece at a time.
-struct Source {
+/// A file to save, read a piece at a time.
+pub(crate) enum Source {
+    Host(Box<HostFile>),
+    Kept(Kept),
+}
+
+impl Source {
+    async fn read(&self, offset: u64, version: Option<&str>) -> Result<Piece, Fail> {
+        match self {
+            Self::Host(file) => file.read(offset, version).await,
+            Self::Kept(file) => Ok(file.read(offset).await?),
+        }
+    }
+}
+
+/// A file this Gateway keeps.
+#[derive(Clone)]
+pub(crate) struct Kept {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub size: u64,
+    pub version: String,
+}
+
+impl Kept {
+    async fn read(&self, offset: u64) -> ApiResult<Piece> {
+        let file = self.clone();
+        let bytes = tokio::task::spawn_blocking(move || piece_at(&file.path, offset))
+            .await
+            .map_err(|_| ApiError::internal())?
+            .map_err(|_| ApiError::not_found("File not found"))?;
+        Ok(Piece {
+            name: self.name.clone(),
+            size: self.size,
+            version: self.version.clone(),
+            bytes,
+        })
+    }
+}
+
+/// The piece of the file at `path` that starts at `offset`.
+pub(crate) fn piece_at(path: &std::path::Path, offset: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.take(FILE_PIECE_BYTES as u64).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A file on a node.
+pub(crate) struct HostFile {
     app: AppState,
     identity: Identity,
     claimed: Claimed,
@@ -306,14 +375,14 @@ struct Source {
     query: Vec<(&'static str, String)>,
 }
 
-struct Piece {
-    name: String,
-    size: u64,
-    version: String,
-    bytes: Vec<u8>,
+pub(crate) struct Piece {
+    pub name: String,
+    pub size: u64,
+    pub version: String,
+    pub bytes: Vec<u8>,
 }
 
-impl Source {
+impl HostFile {
     fn of(
         app: &AppState,
         identity: Identity,
@@ -342,7 +411,7 @@ impl Source {
         node_url(&self.claimed, &format!("{}?{}", self.rest, query.finish()))
     }
 
-    async fn read(&self, offset: u64, version: Option<&str>) -> Result<Piece, Fail> {
+    pub(crate) async fn read(&self, offset: u64, version: Option<&str>) -> Result<Piece, Fail> {
         let response = self
             .app
             .relay(
@@ -423,7 +492,7 @@ fn value(text: &str) -> ApiResult<header::HeaderValue> {
     header::HeaderValue::from_str(text).map_err(|_| ApiError::internal())
 }
 
-async fn download(source: Source, headers: &HeaderMap) -> Handled {
+pub(crate) async fn download(source: Source, headers: &HeaderMap) -> Handled {
     let mut range = range(headers);
     let mut first = source.read(range.map_or(0, |(from, _)| from), None).await?;
     let etag = format!("\"{}\"", first.version);

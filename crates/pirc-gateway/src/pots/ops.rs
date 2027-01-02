@@ -27,6 +27,7 @@ use crate::error::{ApiError, ApiResult};
 pub enum Op {
     Context,
     Send(Send),
+    FileSend(Box<FileSend>),
     WorkOpen(super::work::Open),
     WorkSend(WorkSend),
     WorkStatus(WorkStatus),
@@ -95,6 +96,19 @@ pub struct Send {
     body: String,
     #[serde(default)]
     mentions: Vec<String>,
+}
+
+/// A file the pot hands over, as its host describes it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileSend {
+    /// Another pot, a thread this pot belongs to, or neither: where it was
+    /// woken from.
+    to_pot: Option<String>,
+    thread_id: Option<String>,
+    #[serde(default)]
+    text: String,
+    file: crate::chat_files::Offered,
 }
 
 #[derive(serde::Deserialize)]
@@ -171,6 +185,13 @@ fn parse_args(op: &str, args: &Value) -> Option<Result<Op, ()>> {
             args.as_object()
                 .filter(|a| a.is_empty())
                 .map(|_| Op::Context)
+                .ok_or(()),
+        ),
+        "pot.file.send" => Some(
+            serde_json::from_value::<FileSend>(args.clone())
+                .ok()
+                .filter(|send| send.to_pot.is_none() || send.thread_id.is_none())
+                .map(|send| Op::FileSend(Box::new(send)))
                 .ok_or(()),
         ),
         "pot.message.send" => Some(
@@ -573,6 +594,119 @@ pub fn admit_feature_op<T>(
     }
 }
 
+/// Wake whom a pot's message wakes, and the answer the pot gets.
+fn sent(app: &AppState, owner: &str, posted: &super::threads::Posted) -> Value {
+    for pot in &posted.woken {
+        super::runtime::kick(app, owner, pot);
+    }
+    if !posted.woken.is_empty() {
+        app.thread_replies_changed(owner, &posted.message.thread_id);
+    }
+    app.threads_changed(owner);
+    app.activity_changed(owner);
+    app.causal_roots_changed(owner);
+    json!({
+        "message": posted.message,
+        "woken": posted.woken,
+        "refused": posted.refused,
+    })
+}
+
+/// A pot hands a file over (P91): its content comes here first, so that the
+/// message never shows a file that is not there. `{"state": "fetching"}`:
+/// the host is to ask again.
+async fn send_file(
+    app: &AppState,
+    context: &OpContext,
+    send: FileSend,
+    call: &Call,
+) -> ApiResult<Value> {
+    use super::threads::{Attempted, PotFile, Target};
+    let owner = context.user.as_str();
+    let (pot, trust, thread) = {
+        let conn = app.db.lock();
+        let pot = pot_of_session(&conn, owner, &context.session.id)?;
+        let thread = match (&send.to_pot, send.thread_id) {
+            (Some(_), _) => None,
+            (None, Some(thread)) => Some(thread),
+            (None, None) => Some(
+                super::roots::handling(&conn, owner, &pot.id)?
+                    .thread_id
+                    .ok_or_else(|| {
+                        ApiError::new(
+                            400,
+                            "no_thread",
+                            "You were not woken from a conversation: give threadId or toPot",
+                        )
+                    })?,
+            ),
+        };
+        if let Some(thread) = &thread
+            && !super::threads::get(&conn, owner, thread)?
+                .pots
+                .contains(&pot.id)
+        {
+            return Err(ApiError::new(
+                403,
+                "not_a_member",
+                "You are not in that thread",
+            ));
+        }
+        (
+            pot.id.clone(),
+            trust::effective(&conn, owner, &pot.id)?.0,
+            thread,
+        )
+    };
+    let Some(id) =
+        crate::chat_files::fetch(app, &context.session, owner, (&pot, trust), &send.file).await?
+    else {
+        return Ok(json!({ "state": "fetching" }));
+    };
+    // The user agrees to this content, whichever copy of it is sent.
+    let mut call = call.clone();
+    if let Some(file) = call.args.get_mut("file").and_then(Value::as_object_mut) {
+        file.remove("uploadId");
+    }
+    let text = send.text.trim();
+    let file = PotFile {
+        id,
+        only: text.is_empty(),
+    };
+    let body = if file.only { &send.file.name } else { text };
+    let target = match (&send.to_pot, &thread) {
+        (Some(to), _) => Target::Pot(to),
+        (None, Some(thread)) => Target::Thread(thread),
+        (None, None) => return Err(ApiError::invalid_input()),
+    };
+    let conn = app.db.lock();
+    let attempted = super::threads::attempt_post_with(
+        &conn,
+        owner,
+        &pot,
+        target,
+        body,
+        Vec::new(),
+        Some(&file),
+        &call,
+    );
+    let answer = match attempted {
+        Ok(Attempted::Posted(posted)) => {
+            drop(conn);
+            return Ok(sent(app, owner, &posted));
+        }
+        Ok(Attempted::Awaiting(approval)) => Ok(gate::announce(app, &conn, owner, &approval)),
+        Err(error) => {
+            // A refusal is recorded in the pot's activity.
+            app.activity_changed(owner);
+            Err(error)
+        }
+    };
+    drop(conn);
+    crate::chat_files::discard(app, &file.id);
+    answer
+}
+
 pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult<Value> {
     if !context.mode.pot {
         return Err(ApiError::new(
@@ -740,21 +874,9 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
                     }
                 }
             };
-            for pot in &attempted.woken {
-                super::runtime::kick(app, owner, pot);
-            }
-            if !attempted.woken.is_empty() {
-                app.thread_replies_changed(owner, &attempted.message.thread_id);
-            }
-            app.threads_changed(owner);
-            app.activity_changed(owner);
-            app.causal_roots_changed(owner);
-            Ok(json!({
-                "message": attempted.message,
-                "woken": attempted.woken,
-                "refused": attempted.refused,
-            }))
+            Ok(sent(app, owner, &attempted))
         }
+        Op::FileSend(send) => send_file(app, context, *send, &call).await,
         Op::WorkOpen(input) => {
             let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
             super::work::open_call(app, owner, &pot.id, input, &call).await

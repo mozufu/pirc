@@ -345,6 +345,17 @@ fn features(app: &AppState) -> Map<String, Value> {
                 "pieceBytes": pirc_protocol::FILE_PIECE_BYTES,
                 "folderMaxBytes": pirc_protocol::FOLDER_MAX_BYTES,
             },
+            // Version 1: messages of Chat with files (P91, chat_files.rs):
+            // `fileIds` in `POST /api/threads/{id}/messages`, `files` and
+            // `onlyFiles` of a message.
+            "chatFiles": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+                "maxBytes": app.config.file_max_bytes,
+                "pieceBytes": pirc_protocol::FILE_PIECE_BYTES,
+                "maxFiles": crate::chat_files::MAX_FILES,
+            },
             // Version 1: a workspace with `standalone: true` per node, whose
             // conversations each have a folder of their own; `GET`/`PUT
             // /api/nodes/{nodeId}/standalone-work` and `POST

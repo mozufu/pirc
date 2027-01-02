@@ -253,6 +253,7 @@ pub fn start(app: &AppState) -> Result<(), String> {
     crate::pots::runtime::start(app);
     crate::pots::activity::start(app);
     crate::trash::start(app);
+    crate::chat_files::start(app);
     crate::pots::observe::start(app);
     crate::updates::start(app);
     Ok(())
