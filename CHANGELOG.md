@@ -15,6 +15,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - **Settings → General** chooses whether each tab opens where you left it, as before, or with its list. Drafts stay either way.
 - **Nothing you changed is lost by accident.** Leaving the settings of a pot, the limits, project checks, the name of this device, your profile or a group with changes asks whether to save or discard them, also when you close the browser tab.
 - **Settings → General** on Android chooses the refresh rate: the system's, 60 Hz or the highest. Android may still use another.
+- **Choose a folder instead of typing its path.** A new project lets pirc create its folder, in `~/pirc/projects` on the host, or takes one you find with **Browse**: one level at a time, with search, hidden folders on request and **New folder**. Folders with sign-in data are never shown. Adding a folder to a conversation has the same **Browse**. The host needs this version too; with an older one you type the path as before.
 - **Any colour for avatars.** After the given colours of a pot, a group and your own avatar stands a multicoloured one. It opens a picker, or takes a code such as `#5D7FDB`. Eyes and letters turn light or dark so that they stay readable. An older app shows the nearest given colour.
 - **Edit a picture before you send it.** Tap a waiting picture and choose **Edit**: crop it, turn it or draw on it. Only the edited picture is sent, without the place and camera data of the original, and **Restore original** brings that back until then.
 - When a pot asks you something in a chat, or its reply fails, its avatar shows a question mark or an exclamation mark for a moment.
@@ -24,6 +25,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
+- The form for a new project lists only hosts that take projects, and asks for none when there is one. Without any it says how to add one.
 - Models you use through a ChatGPT plan are listed under **OpenAI (ChatGPT subscription)** everywhere, and the list of providers no longer shows technical names.
 - The three dots show from the moment a pot has your message until its answer is there, also while it uses tools. A pot that works on something else has a small gear instead of dots.
 - After **Stop** in a chat nothing runs by itself. Messages that still waited stay in the chat as **Not sent**, with **Put back** into the message box and **Remove**. They used to run after the stop.

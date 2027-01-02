@@ -778,10 +778,6 @@ void main() {
     await pumpApp(tester, gateway: g, location: '/work');
     await tester.tap(find.byTooltip('New project'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('project-host')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('laptop').last);
-    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('project-name')), 'app');
     await tester.enterText(find.byKey(const Key('project-path')), '~/code/app');
     await tester.pump();
@@ -802,6 +798,7 @@ void main() {
     g.json['GET /api/nodes'] = (_) => {
       'nodes': [
         {'id': 'laptop', 'online': true, 'workspaces': <Object?>[]},
+        {'id': 'server', 'online': true, 'workspaces': <Object?>[]},
         {'id': 'desktop', 'online': false, 'lastSeenAt': 1},
       ],
     };

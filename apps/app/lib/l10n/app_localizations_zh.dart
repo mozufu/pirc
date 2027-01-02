@@ -3997,6 +3997,66 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectPath => '主機上的資料夾';
 
   @override
+  String get hostFolderBrowse => '瀏覽';
+
+  @override
+  String get hostFolderTitle => '選擇資料夾';
+
+  @override
+  String get hostFolderChoose => '選擇';
+
+  @override
+  String get hostFolderUp => '上一層';
+
+  @override
+  String get hostFolderSearch => '在這個資料夾裡搜尋';
+
+  @override
+  String get hostFolderNew => '新增資料夾';
+
+  @override
+  String get hostFolderNewName => '資料夾名稱';
+
+  @override
+  String get hostFolderCreate => '建立';
+
+  @override
+  String get hostFolderHidden => '顯示隱藏的資料夾';
+
+  @override
+  String get hostFolderEmpty => '這裡沒有資料夾。';
+
+  @override
+  String get hostFolderNoMatch => '沒有符合的資料夾。';
+
+  @override
+  String get hostFolderCut => '這個資料夾的內容太多，無法全部列出。請搜尋名稱，或直接輸入路徑。';
+
+  @override
+  String get hostFolderNoProject => '這個資料夾本身不能當專案。請打開一個資料夾，或新增一個。';
+
+  @override
+  String get projectFolderMade => '讓 pirc 建立';
+
+  @override
+  String get projectFolderMadeBody => '主機上 ~/pirc/projects 裡的新資料夾';
+
+  @override
+  String get projectFolderOwn => '選擇資料夾';
+
+  @override
+  String get projectFolderOwnBody => '主機上已經有的資料夾';
+
+  @override
+  String get projectNoHost =>
+      '沒有可以放專案的主機連線中。聊天用的是另一個 Node。要加主機，請在放程式碼的電腦上安裝 pirc Node，步驟在安裝說明裡。';
+
+  @override
+  String projectOnHost(String host) {
+    return '在 $host 上';
+  }
+
+  @override
   String get projectCreate => '加入';
 
   @override
@@ -9250,11 +9310,16 @@ class AppLocalizationsZh extends AppLocalizations {
       'first_message_stopped': '第一則訊息已停止，請查看送出結果',
       'first_send_unsupported': '請升級 Node 後再送出第一則訊息',
       'folder_deny_unenforceable_on_host': '主機執行無法套用這段對話的資料夾拒絕規則',
+      'folder_exists': '已經有同名的檔案或資料夾',
       'folder_grants_unavailable': '這台主機無法授權資料夾',
+      'folder_name_invalid': '資料夾名稱要有 1 到 255 個位元組，而且不能有斜線',
       'folder_not_a_directory': '這個路徑不是資料夾',
       'folder_not_found': '找不到這個資料夾',
       'folder_outside_grant_roots': '這個資料夾不在可授權的範圍內',
+      'folder_outside_home': '只能選 Node 使用者的家目錄裡的資料夾',
       'folder_private': '這個資料夾是私人資料夾，不能授權',
+      'folder_unreadable': 'Node 沒有權限打開這個資料夾',
+      'folders_unsupported': '這個 Node 的版本太舊，無法列出資料夾',
       'forbidden': '沒有權限執行這個操作',
       'forgotten': '你要求過忘記這則內容',
       'gateway_offline': '連不上 Gateway',

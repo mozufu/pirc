@@ -66,6 +66,10 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.customColors`, version 1).
   bool customColors = false,
 
+  /// The Gateway shows the folders of a host (`features.hostFolders`,
+  /// version 1).
+  bool hostFolders = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -163,6 +167,8 @@ Map<String, Object?> capabilitiesJson({
       'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
     if (customColors)
       'customColors': {'supported': true, 'enabled': true, 'version': 1},
+    if (hostFolders)
+      'hostFolders': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)
       'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
     if (projectMemory)

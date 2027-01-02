@@ -4229,6 +4229,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String get projectPath => 'Folder on the host';
 
   @override
+  String get hostFolderBrowse => 'Browse';
+
+  @override
+  String get hostFolderTitle => 'Choose a folder';
+
+  @override
+  String get hostFolderChoose => 'Choose';
+
+  @override
+  String get hostFolderUp => 'Up one folder';
+
+  @override
+  String get hostFolderSearch => 'Search in this folder';
+
+  @override
+  String get hostFolderNew => 'New folder';
+
+  @override
+  String get hostFolderNewName => 'Folder name';
+
+  @override
+  String get hostFolderCreate => 'Create';
+
+  @override
+  String get hostFolderHidden => 'Show hidden folders';
+
+  @override
+  String get hostFolderEmpty => 'No folders in here.';
+
+  @override
+  String get hostFolderNoMatch => 'No folder matches.';
+
+  @override
+  String get hostFolderCut =>
+      'This folder has too many entries to show all. Search for the name, or type the path.';
+
+  @override
+  String get hostFolderNoProject =>
+      'This folder itself cannot be a project. Open a folder or make a new one.';
+
+  @override
+  String get projectFolderMade => 'Let pirc create it';
+
+  @override
+  String get projectFolderMadeBody =>
+      'A new folder in ~/pirc/projects on the host';
+
+  @override
+  String get projectFolderOwn => 'Choose a folder';
+
+  @override
+  String get projectFolderOwnBody => 'One that is already on the host';
+
+  @override
+  String get projectNoHost =>
+      'No host that takes projects is connected. Chat runs on a node of its own. To add a host, set up a pirc node on the computer your code is on: the install guide has the steps.';
+
+  @override
+  String projectOnHost(String host) {
+    return 'On $host';
+  }
+
+  @override
   String get projectCreate => 'Add';
 
   @override

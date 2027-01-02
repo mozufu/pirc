@@ -13,6 +13,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import 'host_folders.dart';
 import 'work_data.dart';
 import 'work_list_screen.dart';
 import 'project_checks.dart';
@@ -663,6 +664,9 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
   final _name = TextEditingController();
   final _path = TextEditingController();
   String? _node;
+
+  /// A new folder that the host makes, the first choice.
+  bool _made = true;
   ShownError? _error;
   bool _busy = false;
 
@@ -673,7 +677,7 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
     super.dispose();
   }
 
-  Future<void> _create() async {
+  Future<void> _create(String node, {required bool made}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -681,9 +685,10 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
     try {
       final created = await DirectoryApi(ref.read(apiProvider)!)
           .createWorkspace(
-            nodeId: _node!,
+            nodeId: node,
             displayName: _name.text.trim(),
-            path: _path.text.trim(),
+            path: made ? null : _path.text.trim(),
+            createFolder: made,
           );
       if (mounted) {
         PircHaptics.light(context);
@@ -703,15 +708,29 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    // A host that is offline cannot take a project.
+    final listing = ref.watch(nodesProvider);
+    // A host that is offline cannot take a project, and the chat node never
+    // does.
     final nodes = [
-      for (final node in ref.watch(nodesProvider).value ?? const <NodeInfo>[])
-        if (node.online) node,
+      for (final node in listing.value ?? const <NodeInfo>[])
+        if (node.online && node.takesProjects) node,
     ];
+    // With one host there is nothing to choose.
+    final node = nodes.length == 1
+        ? nodes.single.id
+        : nodes.any((node) => node.id == _node)
+        ? _node
+        : null;
+    final shows = node == null
+        ? null
+        : ref.watch(hostShowsFoldersProvider(node));
+    final makes = shows?.value ?? false;
+    final made = makes && _made;
     final ready =
-        _node != null &&
+        node != null &&
+        !shows!.isLoading &&
         _name.text.trim().isNotEmpty &&
-        _path.text.trim().isNotEmpty &&
+        (made || _path.text.trim().isNotEmpty) &&
         !_busy;
     return PircFormDialog(
       key: const ValueKey('project-form'),
@@ -721,22 +740,37 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
       cancelKey: const ValueKey('project-cancel'),
       saveKey: const Key('project-create'),
       onCancel: () => Navigator.pop(context),
-      onSave: ready ? _create : null,
+      onSave: ready ? () => _create(node, made: made) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: PircSpacing.stackMd,
         children: [
-          PircSelectFormField<String>(
-            key: const Key('project-host'),
-            initialValue: _node,
-            hint: l10n.projectHost,
-            semanticLabel: l10n.projectHost,
-            options: [
-              for (final node in nodes)
-                PircSelectOption(value: node.id, label: node.id),
-            ],
-            onChanged: (v) => setState(() => _node = v),
-          ),
+          if (listing.hasValue && nodes.isEmpty)
+            PircInlineNotice(
+              key: const ValueKey('project-no-host'),
+              tone: PircInlineNoticeTone.info,
+              text: l10n.projectNoHost,
+            )
+          else if (nodes.length == 1)
+            Text(
+              l10n.projectOnHost(nodes.single.id),
+              key: const ValueKey('project-on-host'),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: colors['text.muted']),
+            )
+          else
+            PircSelectFormField<String>(
+              key: const Key('project-host'),
+              initialValue: _node,
+              hint: l10n.projectHost,
+              semanticLabel: l10n.projectHost,
+              options: [
+                for (final node in nodes)
+                  PircSelectOption(value: node.id, label: node.id),
+              ],
+              onChanged: (v) => setState(() => _node = v),
+            ),
           TextField(
             contextMenuBuilder: pircTextMenu,
             key: const Key('project-name'),
@@ -744,16 +778,40 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(labelText: l10n.projectName),
           ),
-          TextField(
-            contextMenuBuilder: pircTextMenu,
-            key: const Key('project-path'),
-            controller: _path,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: l10n.projectPath,
-              hintText: '~/code/project',
+          if (makes)
+            Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(PircRadius.md),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  RadioRow(
+                    key: const ValueKey('project-folder-made'),
+                    title: l10n.projectFolderMade,
+                    subtitle: l10n.projectFolderMadeBody,
+                    selected: made,
+                    onTap: () => setState(() => _made = true),
+                  ),
+                  RadioRow(
+                    key: const ValueKey('project-folder-own'),
+                    title: l10n.projectFolderOwn,
+                    subtitle: l10n.projectFolderOwnBody,
+                    selected: !made,
+                    onTap: () => setState(() => _made = false),
+                  ),
+                ],
+              ),
             ),
-          ),
+          if (!made && !(shows?.isLoading ?? false))
+            HostPathField(
+              fieldKey: const Key('project-path'),
+              controller: _path,
+              nodeId: node,
+              label: l10n.projectPath,
+              hint: '~/code/project',
+              forProject: true,
+              onChanged: () => setState(() {}),
+            ),
           if (_error != null)
             Semantics(
               liveRegion: true,

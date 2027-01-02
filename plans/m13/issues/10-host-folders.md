@@ -1,6 +1,6 @@
 # 10 Folders are chosen, not typed
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -36,3 +36,13 @@ make.
 
 **Done when.** A widget test with a chat node and one work node, and with a chat node
 only (then it says how to add a host).
+
+## Comments
+
+- The routes are `GET`/`POST /api/nodes/{id}/folders` on the Gateway and
+  `/api/host-folders` on the node, announced as `features.hostFolders`. An older node
+  answers `folders_unsupported`, and the form then asks for the path as before.
+- A folder whose name is not text, or has a control character, is not listed.
+- A project's name becomes a folder name without spaces and separators. Letters of every
+  script stay.
+- On macOS a folder that the Finder hides, such as `~/Library`, counts as hidden.

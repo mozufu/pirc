@@ -8,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
 import '../composer/takeover.dart';
+import '../host_folders.dart';
 import '../session_controller.dart';
 import 'environment_controller.dart';
 
@@ -331,7 +332,9 @@ class _WorkspaceSheet extends ConsumerWidget {
                 onTap: () async {
                   final added = await showPircDialog<(String, String)>(
                     context: context,
-                    builder: (_) => const _GrantDialog(),
+                    builder: (_) => _GrantDialog(
+                      nodeId: current?.nodeId ?? binding?['nodeId'] as String?,
+                    ),
                   );
                   if (added == null) return;
                   await ref
@@ -390,7 +393,9 @@ class _WorkspaceSheet extends ConsumerWidget {
 }
 
 class _GrantDialog extends StatefulWidget {
-  const _GrantDialog();
+  const _GrantDialog({required this.nodeId});
+
+  final String? nodeId;
 
   @override
   State<_GrantDialog> createState() => _GrantDialogState();
@@ -414,11 +419,12 @@ class _GrantDialogState extends State<_GrantDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
-            contextMenuBuilder: pircTextMenu,
-            key: const Key('grant-path'),
+          HostPathField(
+            fieldKey: const Key('grant-path'),
             controller: _path,
-            decoration: InputDecoration(labelText: l10n.envFolderPath),
+            nodeId: widget.nodeId,
+            label: l10n.envFolderPath,
+            onChanged: () {},
           ),
           PircSelectField<String>(
             key: const Key('grant-access'),

@@ -7130,6 +7130,120 @@ abstract class AppLocalizations {
   /// **'Folder on the host'**
   String get projectPath;
 
+  /// No description provided for @hostFolderBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse'**
+  String get hostFolderBrowse;
+
+  /// No description provided for @hostFolderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a folder'**
+  String get hostFolderTitle;
+
+  /// No description provided for @hostFolderChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose'**
+  String get hostFolderChoose;
+
+  /// No description provided for @hostFolderUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up one folder'**
+  String get hostFolderUp;
+
+  /// No description provided for @hostFolderSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search in this folder'**
+  String get hostFolderSearch;
+
+  /// No description provided for @hostFolderNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New folder'**
+  String get hostFolderNew;
+
+  /// No description provided for @hostFolderNewName.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder name'**
+  String get hostFolderNewName;
+
+  /// No description provided for @hostFolderCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get hostFolderCreate;
+
+  /// No description provided for @hostFolderHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Show hidden folders'**
+  String get hostFolderHidden;
+
+  /// No description provided for @hostFolderEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No folders in here.'**
+  String get hostFolderEmpty;
+
+  /// No description provided for @hostFolderNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No folder matches.'**
+  String get hostFolderNoMatch;
+
+  /// No description provided for @hostFolderCut.
+  ///
+  /// In en, this message translates to:
+  /// **'This folder has too many entries to show all. Search for the name, or type the path.'**
+  String get hostFolderCut;
+
+  /// No description provided for @hostFolderNoProject.
+  ///
+  /// In en, this message translates to:
+  /// **'This folder itself cannot be a project. Open a folder or make a new one.'**
+  String get hostFolderNoProject;
+
+  /// No description provided for @projectFolderMade.
+  ///
+  /// In en, this message translates to:
+  /// **'Let pirc create it'**
+  String get projectFolderMade;
+
+  /// No description provided for @projectFolderMadeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A new folder in ~/pirc/projects on the host'**
+  String get projectFolderMadeBody;
+
+  /// No description provided for @projectFolderOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a folder'**
+  String get projectFolderOwn;
+
+  /// No description provided for @projectFolderOwnBody.
+  ///
+  /// In en, this message translates to:
+  /// **'One that is already on the host'**
+  String get projectFolderOwnBody;
+
+  /// No description provided for @projectNoHost.
+  ///
+  /// In en, this message translates to:
+  /// **'No host that takes projects is connected. Chat runs on a node of its own. To add a host, set up a pirc node on the computer your code is on: the install guide has the steps.'**
+  String get projectNoHost;
+
+  /// No description provided for @projectOnHost.
+  ///
+  /// In en, this message translates to:
+  /// **'On {host}'**
+  String projectOnHost(String host);
+
   /// No description provided for @projectCreate.
   ///
   /// In en, this message translates to:

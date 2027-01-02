@@ -189,10 +189,6 @@ void main() {
     await pumpApp(tester, gateway: gateway, location: '/work');
     await tester.tap(find.byTooltip('New project'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('project-host')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('laptop').last);
-    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('project-name')), 'app');
     await tester.enterText(find.byKey(const Key('project-path')), '~/code/app');
     await tester.pump();
