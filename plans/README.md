@@ -208,9 +208,17 @@ are superseded by P1, P4, P17 and P11.
 | P104 | **Tests and upkeep.** Linux arm64 is tested in every run; macOS runs before a release because its machines are scarce. Notices for third-party code are made by a tool. Code nothing uses is removed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | P105 | **Decided earlier and written down now.** (1) Compaction starts by itself at 80% of the context or 400,000 tokens, whichever is less; the user can set 25% to 95% in steps of 5. (2) A fallback model is used for one run only. (3) ChatGPT subscriptions sign in through the official way for third-party apps; there is no Claude subscription sign-in. Claude Code and Antigravity run in Work only, with the user's own installation and sign-in. (4) The Gateway's size budget is 25 MiB (raised from 21 MiB on 2026-12-30). (5) The model list keeps older models that are still offered, with tiered prices. (6) Logs hold IDs, states, error codes and durations, never conversations, keys or file contents.                                                                                |
 
+### 2027-01-02 (owner: M13)
+
+| ID   | Decision                                                                                                                                                                                                                                                                               |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P106 | **Programs in messages** (changes P34, P75 item 1 and P103). HTML with scripts runs only in Work: isolated, without network, and without access to the app, the Gateway or any sign-in. Chat shows a still picture. It is part of M13, [ticket 37](m13/issues/37-programs-in-work.md). |
+| P107 | **Links in messages.** A tap shows the whole address first; only Open hands it to the browser. Only `http` and `https` open. An address of the user's own Gateway can only be copied.                                                                                                  |
+| P108 | **Stopping in chats** (extends P82). P82 also holds for direct chats: messages that wait at a stop become "Not sent", with Put back and Remove.                                                                                                                                        |
+
 ## Pending owner decisions
 
-None open (2026-12-27). New questions are added here with the default the plans
+None open (2027-01-02). New questions are added here with the default the plans
 use until the owner decides.
 
 ## Working rules

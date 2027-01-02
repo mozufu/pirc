@@ -18,7 +18,7 @@ both Android variants.
 - [05 A manual pots can use, with links to the screens](issues/05-manual.md)
 - [06 Installing and using skills](issues/06-skills.md)
 - [07 Backups of working folders](issues/07-workspace-backups.md)
-- [08 Interactive charts and small programs in Work](issues/08-charts.md)
+- [08 Interactive charts in Work](issues/08-charts.md)
 - [09 Learning mode](issues/09-learning-mode.md)
 - [10 Looking into a pot that may have been misled](issues/10-contamination-report.md)
 - [11 A widget for Android's home screen](issues/11-home-screen-widget.md)

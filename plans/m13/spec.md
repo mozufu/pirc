@@ -4,7 +4,7 @@
 later: [0.11.1](../v0.11.1/spec.md)
 
 Goal: 0.11.0 is pleasant to use from the first minute, and the things its owner missed in
-`v0.11.0-alpha.1` are there. Decisions: P90 to P102 in [Open work](../README.md).
+`v0.11.0-alpha.1` are there. Decisions: P90 to P102 and P106 to P108 in [Open work](../README.md).
 
 **Done when** every ticket is `resolved` and the owner has tried the result on Android, Web
 and macOS.
@@ -64,6 +64,15 @@ It follows M12. Tickets whose blockers are resolved may start earlier. Ticket 32
 - [27 A first run that sets things up](issues/27-first-run.md)
 - [28 What is new, inside the app](issues/28-changelog-in-app.md)
 - [29 Export](issues/29-export.md)
+
+**Added on 2027-01-02, after the tickets above**
+
+- [37 Small programs in Work can be operated](issues/37-programs-in-work.md)
+- [38 A pot writes in its own folder without a question](issues/38-own-folder-below-a-link.md)
+- [39 `git clone` into a folder below the workspace, on macOS](issues/39-clone-below-the-folder.md)
+- [40 The questions of a host are in the user's language](issues/40-host-questions-in-the-users-language.md)
+- [41 A short notice covers nothing that is in use](issues/41-notices-cover-nothing.md)
+- [42 The chat node comes back after Docker restarts](issues/42-chat-node-after-docker-restarts.md)
 
 "Roles for pots" and "Export" are the original M13; their details stay in
 [polish.md](../polish.md).
