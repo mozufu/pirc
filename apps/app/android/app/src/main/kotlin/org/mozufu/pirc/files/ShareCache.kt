@@ -5,8 +5,8 @@ import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
-/** The limit of one shared file: a 30-minute browser recording, as in the media channel. */
-const val MAX_SHARE_BYTES = 1024L * 1024 * 1024
+/** The limit of one shared file: a saved file or folder, or a browser recording. */
+const val MAX_SHARE_BYTES = 4096L * 1024 * 1024
 
 /** The limit of one part of a shared file. */
 const val MAX_SHARE_PART_BYTES = 32 * 1024 * 1024
@@ -43,7 +43,7 @@ class ShareCache(
         val upload = uploads[id] ?: throw IllegalArgumentException("Unknown share")
         if (upload.size + bytes.size > MAX_SHARE_BYTES) {
             discard(id)
-            throw IllegalArgumentException("The file exceeds 1 GiB")
+            throw IllegalArgumentException("The file exceeds 4 GiB")
         }
         FileOutputStream(File(upload.dir, DATA), true).use { it.write(bytes) }
         upload.size += bytes.size

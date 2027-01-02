@@ -284,13 +284,47 @@ class FirstSendController extends Notifier<FirstSendState> {
       return;
     }
     final epoch = _epoch;
+    final before = state;
+    final List<SubmissionAttachment> declared;
+    if (attachments.every((a) => a.source == null)) {
+      declared = [for (final a in attachments) a.declaration];
+    } else {
+      // Large files are read first. Sending from here on, so that nothing
+      // else starts meanwhile.
+      final cancel = _upload = TransferCancel();
+      state = FirstSendState(
+        phase: FirstSendPhase.sending,
+        operationId: before.operationId,
+        workspaceId: workspaceId,
+        message: message,
+        upload: (
+          name: attachments.firstWhere((a) => a.source != null).name,
+          percent: 0,
+        ),
+      );
+      try {
+        declared = [
+          for (final a in attachments) await cancel.orCancelled(a.declare()),
+        ];
+      } on TransferCancelled {
+        if (_isCurrent(epoch)) state = before;
+        return;
+      } on PircException catch (error) {
+        if (_isCurrent(epoch)) {
+          state = before;
+          state = _copy(FirstSendPhase.notSent, error: _reason(error));
+        }
+        return;
+      }
+      if (!_isCurrent(epoch)) return;
+    }
     final submission = Submission(
       workspaceId: workspaceId,
       message: message,
       modelProvider: model?.provider,
       modelId: model?.id,
       thinking: thinking,
-      attachments: [for (final a in attachments) a.declaration],
+      attachments: declared,
     );
     final digest = sha256
         .convert(utf8.encode(jsonEncode(submission.toJson())))
@@ -299,8 +333,8 @@ class FirstSendController extends Notifier<FirstSendState> {
     // the Gateway dispatches an operation at most once. Changed content needs
     // a new one, and only when the earlier one can no longer be sent.
     final earlier =
-        state.phase == FirstSendPhase.notSent && state.operationId != null
-        ? state
+        before.phase == FirstSendPhase.notSent && before.operationId != null
+        ? before
         : null;
     final again = earlier != null && earlier.digest == digest;
     if (earlier != null && !again) {
@@ -332,6 +366,8 @@ class FirstSendController extends Notifier<FirstSendState> {
         acceptRequested: again && earlier.acceptRequested,
       ),
     );
+    final cancel = _upload = TransferCancel();
+    final capabilities = ref.read(knownCapabilitiesProvider);
     try {
       final outcome = await client.send(
         operationId: operationId,
@@ -340,9 +376,13 @@ class FirstSendController extends Notifier<FirstSendState> {
             ? ref.read(webClientNameProvider)
             : null,
         submission: submission,
-        attachments: {for (final a in attachments) a.id: a.bytes},
+        attachments: {for (final a in attachments) a.id: a.content},
+        pieceBytes: capabilities != null && capabilities.takesLargeFiles
+            ? capabilities.filePieceBytes
+            : null,
+        cancel: cancel,
         onProgress: (id, sent, total) {
-          if (!_isCurrent(epoch)) return;
+          if (!_isCurrent(epoch)) return cancel.cancel();
           final name = attachments.firstWhere((a) => a.id == id).name;
           final upload = (name: name, percent: uploadPercent(sent, total));
           if (state.upload != upload) {
@@ -384,6 +424,9 @@ class FirstSendController extends Notifier<FirstSendState> {
             ),
           );
       }
+    } on TransferCancelled {
+      // What arrived is kept for the same message sent again.
+      if (_isCurrent(epoch)) _journal(_copy(FirstSendPhase.notSent));
     } on PircException catch (error) {
       if (!_isCurrent(epoch)) return;
       final fatal = ref.read(connectionProvider.notifier).report(error);
@@ -426,6 +469,12 @@ class FirstSendController extends Notifier<FirstSendState> {
       rethrow;
     }
   }
+
+  /// The files on their way to the Gateway.
+  TransferCancel? _upload;
+
+  /// "Cancel" beside their progress: the message stays a draft.
+  void cancelUpload() => _upload?.cancel();
 
   /// A send that ended without an answer about the message.
   void _interrupted() => _journal(

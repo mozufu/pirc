@@ -4243,6 +4243,59 @@
       }
     }
   },
+  "filesNoSpace": "Not added, this device has no room for it: {names}.",
+  "@filesNoSpace": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "saveNamed": "Save {name}",
+  "@saveNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveCancel": "Cancel saving {name}",
+  "@saveCancel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveToDownloads": "Save to Downloads",
+  "saveToPlace": "Save to…",
+  "saveDone": "Saved as {name}",
+  "@saveDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveFailed": "Could not save {name}: {reason}",
+  "@saveFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "saveFailedHere": "Could not save {name}. This device may have no room for it.",
+  "@saveFailedHere": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "filesUnreadable": "Not added, could not be read: {names}.",
   "@filesUnreadable": {
     "placeholders": {
@@ -4251,7 +4304,7 @@
       }
     }
   },
-  "filesTooMany": "Not added, more than 16 files or 64 MiB at once: {names}.",
+  "filesTooMany": "Not added, too many at once (16 files at most): {names}.",
   "@filesTooMany": {
     "placeholders": {
       "names": {

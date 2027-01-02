@@ -39,6 +39,10 @@ class ApiError extends PircException {
   String toString() => 'ApiError($status, $code): $message';
 }
 
+/// A refusal the client makes itself, in the reader's language.
+ApiError localRefusal(String code, String message) =>
+    ApiError(409, code, refusalWords?.call(code, message) ?? message);
+
 /// 426 `client_upgrade_required`: this build is too old for the gateway.
 class ClientUpgradeRequired extends ApiError {
   const ClientUpgradeRequired(

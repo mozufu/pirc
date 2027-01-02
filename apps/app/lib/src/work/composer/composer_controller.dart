@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../../cache/snapshot_reads.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../installed_program.dart';
@@ -684,14 +685,19 @@ class ComposerController extends Notifier<ComposerState> {
           // Stored by an earlier attempt: not sent again.
           var id = _storedUploads()[attachment.id];
           if (id == null) {
-            id = await SessionsApi(connection.api).upload(
+            final cancel = _upload = TransferCancel();
+            if (attachment.source != null) _showUpload(attachment.name, 0);
+            id = await uploadAttachment(
+              connection.api,
               sessionId,
-              attachment.bytes,
-              filename: attachment.name,
-              contentType: attachment.mimeType,
+              attachment,
+              capabilities: ref.read(knownCapabilitiesProvider),
+              cancel: cancel,
               onProgress: (sent, total) {
                 if (_isCurrent(generation, connection)) {
                   _showUpload(attachment.name, uploadPercent(sent, total));
+                } else {
+                  cancel.cancel();
                 }
               },
             );
@@ -706,6 +712,9 @@ class ComposerController extends Notifier<ComposerState> {
           uploads.add(id);
         }
         if (state.upload != null) state = state.copyWith(clearUpload: true);
+      } on TransferCancelled {
+        // Nothing was sent: the draft and the attachments stay.
+        return;
       } on PircException catch (error) {
         if (!_isCurrent(generation, connection)) return;
         // Nothing was sent: the draft and the attachments stay.
@@ -903,6 +912,12 @@ class ComposerController extends Notifier<ComposerState> {
     return stored is Map<String, String> ? stored : const {};
   }
 
+  /// The file on its way to the host.
+  TransferCancel? _upload;
+
+  /// "Cancel" beside the progress of a file: the message stays a draft.
+  void cancelUpload() => _upload?.cancel();
+
   void _showUpload(String name, int percent) {
     if (state.upload?.name == name && state.upload?.percent == percent) return;
     state = state.copyWith(upload: (name: name, percent: percent));
@@ -912,6 +927,7 @@ class ComposerController extends Notifier<ComposerState> {
   /// draft.
   Future<void> stop() async {
     if (_stopping) return;
+    cancelUpload();
     final generation = _generation;
     final connection = _connection;
     final sender = _sender;

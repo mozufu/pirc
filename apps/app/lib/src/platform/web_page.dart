@@ -9,6 +9,9 @@ abstract interface class WebPage {
   void open(Uri address);
   void reload();
 
+  /// Has the browser save what [address] answers, under [name].
+  void download(Uri address, String name);
+
   /// Gives the page behind the app this colour (`#rrggbb`).
   void paint(String color);
 
@@ -22,10 +25,14 @@ final webPageProvider = Provider<WebPage?>((ref) => browserPage());
 /// For tests: what was opened, and how often the page reloaded.
 class FakeWebPage implements WebPage {
   final opened = <Uri>[];
+  final downloads = <(Uri address, String name)>[];
   var reloads = 0;
 
   @override
   void open(Uri address) => opened.add(address);
+
+  @override
+  void download(Uri address, String name) => downloads.add((address, name));
 
   @override
   void reload() => reloads++;

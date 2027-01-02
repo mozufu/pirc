@@ -29,6 +29,14 @@ import org.mozufu.pirc.direct
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
+private object NoMessenger : io.flutter.plugin.common.BinaryMessenger {
+    override fun send(channel: String, message: java.nio.ByteBuffer?) = Unit
+
+    override fun send(channel: String, message: java.nio.ByteBuffer?, callback: io.flutter.plugin.common.BinaryMessenger.BinaryReply?) = Unit
+
+    override fun setMessageHandler(channel: String, handler: io.flutter.plugin.common.BinaryMessenger.BinaryMessageHandler?) = Unit
+}
+
 @RunWith(RobolectricTestRunner::class)
 class FilesChannelTest {
     private class FakeContent : ContentAccess {
@@ -86,6 +94,10 @@ class FilesChannelTest {
             started += intent
         }
 
+        val downloads = mutableListOf<FakeSink>()
+
+        override fun newDownload(name: String, mimeType: String): SaveSink = FakeSink(name, mimeType).also { downloads += it }
+
         override fun shareUri(file: File): Uri = Uri.parse("content://org.mozufu.pirc.files/share/${file.parentFile!!.name}/${file.name}")
 
         override fun primaryClip() = clip
@@ -103,6 +115,27 @@ class FilesChannelTest {
         override fun dropPermissions(event: DragEvent): (() -> Unit)? = null
     }
 
+    private class FakeSink(val name: String, val mimeType: String) : SaveSink {
+        val bytes = ByteArrayOutputStream()
+        var finished = false
+        var discarded = false
+        var full = false
+
+        override fun write(bytes: ByteArray) {
+            if (full) throw IOException("disk full")
+            this.bytes.write(bytes)
+        }
+
+        override fun finish(): String {
+            finished = true
+            return "$name (1)"
+        }
+
+        override fun discard() {
+            discarded = true
+        }
+    }
+
     private val cacheDir: File = Files.createTempDirectory("files").toFile()
 
     private fun channel(host: FakeHost, cache: ShareCache = ShareCache(cacheDir)) =
@@ -114,6 +147,122 @@ class FilesChannelTest {
         } else {
             clipData = ClipData.newRawUri(null, uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
         }
+    }
+
+    // Files that arrive in parts.
+
+    @Test fun aDownloadIsWrittenInPartsAndNamedAtTheEnd() {
+        val host = FakeHost()
+        val files = channel(host)
+        val save = files.call("saveOpen", mapOf("to" to "downloads", "name" to "../a\u202Eb.zip", "mimeType" to "application/zip")).value
+        files.call("savePart", mapOf("save" to save, "bytes" to byteArrayOf(1, 2)))
+        files.call("savePart", mapOf("save" to save, "bytes" to byteArrayOf(3)))
+        val sink = host.downloads.single()
+        assertFalse(sink.finished)
+        assertEquals("ab.zip (1)", files.call("saveFinish", mapOf("save" to save)).value)
+        assertArrayEquals(byteArrayOf(1, 2, 3), sink.bytes.toByteArray())
+        assertEquals("INVALID", files.call("savePart", mapOf("save" to save, "bytes" to byteArrayOf(4))).errorCode)
+    }
+
+    @Test fun aSaveThatEndsEarlyLeavesNothing() {
+        val host = FakeHost()
+        val files = channel(host)
+        val open = mapOf("to" to "downloads", "name" to "a", "mimeType" to "text/plain")
+        val first = files.call("saveOpen", open).value
+        files.call("saveDiscard", mapOf("save" to first))
+        assertTrue(host.downloads[0].discarded)
+        val second = files.call("saveOpen", open).value
+        host.downloads[1].full = true
+        assertEquals("FILES", files.call("savePart", mapOf("save" to second, "bytes" to byteArrayOf(1))).errorCode)
+        // The engine goes away while it is open.
+        files.detach()
+        assertTrue(host.downloads[1].discarded)
+    }
+
+    @Test fun aChosenDocumentIsWrittenInParts() {
+        val host = FakeHost()
+        val files = channel(host)
+        val answer = files.call("saveOpen", mapOf("to" to "document", "name" to "site.zip", "mimeType" to "application/zip"))
+        assertFalse(answer.answered)
+        val destination = Uri.parse("content://docs/document/1")
+        host.content.savedName = "site (2).zip"
+        assertTrue(files.activityResult(FilesChannel.SAVE_REQUEST, Activity.RESULT_OK, Intent().setData(destination)))
+        files.call("savePart", mapOf("save" to answer.value, "bytes" to byteArrayOf(1, 2)))
+        assertEquals("site (2).zip", files.call("saveFinish", mapOf("save" to answer.value)).value)
+        assertArrayEquals(byteArrayOf(1, 2), host.content.written.getValue(destination).toByteArray())
+
+        val cancelled = files.call("saveOpen", mapOf("to" to "document", "name" to "a", "mimeType" to "text/plain"))
+        files.activityResult(FilesChannel.SAVE_REQUEST, Activity.RESULT_CANCELED, null)
+        assertTrue(cancelled.answered)
+        assertNull(cancelled.value)
+        assertTrue(host.content.deleted.isEmpty())
+    }
+
+    @Test fun aFileInPartsCanBeShared() {
+        val host = FakeHost()
+        val files = channel(host)
+        val save = files.call("saveOpen", mapOf("to" to "share", "name" to "notes.txt", "mimeType" to "text/plain")).value
+        files.call("savePart", mapOf("save" to save, "bytes" to byteArrayOf(7)))
+        assertTrue(host.started.isEmpty())
+        assertNull(files.call("saveFinish", mapOf("save" to save)).value)
+        val send = host.started.single().getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals("text/plain", send.type)
+        assertTrue(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM).toString().endsWith("/notes.txt"))
+    }
+
+    // Large files.
+
+    @Test fun aLargePickIsCopiedAndGivenByItsPath() {
+        val host = FakeHost()
+        val files = channel(host)
+        val answer = files.call("pick", mapOf("maxBytes" to 4, "largeBytes" to 10))
+        val large = ByteArray(9) { it.toByte() }
+        files.activityResult(
+            FilesChannel.PICK_REQUEST,
+            Activity.RESULT_OK,
+            resultIntent(
+                host.content.add("content://docs/1", "small.txt", "text/plain", byteArrayOf(1)),
+                host.content.add("content://docs/2", "large.bin", "video/mp4", large),
+                host.content.add("content://docs/3", "huge.bin", "video/mp4", ByteArray(11)),
+                // The provider says nothing true about its size.
+                host.content.add("content://docs/4", "wrong.bin", "video/mp4", large).also { host.content.reportedSizes[it] = 1 },
+            ),
+        )
+        val read = (answer.value as List<*>).map { it as Map<*, *> }
+        assertArrayEquals(byteArrayOf(1), read[0]["bytes"] as ByteArray)
+        for (at in listOf(1, 3)) {
+            assertNull(read[at]["bytes"])
+            assertEquals(9L, read[at]["size"])
+            assertArrayEquals(large, File(read[at]["path"] as String).readBytes())
+        }
+        assertEquals("TOO_LARGE", read[2]["error"])
+        assertEquals("INVALID", files.call("pick", mapOf("maxBytes" to 4, "largeBytes" to 3)).errorCode)
+    }
+
+    @Test fun copiesGoWhenNothingNeedsThem() {
+        var now = 0L
+        val picked = PickedFiles(cacheDir, clock = { now })
+        val kept = picked.copy(ByteArrayInputStream(byteArrayOf(1)), 1, 10)
+        val left = picked.copy(ByteArrayInputStream(byteArrayOf(2)), 1, 10)
+        now = System.currentTimeMillis()
+        picked.prune(setOf(kept.path))
+        assertTrue(left.exists())
+        now += PickedFiles.UNUSED_MILLIS + 1000
+        picked.prune(setOf(kept.path))
+        assertTrue(kept.exists())
+        assertFalse(left.exists())
+        // A new start: the drafts are gone.
+        channel(FakeHost()).attached(io.flutter.plugin.common.MethodChannel(NoMessenger, "x"))
+        assertFalse(kept.exists())
+    }
+
+    @Test fun aLargePickWithoutRoomSaysSo() {
+        val host = FakeHost()
+        val picked = PickedFiles(cacheDir, free = { 5 })
+        val uri = host.content.add("content://docs/1", "large.bin", "video/mp4", ByteArray(9))
+        val read = readAll(host.content, listOf(uri), host.packageName, 4, LargeFiles(picked, 10))
+        assertEquals("NO_SPACE", (read.single() as FileRead.Refused).reason)
+        assertTrue(picked.root.listFiles().orEmpty().isEmpty())
     }
 
     // The save picker.

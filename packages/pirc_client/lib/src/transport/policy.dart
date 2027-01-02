@@ -65,6 +65,7 @@ Map<String, String> policyHeaders(ApiRequest request, TransportConfig config) {
     if (request.bytes != null)
       'Content-Type': request.contentType ?? 'application/octet-stream',
     'Accept': 'application/json',
+    ...request.headers,
   };
 }
 

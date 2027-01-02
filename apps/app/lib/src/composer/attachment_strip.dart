@@ -405,7 +405,7 @@ class _AttachmentTileState extends State<_AttachmentTile> {
         : PircSize.touchTargetPreferred;
     final radius = BorderRadius.circular(PircRadius.md);
     final size = attachment.uploadId == null
-        ? formatBytes(attachment.bytes.length)
+        ? formatBytes(attachment.byteSize)
         : null;
 
     final Widget body = picture
@@ -541,8 +541,8 @@ class _RemoveIntent extends Intent {
   const _RemoveIntent();
 }
 
-IconData _fileIcon(PendingAttachment attachment) {
-  final type = attachment.mimeType;
+/// The icon of a file of [type].
+IconData fileTypeIcon(String type) {
   if (type.startsWith('image/')) return LucideIcons.fileImage;
   if (type == 'application/json') return LucideIcons.fileCode;
   if (type == 'application/pdf' || type.startsWith('text/')) {
@@ -583,12 +583,12 @@ class _FileCard extends StatelessWidget {
     double line(TextStyle style) =>
         scaler.scale(style.fontSize ?? 12) * (style.height ?? 1.3);
     final icon = Icon(
-      _fileIcon(attachment),
+      fileTypeIcon(attachment.mimeType),
       size: PircSize.iconBar,
       color: colors['text.secondary'],
     );
     Widget name(int lines) =>
-        _MiddleEllipsis(attachment.name, style: nameStyle, maxLines: lines);
+        MiddleEllipsis(attachment.name, style: nameStyle, maxLines: lines);
 
     return Container(
       clipBehavior: Clip.hardEdge,
@@ -636,9 +636,10 @@ class _FileCard extends StatelessWidget {
 
 /// A file name cut in the middle when it does not fit, so that its end and
 /// its extension stay readable.
-class _MiddleEllipsis extends StatelessWidget {
-  const _MiddleEllipsis(
+class MiddleEllipsis extends StatelessWidget {
+  const MiddleEllipsis(
     this.text, {
+    super.key,
     required this.style,
     required this.maxLines,
   });

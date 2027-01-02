@@ -55,15 +55,20 @@ String? refusedAttachmentMessage(AppLocalizations l10n, AttachmentPick pick) {
   ].join(', ');
   final tooLarge = names(RefusedFile.tooLarge);
   final tooMany = names(RefusedFile.tooMany);
+  final noSpace = names(RefusedFile.noSpace);
   final unreadable = [
     for (final file in pick.refused)
-      if (file.reason != RefusedFile.tooLarge &&
-          file.reason != RefusedFile.tooMany)
+      if (!const {
+        RefusedFile.tooLarge,
+        RefusedFile.tooMany,
+        RefusedFile.noSpace,
+      }.contains(file.reason))
         file.name,
   ].join(', ');
   return [
     if (tooLarge.isNotEmpty) l10n.filesTooLarge(tooLarge),
     if (tooMany.isNotEmpty) l10n.filesTooMany(tooMany),
+    if (noSpace.isNotEmpty) l10n.filesNoSpace(noSpace),
     if (unreadable.isNotEmpty) l10n.filesUnreadable(unreadable),
   ].join('\n');
 }

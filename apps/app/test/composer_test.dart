@@ -1250,7 +1250,7 @@ void main() {
     expect(
       find.text(
         'Not added, too large: big.mov, huge.mov.\n'
-        'Not added, more than 16 files or 64 MiB at once: many.txt.\n'
+        'Not added, too many at once (16 files at most): many.txt.\n'
         'Not added, could not be read: bad.bin, empty.bin.',
       ),
       findsOneWidget,
@@ -1297,7 +1297,7 @@ void main() {
     expect(
       find.text(
         'Not added, too large: big.mov, huge.mov.\n'
-        'Not added, more than 16 files or 64 MiB at once: many.txt.\n'
+        'Not added, too many at once (16 files at most): many.txt.\n'
         'Not added, could not be read: bad.bin, empty.bin.',
       ),
       findsOneWidget,

@@ -26,6 +26,7 @@ import '../questions.dart';
 import '../session_controller.dart';
 import 'attachment_input.dart';
 import 'attachments.dart';
+import 'uploading_line.dart';
 import '../not_sent.dart';
 import '../refusal.dart';
 import 'composer_controller.dart';
@@ -443,13 +444,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
             ),
           if (upload != null)
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: PircSpacing.stackXs,
-              ),
-              child: Text(
-                l10n.uploadingProgress(upload.name, upload.percent),
-                style: Theme.of(context).textTheme.bodySmall,
+              padding: const EdgeInsets.only(left: 20, right: 8),
+              child: UploadingLine(
+                name: upload.name,
+                percent: upload.percent,
+                onCancel: actions.cancelUpload,
               ),
             ),
           if (held)

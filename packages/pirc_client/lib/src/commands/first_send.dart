@@ -6,6 +6,7 @@ import '../json.dart';
 import '../models/control_lease.dart';
 import '../observer.dart';
 import '../models/preparation.dart';
+import '../transfers/transfers.dart';
 import '../transport/transport.dart';
 import 'control.dart';
 import 'ids.dart';
@@ -82,6 +83,41 @@ class FirstSendClient {
     ),
   );
 
+  /// The same a piece at a time, going on after a break. Only for a Gateway
+  /// with [Capabilities.takesLargeFiles].
+  Future<void> sendAttachment(
+    String operationId,
+    String attachmentId,
+    SendSource source, {
+    required int pieceBytes,
+    UploadProgress? onProgress,
+    TransferCancel? cancel,
+  }) => sendPieces<bool>(
+    source: source,
+    pieceBytes: pieceBytes,
+    onProgress: onProgress,
+    cancel: cancel,
+    put: (offset, bytes, onProgress) async {
+      final answer = await api.json(
+        ApiRequest(
+          'PUT',
+          _path(
+            operationId,
+            'attachments/${Uri.encodeComponent(attachmentId)}',
+          ),
+          query: {'offset': '$offset'},
+          bytes: bytes,
+          contentType: 'application/octet-stream',
+          onProgress: onProgress,
+        ),
+      );
+      return (
+        number(field(answer, 'received')) ?? 0,
+        field(answer, 'preparation') == null ? null : true,
+      );
+    },
+  );
+
   Future<Preparation> accept(String operationId) async =>
       _preparation(await api.post(_path(operationId, 'accept')));
 
@@ -139,12 +175,16 @@ class FirstSendClient {
   /// takes no more uploads. One whose conversation was deleted throws the
   /// `submission_cancelled` [ApiError]. [onAccept] is called before the
   /// Gateway can have accepted the message, after which [cancel] may refuse.
-  /// [onSession] names the conversation once it exists.
+  /// [onSession] names the conversation once it exists. With [pieceBytes] a
+  /// larger attachment goes in pieces of that size. [cancel] ends the sending
+  /// of the files; once they are there it changes nothing.
   Future<FirstSendOutcome> send({
     required String operationId,
     required Submission submission,
     required String clientId,
-    Map<String, List<int>> attachments = const {},
+    Map<String, SendSource> attachments = const {},
+    int? pieceBytes,
+    TransferCancel? cancel,
     String? expectedOwner,
     String? clientName,
     void Function()? onAccept,
@@ -169,20 +209,34 @@ class FirstSendClient {
       for (final attachment in submission.attachments) {
         // Stored by an earlier attempt of this operation.
         if (prepared.stagedAttachmentIds.contains(attachment.id)) continue;
-        final bytes = attachments[attachment.id];
-        if (bytes == null) {
+        final source = attachments[attachment.id];
+        if (source == null) {
           throw ArgumentError('No bytes for attachment ${attachment.id}');
+        }
+        cancel?.check();
+        void report(int sent, int total) =>
+            onProgress?.call(attachment.id, sent, total);
+        if (pieceBytes != null && source.length > pieceBytes) {
+          await sendAttachment(
+            operationId,
+            attachment.id,
+            source,
+            pieceBytes: pieceBytes,
+            onProgress: report,
+            cancel: cancel,
+          );
+          continue;
         }
         // Staging always takes raw bytes; the prepared manifest owns the MIME
         // type, and the Gateway refuses any other content type.
         await uploadAttachment(
           operationId,
           attachment.id,
-          bytes,
-          onProgress: (sent, total) =>
-              onProgress?.call(attachment.id, sent, total),
+          await source.read(0, source.length),
+          onProgress: report,
         );
       }
+      cancel?.check();
       onAccept?.call();
       await accept(operationId);
     }

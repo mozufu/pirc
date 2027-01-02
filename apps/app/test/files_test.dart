@@ -70,6 +70,75 @@ void main() {
       );
     });
 
+    test(
+      'large files come by their path, where the Gateway takes them',
+      () async {
+        files.dispose();
+        files = ChannelFilesPlatform(
+          limits: () => const FileLimits(maxBytes: 10, largeBytes: 100),
+        );
+        answer = (_) => [
+          {
+            'name': 'disk.img',
+            'mimeType': 'x/y',
+            'path': '/cache/picked/1',
+            'size': 99,
+          },
+          {'name': 'b.img', 'mimeType': 'x/y', 'error': 'NO_SPACE'},
+        ];
+        final pick = await files.pick(large: true, keep: ['/cache/picked/0']);
+        expect(calls.single.arguments, {
+          'multiple': true,
+          'mimeTypes': <String>[],
+          'maxBytes': 10,
+          'largeBytes': 100,
+          'keep': ['/cache/picked/0'],
+        });
+        expect(
+          (pick.files.single.path, pick.files.single.size),
+          ('/cache/picked/1', 99),
+        );
+        expect(pick.files.single.bytes, isNull);
+        expect(pick.refused.single.reason, RefusedFile.noSpace);
+
+        // A picture that is cropped is held in memory as before.
+        calls.clear();
+        await files.pick(maxBytes: 20);
+        expect((calls.single.arguments as Map)['largeBytes'], isNull);
+        calls.clear();
+        await files.clipboardImages();
+        expect(calls.single.arguments, {'maxBytes': 10, 'largeBytes': 100});
+      },
+    );
+
+    test('a save goes over the channel in parts', () async {
+      answer = (call) => switch (call.method) {
+        'saveOpen' => 7,
+        'saveFinish' => 'notes (1).txt',
+        _ => null,
+      };
+      final save = await files.openSave(
+        SavePlace.downloads,
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+      );
+      await files.writeSave(save!, _png);
+      expect(await files.finishSave(save), 'notes (1).txt');
+      await files.discardSave(8);
+      expect(
+        [for (final call in calls) (call.method, '${call.arguments}')],
+        [
+          (
+            'saveOpen',
+            '{to: downloads, name: notes.txt, mimeType: text/plain}',
+          ),
+          ('savePart', '{save: 7, bytes: $_png}'),
+          ('saveFinish', '{save: 7}'),
+          ('saveDiscard', '{save: 8}'),
+        ],
+      );
+    });
+
     test('a cancelled pick is empty; a refused one throws its code', () async {
       expect((await files.pick()).isEmpty, isTrue);
       answer = (_) => throw PlatformException(code: 'BUSY');
@@ -315,7 +384,7 @@ void main() {
       expect(attachmentTile('ok.png'), findsOneWidget);
       expect(
         find.text(
-          'Not added, more than 16 files or 64 MiB at once: 17.png.\n'
+          'Not added, too many at once (16 files at most): 17.png.\n'
           'Not added, could not be read: bad.png.',
         ),
         findsOneWidget,

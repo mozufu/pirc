@@ -16,6 +16,7 @@ class ApiRequest {
     this.method,
     this.path, {
     this.query = const {},
+    this.headers = const {},
     this.json,
     this.bytes,
     this.contentType,
@@ -50,6 +51,9 @@ class ApiRequest {
   final String path;
   final Map<String, String> query;
 
+  /// Headers of this request alone, such as `Range`.
+  final Map<String, String> headers;
+
   /// A JSON body (encoded with `jsonEncode`).
   final Object? json;
 
@@ -70,6 +74,7 @@ class ApiRequest {
     method,
     path,
     query: query,
+    headers: headers,
     json: json,
     bytes: bytes,
     contentType: contentType,
@@ -82,6 +87,7 @@ class ApiRequest {
     method,
     path,
     query: query,
+    headers: headers,
     json: json,
     bytes: bytes,
     contentType: contentType,

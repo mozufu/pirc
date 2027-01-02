@@ -26,6 +26,9 @@ const val MAX_FILES = 16
 /** The most bytes one pick, paste or drop holds in memory in all. */
 const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
 
+/** The largest file Dart may ask for with `largeBytes`, which is then not held in memory. */
+const val MAX_LARGE_BYTES = 1024L * 1024 * 1024
+
 /** The largest file Dart may ask for with `maxBytes` (a picture that is cropped before upload). */
 const val MAX_PICK_BYTES = 32 * 1024 * 1024
 
@@ -76,16 +79,26 @@ sealed class FileRead {
 
     class Bytes(override val name: String, override val mimeType: String, val bytes: ByteArray) : FileRead()
 
-    /** [reason] is `TOO_LARGE`, `TOO_MANY` (over [MAX_FILES] or [MAX_TOTAL_BYTES] in all) or `READ`. */
+    /** A large one, copied to [path] for Dart to read a part at a time. */
+    data class Stored(override val name: String, override val mimeType: String, val path: String, val size: Long) : FileRead()
+
+    /**
+     * [reason] is `TOO_LARGE`, `TOO_MANY` (over [MAX_FILES] or [MAX_TOTAL_BYTES] in all),
+     * `NO_SPACE` (no room for the copy of a large one) or `READ`.
+     */
     data class Refused(override val name: String, override val mimeType: String, val reason: String) : FileRead()
 
     fun wire(): Map<String, Any> = when (this) {
         is Bytes -> mapOf("name" to name, "mimeType" to mimeType, "bytes" to bytes)
+        is Stored -> mapOf("name" to name, "mimeType" to mimeType, "path" to path, "size" to size)
         is Refused -> mapOf("name" to name, "mimeType" to mimeType, "error" to reason)
     }
 }
 
 class TooLargeException : IOException("The file exceeds the size limit")
+
+/** Takes files over the limit of one in memory, up to [limit] bytes each, as copies in [files]. */
+class LargeFiles(val files: PickedFiles, val limit: Long)
 
 /** Reads [input] whole, failing as soon as it passes [limit] bytes. */
 fun readLimited(input: InputStream, limit: Int): ByteArray {
@@ -111,9 +124,15 @@ fun isForeignContent(uri: Uri, ownPackage: String): Boolean {
 /**
  * Reads one `content:` URI of another app that the user picked, pasted or dropped.
  * Other schemes are refused (a `file:` URI could name the app's own private files), and
- * so are the app's own providers.
+ * so are the app's own providers. What has more than [limit] bytes goes to [large].
  */
-fun readContent(content: ContentAccess, uri: Uri, ownPackage: String, limit: Int = MAX_FILE_BYTES): FileRead {
+fun readContent(
+    content: ContentAccess,
+    uri: Uri,
+    ownPackage: String,
+    limit: Int = MAX_FILE_BYTES,
+    large: LargeFiles? = null,
+): FileRead {
     var name = cleanFileName(uri.lastPathSegment, FALLBACK_NAME)
     var mimeType = DEFAULT_MIME_TYPE
     return try {
@@ -122,11 +141,21 @@ fun readContent(content: ContentAccess, uri: Uri, ownPackage: String, limit: Int
         name = cleanFileName(displayName ?: uri.lastPathSegment, FALLBACK_NAME)
         mimeType = concreteMimeType(content.type(uri)) ?: mimeFromName(name) ?: DEFAULT_MIME_TYPE
         // The reported size refuses early; the stream is still limited, as it may be wrong.
-        if (size != null && size > limit) return FileRead.Refused(name, mimeType, "TOO_LARGE")
-        val bytes = (content.open(uri) ?: throw IOException("No stream")).use { readLimited(it, limit) }
-        FileRead.Bytes(name, mimeType, bytes)
+        if (size != null && size > (large?.limit ?: limit.toLong())) return FileRead.Refused(name, mimeType, "TOO_LARGE")
+        fun open() = content.open(uri) ?: throw IOException("No stream")
+        if (size == null || size <= limit) {
+            try {
+                return FileRead.Bytes(name, mimeType, open().use { readLimited(it, limit) })
+            } catch (e: TooLargeException) {
+                if (large == null) throw e
+            }
+        }
+        val copy = open().use { large!!.files.copy(it, size, large.limit) }
+        FileRead.Stored(name, mimeType, copy.path, copy.length())
     } catch (_: TooLargeException) {
         FileRead.Refused(name, mimeType, "TOO_LARGE")
+    } catch (_: NoSpaceException) {
+        FileRead.Refused(name, mimeType, "NO_SPACE")
     } catch (_: Exception) {
         // SecurityException (no grant), FileNotFoundException, a provider crash.
         FileRead.Refused(name, mimeType, "READ")
@@ -136,23 +165,36 @@ fun readContent(content: ContentAccess, uri: Uri, ownPackage: String, limit: Int
 /**
  * Reads [uris] in order: each at most [limit] bytes, the first [MAX_FILES] only, and at
  * most [MAX_TOTAL_BYTES] in all. The rest are refused with `TOO_MANY` without being read.
+ * With [large] only the number counts: what memory has no room for is copied as well.
  */
-fun readAll(content: ContentAccess, uris: List<Uri>, ownPackage: String, limit: Int = MAX_FILE_BYTES): List<FileRead> {
+fun readAll(
+    content: ContentAccess,
+    uris: List<Uri>,
+    ownPackage: String,
+    limit: Int = MAX_FILE_BYTES,
+    large: LargeFiles? = null,
+): List<FileRead> {
     var total = 0L
     return uris.mapIndexed { index, uri ->
         val left = MAX_TOTAL_BYTES - total
-        if (index >= MAX_FILES || left <= 0) {
+        if (index >= MAX_FILES || (left <= 0 && large == null)) {
             return@mapIndexed FileRead.Refused(cleanFileName(uri.lastPathSegment, FALLBACK_NAME), DEFAULT_MIME_TYPE, "TOO_MANY")
         }
-        val read = readContent(content, uri, ownPackage, minOf(limit.toLong(), left).toInt())
+        val read = readContent(content, uri, ownPackage, minOf(limit.toLong(), left).toInt(), large)
         if (read is FileRead.Bytes) total += read.bytes.size
         // Too large only for what is left: the total is what refused it.
-        if (read is FileRead.Refused && read.reason == "TOO_LARGE" && left < limit) read.copy(reason = "TOO_MANY") else read
+        if (read is FileRead.Refused && read.reason == "TOO_LARGE" && left < limit && large == null) read.copy(reason = "TOO_MANY") else read
     }
 }
 
 /** Only the images of [uris], by the type their provider reports, read as [readAll] does. */
-fun readImages(content: ContentAccess, uris: List<Uri>, ownPackage: String, limit: Int = MAX_FILE_BYTES): List<FileRead> =
+fun readImages(
+    content: ContentAccess,
+    uris: List<Uri>,
+    ownPackage: String,
+    limit: Int = MAX_FILE_BYTES,
+    large: LargeFiles? = null,
+): List<FileRead> =
     readAll(
         content,
         uris.filter { uri ->
@@ -161,6 +203,7 @@ fun readImages(content: ContentAccess, uris: List<Uri>, ownPackage: String, limi
         },
         ownPackage,
         limit,
+        large,
     )
 
 /** The URIs of a picker's answer, in order and once each; null when the user cancelled. */

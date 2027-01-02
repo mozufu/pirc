@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../cache/snapshot_reads.dart';
 
 /// The system pickers, share, clipboard images and dropped images on
 /// Android, through the `org.mozufu.pirc/files` channel (plans/roadmap.md M8
@@ -18,11 +21,33 @@ abstract interface class FilesPlatform {
   /// [maxBytes] (at most [maxPickBytes]); one pick reads at most
   /// [maxFiles] files and [maxTotalBytes] in all, and refuses the rest with
   /// [RefusedFile.tooMany]. Throws [FilesFailure] (`BUSY`, `UNAVAILABLE`).
+  ///
+  /// With [large] a file may have as much as [FileLimits.largeBytes]: one over
+  /// the limit of memory is then given by its path. [keep] are the paths of
+  /// earlier ones that are still needed; the rest are removed.
   Future<FilePick> pick({
     bool multiple = true,
     List<String> mimeTypes = const [],
     int maxBytes = maxFileBytes,
+    bool large = false,
+    List<String> keep = const [],
   });
+
+  /// Opens [place] for a file that arrives in parts; null when the user
+  /// cancelled. Every save ends with [finishSave] or [discardSave].
+  Future<int?> openSave(
+    SavePlace place, {
+    required String name,
+    required String mimeType,
+  });
+  Future<void> writeSave(int save, Uint8List bytes);
+
+  /// The file is complete: returns the name it has. For [SavePlace.share] the
+  /// share sheet opens and there is no name.
+  Future<String?> finishSave(int save);
+
+  /// Leaves nothing behind.
+  Future<void> discardSave(int save);
 
   /// Opens the save picker for [bytes] (at most [maxSaveBytes]), suggesting
   /// [name]; returns the saved name, or null when the user cancelled.
@@ -78,6 +103,47 @@ abstract interface class FilesPlatform {
   static const partBytes = 8 * 1024 * 1024;
 }
 
+/// Where a saved file goes.
+enum SavePlace {
+  /// The phone's Downloads, without a question.
+  downloads,
+
+  /// A place the user chooses.
+  document,
+
+  /// Another app.
+  share,
+}
+
+/// How large a file of a message may be: [maxBytes] in memory, and with
+/// [largeBytes] up to that, read a part at a time.
+@immutable
+class FileLimits {
+  const FileLimits({
+    this.maxBytes = FilesPlatform.maxFileBytes,
+    this.largeBytes,
+  });
+
+  final int maxBytes;
+  final int? largeBytes;
+
+  /// The largest file that is taken.
+  int get most => largeBytes ?? maxBytes;
+}
+
+/// What the Gateway takes: one request holds 10 MiB at most, and files in
+/// pieces may be larger (P91).
+final fileLimitsProvider = Provider<FileLimits>((ref) {
+  final capabilities = ref.watch(knownCapabilitiesProvider);
+  if (capabilities == null || !capabilities.takesLargeFiles) {
+    return const FileLimits();
+  }
+  return FileLimits(
+    maxBytes: math.min(10 * 1024 * 1024, capabilities.maxFileBytes),
+    largeBytes: capabilities.maxFileBytes,
+  );
+});
+
 /// Error codes of [FilesFailure].
 abstract final class FilesError {
   static const invalid = 'INVALID';
@@ -104,23 +170,38 @@ class PickedFile {
   const PickedFile({
     required this.name,
     required this.mimeType,
-    required this.bytes,
-  });
+    required Uint8List this.bytes,
+  }) : path = null,
+       size = bytes.length;
+
+  /// A large one: it is read from [path], a part at a time.
+  const PickedFile.stored({
+    required this.name,
+    required this.mimeType,
+    required String this.path,
+    required this.size,
+  }) : bytes = null;
 
   final String name;
   final String mimeType;
-  final Uint8List bytes;
+
+  /// Null for a large file, which has a [path] instead.
+  final Uint8List? bytes;
+  final String? path;
+  final int size;
 }
 
 /// A file that was not read: [tooLarge] (over the size limit of one file),
 /// [tooMany] (past [FilesPlatform.maxFiles] files or
-/// [FilesPlatform.maxTotalBytes] in all) or [unreadable].
+/// [FilesPlatform.maxTotalBytes] in all), [noSpace] (this device has no room
+/// for a large one) or [unreadable].
 @immutable
 class RefusedFile {
   const RefusedFile(this.name, this.reason);
 
   static const tooLarge = 'TOO_LARGE';
   static const tooMany = 'TOO_MANY';
+  static const noSpace = 'NO_SPACE';
   static const unreadable = 'READ';
 
   final String name;
@@ -140,7 +221,17 @@ class FilePick {
       if (item is! Map) continue;
       final name = item['name'] as String? ?? 'file';
       final bytes = item['bytes'];
-      if (bytes is Uint8List) {
+      final path = item['path'];
+      if (path is String) {
+        files.add(
+          PickedFile.stored(
+            name: name,
+            mimeType: item['mimeType'] as String? ?? 'application/octet-stream',
+            path: path,
+            size: (item['size'] as num?)?.toInt() ?? 0,
+          ),
+        );
+      } else if (bytes is Uint8List) {
         files.add(
           PickedFile(
             name: name,
@@ -172,11 +263,23 @@ class FileDrop {
 }
 
 class ChannelFilesPlatform implements FilesPlatform {
-  ChannelFilesPlatform() {
+  ChannelFilesPlatform({this.limits = _usual}) {
     channel.setMethodCallHandler(_fromKotlin);
   }
 
   static const channel = MethodChannel('org.mozufu.pirc/files');
+
+  /// How large a file of a message may be now.
+  final FileLimits Function() limits;
+  static FileLimits _usual() => const FileLimits();
+
+  /// The limits as arguments; the usual ones need none.
+  Map<String, Object?> get _limits {
+    final now = limits();
+    return now.largeBytes == null
+        ? const {}
+        : {'maxBytes': now.maxBytes, 'largeBytes': now.largeBytes};
+  }
 
   final _drops = StreamController<FileDrop>.broadcast();
 
@@ -203,14 +306,41 @@ class ChannelFilesPlatform implements FilesPlatform {
     bool multiple = true,
     List<String> mimeTypes = const [],
     int maxBytes = FilesPlatform.maxFileBytes,
+    bool large = false,
+    List<String> keep = const [],
   }) async {
     final picked = await _invoke<Object>('pick', {
       'multiple': multiple,
       'mimeTypes': mimeTypes,
       'maxBytes': maxBytes,
+      if (large) ..._limits,
+      if (keep.isNotEmpty) 'keep': keep,
     });
     return picked == null ? FilePick.empty : FilePick.fromWire(picked);
   }
+
+  @override
+  Future<int?> openSave(
+    SavePlace place, {
+    required String name,
+    required String mimeType,
+  }) => _invoke<int>('saveOpen', {
+    'to': place.name,
+    'name': name,
+    'mimeType': mimeType,
+  });
+
+  @override
+  Future<void> writeSave(int save, Uint8List bytes) =>
+      _invoke<void>('savePart', {'save': save, 'bytes': bytes});
+
+  @override
+  Future<String?> finishSave(int save) =>
+      _invoke<String>('saveFinish', {'save': save});
+
+  @override
+  Future<void> discardSave(int save) =>
+      _invoke<void>('saveDiscard', {'save': save});
 
   @override
   Future<String?> save(
@@ -285,7 +415,7 @@ class ChannelFilesPlatform implements FilesPlatform {
 
   @override
   Future<FilePick> clipboardImages() async =>
-      FilePick.fromWire(await _invoke<Object>('clipboardImages'));
+      FilePick.fromWire(await _invoke<Object>('clipboardImages', _limits));
 
   @override
   Future<void> setDropTarget(int token, Rect rect, double devicePixelRatio) =>
@@ -296,6 +426,7 @@ class ChannelFilesPlatform implements FilesPlatform {
         'right': rect.right,
         'bottom': rect.bottom,
         'devicePixelRatio': devicePixelRatio,
+        ..._limits,
       });
 
   @override
@@ -325,6 +456,51 @@ class FakeFilesPlatform implements FilesPlatform {
   final saved = <(String name, String mimeType, Uint8List bytes)>[];
   final pickCalls = <(bool multiple, List<String> mimeTypes, int maxBytes)>[];
 
+  /// Whether the last [pick] took large files, and what it asked to keep.
+  (bool large, List<String> keep)? lastPick;
+
+  /// The places the user gives up at.
+  final cancelledPlaces = <SavePlace>{};
+
+  /// Makes the next [writeSave] fail, as a full disk does.
+  bool full = false;
+  final saveFiles =
+      <({SavePlace place, String name, String mimeType, BytesBuilder bytes})>[];
+  final finished = <int>[];
+  final discarded = <int>[];
+
+  @override
+  Future<int?> openSave(
+    SavePlace place, {
+    required String name,
+    required String mimeType,
+  }) async {
+    if (cancelledPlaces.contains(place)) return null;
+    saveFiles.add((
+      place: place,
+      name: name,
+      mimeType: mimeType,
+      bytes: BytesBuilder(),
+    ));
+    return saveFiles.length - 1;
+  }
+
+  @override
+  Future<void> writeSave(int save, Uint8List bytes) async {
+    if (full) throw const FilesFailure(FilesError.files);
+    saveFiles[save].bytes.add(bytes);
+  }
+
+  @override
+  Future<String?> finishSave(int save) async {
+    finished.add(save);
+    final file = saveFiles[save];
+    return file.place == SavePlace.share ? null : file.name;
+  }
+
+  @override
+  Future<void> discardSave(int save) async => discarded.add(save);
+
   /// How often the clipboard's images were read.
   int clipboardReads = 0;
   final sharedTexts = <(String text, String? subject)>[];
@@ -337,8 +513,11 @@ class FakeFilesPlatform implements FilesPlatform {
     bool multiple = true,
     List<String> mimeTypes = const [],
     int maxBytes = FilesPlatform.maxFileBytes,
+    bool large = false,
+    List<String> keep = const [],
   }) async {
     pickCalls.add((multiple, mimeTypes, maxBytes));
+    lastPick = (large, keep);
     final next = picks.isEmpty ? FilePick.empty : picks.removeAt(0);
     if (next is FilesFailure) throw next;
     return next as FilePick;
@@ -400,7 +579,9 @@ class FakeFilesPlatform implements FilesPlatform {
 /// The files channel of this platform: Android only.
 final filesPlatformProvider = Provider<FilesPlatform?>((ref) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
-  final files = ChannelFilesPlatform();
+  final files = ChannelFilesPlatform(
+    limits: () => ref.read(fileLimitsProvider),
+  );
   ref.onDispose(files.dispose);
   return files;
 });

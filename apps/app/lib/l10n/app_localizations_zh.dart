@@ -7170,13 +7170,49 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String filesNoSpace(String names) {
+    return '這台裝置空間不足，未加入：$names。';
+  }
+
+  @override
+  String saveNamed(String name) {
+    return '儲存 $name';
+  }
+
+  @override
+  String saveCancel(String name) {
+    return '取消儲存 $name';
+  }
+
+  @override
+  String get saveToDownloads => '儲存到「下載」';
+
+  @override
+  String get saveToPlace => '另存到…';
+
+  @override
+  String saveDone(String name) {
+    return '已儲存：$name';
+  }
+
+  @override
+  String saveFailed(String name, String reason) {
+    return '無法儲存 $name：$reason';
+  }
+
+  @override
+  String saveFailedHere(String name) {
+    return '無法儲存 $name，這台裝置可能空間不足。';
+  }
+
+  @override
   String filesUnreadable(String names) {
     return '無法讀取，未加入：$names。';
   }
 
   @override
   String filesTooMany(String names) {
-    return '一次超過 16 個檔案或 64 MiB，未加入：$names。';
+    return '一次最多加入 16 個檔案，未加入：$names。';
   }
 
   @override
@@ -9576,6 +9612,17 @@ class AppLocalizationsZh extends AppLocalizations {
       'in_trash': '這個對話在垃圾桶裡，請先還原',
       'project_removed': '它的專案已經移除。請先把專案加回來',
       'work_folder_kept': '主機無法刪除這個對話的資料夾',
+      'file_too_large': '檔案超過這台主機的大小上限',
+      'no_space': '這台主機的磁碟空間不足，放不下這個檔案',
+      'gateway_no_space': 'Gateway 的磁碟空間不足，放不下這個檔案',
+      'transfer_offset': '檔案傳到一半接不上，請再試一次',
+      'transfer_damaged': '檔案傳輸後和原本的不一致，請再傳一次',
+      'transfer_unknown': '這個檔案的傳輸已經結束，請再傳一次',
+      'large_files_unsupported': '這台主機的 pirc 版本較舊，還不能這樣傳送或儲存檔案',
+      'file_changed': '檔案在儲存途中被改過，請再儲存一次',
+      'folder_too_large': '資料夾超過一次能儲存的大小',
+      'archive_gone': '這個資料夾的壓縮檔已經不在，請再儲存一次',
+      'picked_file_changed': '這台裝置上的檔案已經改過或不在了，請重新加入',
       'other': '$message',
     });
     return '$_temp0';

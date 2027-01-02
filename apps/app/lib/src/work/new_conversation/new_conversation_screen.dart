@@ -23,6 +23,7 @@ import '../../connection/hints.dart';
 import '../../platform/files.dart';
 import '../composer/attachment_input.dart';
 import '../composer/attachments.dart';
+import '../composer/uploading_line.dart';
 import '../composer/model_sheet.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
 import '../project_screen.dart' show projectIdOf;
@@ -895,10 +896,11 @@ class _Status extends ConsumerWidget {
             when state.phase == FirstSendPhase.sending)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              l10n.uploadingProgress(upload.name, upload.percent),
-              style: text.bodySmall,
-              textAlign: TextAlign.center,
+            child: UploadingLine(
+              name: upload.name,
+              percent: upload.percent,
+              centered: true,
+              onCancel: actions.cancelUpload,
             ),
           ),
         if (state.held)

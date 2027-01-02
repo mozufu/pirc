@@ -38,6 +38,7 @@ export 'src/api_client.dart';
 export 'src/commands/command_sender.dart';
 export 'src/commands/control.dart';
 export 'src/commands/first_send.dart';
+export 'src/transfers/transfers.dart';
 export 'src/commands/ids.dart';
 export 'src/errors.dart';
 export 'src/events/event_stream.dart';

@@ -577,7 +577,7 @@ void main() {
             ],
           ),
           attachments: const {
-            'file-1': [123, 125],
+            'file-1': BytesSource([123, 125]),
           },
           clientId: 'client-1',
         );
@@ -634,7 +634,7 @@ void main() {
             ],
           ),
           attachments: const {
-            'file-1': [123, 125],
+            'file-1': BytesSource([123, 125]),
           },
           clientId: 'client-1',
           onAccept: () => accepting++,

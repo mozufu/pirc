@@ -74,6 +74,10 @@ Map<String, Object?> capabilitiesJson({
   /// version 1).
   bool trash = false,
 
+  /// Files of Work travel in pieces and can be saved (`features.largeFiles`,
+  /// version 1), up to this many bytes. Null leaves the feature out.
+  int? largeFiles,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -127,6 +131,15 @@ Map<String, Object?> capabilitiesJson({
       'attachmentRetentionDays': 7,
     },
     'pots': {'supported': true, 'enabled': true, 'version': 1},
+    if (largeFiles != null)
+      'largeFiles': {
+        'supported': true,
+        'enabled': true,
+        'version': 1,
+        'maxBytes': largeFiles,
+        'pieceBytes': 1024 * 1024,
+        'folderMaxBytes': 1024 * 1024 * 1024,
+      },
     if (agentPreferences || compactionPercent)
       'agentPreferences': {
         'supported': true,

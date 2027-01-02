@@ -120,6 +120,10 @@ class ComposerDrafts extends ChangeNotifier {
     return value == null ? null : List.unmodifiable(value);
   }
 
+  /// The attachments of every draft.
+  Iterable<PendingAttachment> get allAttachments =>
+      _attachments.values.expand((files) => files);
+
   void setAttachments(String key, List<PendingAttachment> value) {
     if (value.isEmpty) {
       _attachments.remove(key);

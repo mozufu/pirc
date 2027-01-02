@@ -267,6 +267,23 @@ class Capabilities {
     return standaloneWork.usable && version != null && version >= 1;
   }
 
+  Feature get largeFiles => features['largeFiles'] ?? const Feature();
+
+  /// Whether files of Work travel in pieces and can be saved
+  /// (`features.largeFiles` version 1 or later, P91).
+  bool get takesLargeFiles {
+    final version = largeFiles.version;
+    return largeFiles.usable && version != null && version >= 1;
+  }
+
+  /// The largest file of Work that [takesLargeFiles] allows.
+  int get maxFileBytes =>
+      (largeFiles.extra['maxBytes'] as num?)?.toInt() ?? 100 * 1024 * 1024;
+
+  /// The size of a piece of a file that is sent.
+  int get filePieceBytes =>
+      (largeFiles.extra['pieceBytes'] as num?)?.toInt() ?? 1024 * 1024;
+
   Feature get trash => features['trash'] ?? const Feature();
 
   /// Whether what is deleted stays in the trash for a time and can be brought

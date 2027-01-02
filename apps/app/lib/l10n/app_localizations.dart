@@ -12470,6 +12470,54 @@ abstract class AppLocalizations {
   /// **'Not added, too large: {names}.'**
   String filesTooLarge(String names);
 
+  /// No description provided for @filesNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not added, this device has no room for it: {names}.'**
+  String filesNoSpace(String names);
+
+  /// No description provided for @saveNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Save {name}'**
+  String saveNamed(String name);
+
+  /// No description provided for @saveCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel saving {name}'**
+  String saveCancel(String name);
+
+  /// No description provided for @saveToDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to Downloads'**
+  String get saveToDownloads;
+
+  /// No description provided for @saveToPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to…'**
+  String get saveToPlace;
+
+  /// No description provided for @saveDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as {name}'**
+  String saveDone(String name);
+
+  /// No description provided for @saveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save {name}: {reason}'**
+  String saveFailed(String name, String reason);
+
+  /// No description provided for @saveFailedHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save {name}. This device may have no room for it.'**
+  String saveFailedHere(String name);
+
   /// No description provided for @filesUnreadable.
   ///
   /// In en, this message translates to:
@@ -12479,7 +12527,7 @@ abstract class AppLocalizations {
   /// No description provided for @filesTooMany.
   ///
   /// In en, this message translates to:
-  /// **'Not added, more than 16 files or 64 MiB at once: {names}.'**
+  /// **'Not added, too many at once (16 files at most): {names}.'**
   String filesTooMany(String names);
 
   /// No description provided for @pictureNotRead.

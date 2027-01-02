@@ -34,6 +34,9 @@ interface FilesHost {
 
     fun start(intent: Intent)
 
+    /** A new file [name] in the phone's Downloads. */
+    fun newDownload(name: String, mimeType: String): SaveSink
+
     /** The FileProvider URI of a file in the share cache. */
     fun shareUri(file: File): Uri
 
@@ -60,6 +63,8 @@ class ActivityFilesHost(private val activity: Activity) : FilesHost {
     override fun startForResult(intent: Intent, requestCode: Int) = activity.startActivityForResult(intent, requestCode)
 
     override fun start(intent: Intent) = activity.startActivity(intent)
+
+    override fun newDownload(name: String, mimeType: String): SaveSink = DownloadSink(activity.contentResolver, name, mimeType)
 
     // `${applicationId}.files`: the tailscale flavor has its own application ID.
     override fun shareUri(file: File): Uri = FileProvider.getUriForFile(activity, activity.packageName + AUTHORITY_SUFFIX, file)
@@ -90,21 +95,28 @@ class PircFileProvider : FileProvider()
 
 /**
  * `org.mozufu.pirc/files`: the system pickers, share, clipboard images and dropped images.
- * - `pick {multiple?, mimeTypes?, maxBytes?}` → files, or null when the user cancelled
- *   (`maxBytes` per file, at most [MAX_PICK_BYTES], default [MAX_FILE_BYTES])
+ * - `pick {multiple?, mimeTypes?, maxBytes?, largeBytes?, keep?}` → files, or null when the user cancelled
+ *   (`maxBytes` per file, at most [MAX_PICK_BYTES], default [MAX_FILE_BYTES]; with
+ *   `largeBytes` a file over `maxBytes` and up to that is copied and given by its path;
+ *   `keep` are the paths of earlier ones that are still needed)
  *   (`ACTION_OPEN_DOCUMENT`, else `ACTION_GET_CONTENT`; no persistable grant is taken)
  * - `save {name, mimeType, bytes}` → the saved name, or null when cancelled
  *   (`ACTION_CREATE_DOCUMENT`; at most 32 MiB)
+ * - `saveOpen {to, name, mimeType}` → the ID of a file that arrives in parts, or null when
+ *   the user cancelled; `to` is `downloads`, `document` (the save picker) or `share`;
+ *   `savePart {save, bytes}`; `saveFinish {save}` → the saved name, or null for `share`,
+ *   which opens the share sheet; `saveDiscard {save}` leaves nothing behind
  * - `shareText {text, subject?}`; `sharePart {share?, bytes}` → the share ID (parts of at
- *   most 32 MiB, 1 GiB in all); `shareFile {share, name, mimeType}`; `shareDiscard {share}`
- * - `clipboardHasImages` → bool; `clipboardImages` → files
- * - `setDropTarget {token, left, top, right, bottom, devicePixelRatio}` (logical pixels in
+ *   most 32 MiB, 4 GiB in all); `shareFile {share, name, mimeType}`; `shareDiscard {share}`
+ * - `clipboardHasImages` → bool; `clipboardImages {maxBytes?, largeBytes?}` → files
+ * - `setDropTarget {token, left, top, right, bottom, devicePixelRatio, maxBytes?,
+ *   largeBytes?}` (logical pixels in
  *   the Flutter view), `clearDropTarget {token}`; a drop on the target calls Dart's
  *   `dropped {token, files}`
  *
- * A file is `{name, mimeType, bytes}`, or `{name, mimeType, error}` with `TOO_LARGE`
+ * A file is `{name, mimeType, bytes}`, a large one `{name, mimeType, path, size}`, or `{name, mimeType, error}` with `TOO_LARGE`
  * (over [MAX_FILE_BYTES]), `TOO_MANY` (past [MAX_FILES] files or [MAX_TOTAL_BYTES] in
- * all in one pick, paste or drop) or `READ` (also any URI of the app's own providers). Names are cleaned with [cleanFileName]. Errors:
+ * all in one pick, paste or drop), `NO_SPACE` (for a large one) or `READ` (also any URI of the app's own providers). Names are cleaned with [cleanFileName]. Errors:
  * `INVALID`, `BUSY` (a picker is open), `UNAVAILABLE` (no app answers) and `FILES`.
  */
 class FilesChannel(
@@ -112,25 +124,39 @@ class FilesChannel(
     private val cache: ShareCache,
     private val work: Executor,
     private val reply: Executor = mainThreadExecutor(),
+    private val picked: PickedFiles = PickedFiles(cache.root.parentFile!!),
     private val owned: ExecutorService? = null,
 ) : PlatformFeature {
     override val name = "files"
 
     private sealed class Pending(val result: MethodChannel.Result) {
-        class Pick(result: MethodChannel.Result, val maxBytes: Int) : Pending(result)
+        class Pick(result: MethodChannel.Result, val limits: Limits) : Pending(result)
+
+        class Open(result: MethodChannel.Result, val name: String) : Pending(result)
 
         class Save(result: MethodChannel.Result, val name: String, val bytes: ByteArray) : Pending(result)
     }
 
+    /** What a pick, a paste or a drop takes: [large] only when Dart reads files by their path. */
+    private class Limits(val maxBytes: Int, val large: LargeFiles?)
+
+    private val sinks = mutableMapOf<Long, SaveSink>()
+    private var lastSink = 0L
+
     private var pending: Pending? = null
     private var channel: MethodChannel? = null
     private var dropTarget: DropTarget? = null
+    private var dropLimits = Limits(MAX_FILE_BYTES, null)
     private var listening = false
     private val dragListener = View.OnDragListener { _, event -> onDrag(event) }
 
     override fun attached(channel: MethodChannel) {
         this.channel = channel
-        work.execute { runCatching { cache.prune() } }
+        // The drafts of an earlier start are gone, and their files with them.
+        work.execute {
+            runCatching { cache.prune() }
+            runCatching { picked.prune(emptySet(), olderThanMillis = 0) }
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -138,6 +164,17 @@ class FilesChannel(
             when (call.method) {
                 "pick" -> pick(call, result)
                 "save" -> save(call, result)
+                "saveOpen" -> saveOpen(call, result)
+                "savePart" -> {
+                    val save = saveId(call)
+                    val bytes = call.argument<ByteArray>("bytes") ?: throw IllegalArgumentException("bytes is required")
+                    later(result, { sink(save).write(bytes) }) { null }
+                }
+                "saveFinish" -> saveFinish(saveId(call), result)
+                "saveDiscard" -> {
+                    val save = saveId(call)
+                    later(result, { sinks.remove(save)?.discard() }) { null }
+                }
                 "shareText" -> shareText(call, result)
                 "sharePart" -> {
                     val share = call.argument<Number>("share")?.toLong()
@@ -153,7 +190,10 @@ class FilesChannel(
                 "clipboardHasImages" -> result.success(runCatching { host.clipHasImages() }.getOrDefault(false))
                 "clipboardImages" -> {
                     val uris = host.primaryClip()?.let(::clipUris).orEmpty()
-                    later(result, { readImages(host.content, uris, host.packageName) }) { files -> files.map { it.wire() } }
+                    val limits = limits(call)
+                    later(result, { readImages(host.content, uris, host.packageName, limits.maxBytes, limits.large) }) { files ->
+                        files.map { it.wire() }
+                    }
                 }
                 "setDropTarget" -> {
                     setDropTarget(call)
@@ -178,10 +218,11 @@ class FilesChannel(
             require(it == "*/*" || it.endsWith("/*") || concreteMimeType(it) != null) { "Invalid MIME type" }
             it.lowercase()
         }
-        val maxBytes = call.argument<Number>("maxBytes")?.toLong() ?: MAX_FILE_BYTES.toLong()
-        require(maxBytes in 1..MAX_PICK_BYTES) { "maxBytes must be 1 to $MAX_PICK_BYTES" }
+        val limits = limits(call)
+        val keep = call.argument<List<String>>("keep").orEmpty().toSet()
         if (busy(result)) return
-        val request = Pending.Pick(result, maxBytes.toInt())
+        work.execute { runCatching { picked.prune(keep) } }
+        val request = Pending.Pick(result, limits)
         pending = request
         val opened = launch(openDocumentIntent(multiple, mimeTypes), PICK_REQUEST) ||
             launch(getContentIntent(multiple, mimeTypes), PICK_REQUEST)
@@ -190,6 +231,56 @@ class FilesChannel(
             result.error("UNAVAILABLE", "No app can pick files", null)
         }
     }
+
+    private fun limits(call: MethodCall): Limits {
+        val maxBytes = call.argument<Number>("maxBytes")?.toLong() ?: MAX_FILE_BYTES.toLong()
+        require(maxBytes in 1..MAX_PICK_BYTES) { "maxBytes must be 1 to $MAX_PICK_BYTES" }
+        val largeBytes = call.argument<Number>("largeBytes")?.toLong()
+        require(largeBytes == null || largeBytes in maxBytes..MAX_LARGE_BYTES) { "largeBytes must be maxBytes to $MAX_LARGE_BYTES" }
+        return Limits(maxBytes.toInt(), largeBytes?.let { LargeFiles(picked, it) })
+    }
+
+    private fun saveOpen(call: MethodCall, result: MethodChannel.Result) {
+        val name = cleanFileName(call.argument<String>("name"), FALLBACK_NAME)
+        val mimeType = concreteMimeType(call.argument<String>("mimeType")) ?: DEFAULT_MIME_TYPE
+        when (call.argument<String>("to")) {
+            "downloads" -> later(result, { addSink(host.newDownload(name, mimeType)) }) { it }
+            "share" -> later(result, { addSink(ShareSink(cache, name, mimeType)) }) { it }
+            "document" -> {
+                if (busy(result)) return
+                val request = Pending.Open(result, name)
+                pending = request
+                if (!launch(createDocumentIntent(name, mimeType), SAVE_REQUEST) && pending === request) {
+                    pending = null
+                    result.error("UNAVAILABLE", "No app can save files", null)
+                }
+            }
+            else -> throw IllegalArgumentException("Unknown place")
+        }
+    }
+
+    // The sinks belong to the work thread.
+    private fun addSink(sink: SaveSink): Long {
+        sinks[++lastSink] = sink
+        return lastSink
+    }
+
+    private fun sink(save: Long): SaveSink = sinks[save] ?: throw IllegalArgumentException("Unknown save")
+
+    private fun saveFinish(save: Long, result: MethodChannel.Result) =
+        later(result, {
+            val sink = sink(save)
+            sinks.remove(save)
+            try {
+                sink to sink.finish()
+            } catch (e: Exception) {
+                sink.discard()
+                throw e
+            }
+        }) { (sink, name) ->
+            if (sink is ShareSink) startChooser(null, shareFileIntent(host.shareUri(sink.file!!), sink.mimeType))
+            name
+        }
 
     private fun save(call: MethodCall, result: MethodChannel.Result) {
         val bytes = call.argument<ByteArray>("bytes") ?: throw IllegalArgumentException("bytes is required")
@@ -215,7 +306,8 @@ class FilesChannel(
                 if (uris.isNullOrEmpty()) {
                     request.result.success(null)
                 } else {
-                    later(request.result, { readAll(host.content, uris, host.packageName, request.maxBytes) }) { files ->
+                    val limits = request.limits
+                    later(request.result, { readAll(host.content, uris, host.packageName, limits.maxBytes, limits.large) }) { files ->
                         files.map { it.wire() }
                     }
                 }
@@ -227,6 +319,15 @@ class FilesChannel(
                     request.result.success(null)
                 } else {
                     later(request.result, { write(destination, request) }) { it }
+                }
+            }
+            requestCode == SAVE_REQUEST && request is Pending.Open -> {
+                pending = null
+                val destination = data?.data
+                if (resultCode != Activity.RESULT_OK || destination == null) {
+                    request.result.success(null)
+                } else {
+                    later(request.result, { addSink(DocumentSink(host.content, destination, request.name)) }) { it }
                 }
             }
             requestCode == SAVE_REQUEST && request == null -> {
@@ -309,6 +410,7 @@ class FilesChannel(
             number("devicePixelRatio"),
         ) ?: throw IllegalArgumentException("Invalid bounds")
         dropTarget = DropTarget(token, bounds)
+        dropLimits = limits(call)
         listen()
     }
 
@@ -338,8 +440,9 @@ class FilesChannel(
         val target = dropTarget ?: return false
         if (!target.bounds.contains(x, y) || uris.isEmpty()) return false
         val release = permissions() ?: return false
+        val limits = dropLimits
         work.execute {
-            val files = readDrop({ readImages(host.content, uris, host.packageName) }, release)
+            val files = readDrop({ readImages(host.content, uris, host.packageName, limits.maxBytes, limits.large) }, release)
             reply.execute {
                 if (files.isNotEmpty() && dropTarget?.token == target.token) {
                     channel?.invokeMethod("dropped", mapOf("token" to target.token, "files" to files.map { it.wire() }))
@@ -361,7 +464,11 @@ class FilesChannel(
         if (listening) runCatching { host.listenForDrops(null) }
         listening = false
         channel = null
-        work.execute { runCatching { cache.discardUploads() } }
+        work.execute {
+            sinks.values.forEach { runCatching { it.discard() } }
+            sinks.clear()
+            runCatching { cache.discardUploads() }
+        }
         owned?.shutdown()
     }
 
@@ -382,6 +489,9 @@ class FilesChannel(
 
     private fun shareId(call: MethodCall): Long =
         call.argument<Number>("share")?.toLong() ?: throw IllegalArgumentException("share is required")
+
+    private fun saveId(call: MethodCall): Long =
+        call.argument<Number>("save")?.toLong() ?: throw IllegalArgumentException("save is required")
 
     /** Runs [action] on the work thread, then [then] on the main thread, and answers. */
     private fun <T> later(result: MethodChannel.Result, action: () -> T, then: (T) -> Any?) {

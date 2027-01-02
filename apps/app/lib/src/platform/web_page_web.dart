@@ -12,6 +12,18 @@ class _BrowserPage implements WebPage {
       web.window.open(address.toString(), '_blank', 'noopener,noreferrer');
 
   @override
+  void download(Uri address, String name) {
+    final link = web.HTMLAnchorElement()
+      ..href = address.toString()
+      ..download = name
+      ..style.display = 'none';
+    web.document.body!.append(link);
+    link
+      ..click()
+      ..remove();
+  }
+
+  @override
   void reload() => web.window.location.reload();
 
   @override

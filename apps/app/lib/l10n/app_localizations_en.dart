@@ -7649,13 +7649,49 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String filesNoSpace(String names) {
+    return 'Not added, this device has no room for it: $names.';
+  }
+
+  @override
+  String saveNamed(String name) {
+    return 'Save $name';
+  }
+
+  @override
+  String saveCancel(String name) {
+    return 'Cancel saving $name';
+  }
+
+  @override
+  String get saveToDownloads => 'Save to Downloads';
+
+  @override
+  String get saveToPlace => 'Save to…';
+
+  @override
+  String saveDone(String name) {
+    return 'Saved as $name';
+  }
+
+  @override
+  String saveFailed(String name, String reason) {
+    return 'Could not save $name: $reason';
+  }
+
+  @override
+  String saveFailedHere(String name) {
+    return 'Could not save $name. This device may have no room for it.';
+  }
+
+  @override
   String filesUnreadable(String names) {
     return 'Not added, could not be read: $names.';
   }
 
   @override
   String filesTooMany(String names) {
-    return 'Not added, more than 16 files or 64 MiB at once: $names.';
+    return 'Not added, too many at once (16 files at most): $names.';
   }
 
   @override
