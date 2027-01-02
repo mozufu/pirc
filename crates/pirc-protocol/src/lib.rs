@@ -79,6 +79,12 @@ pub const PLACEHOLDER_SESSION_NAME: &str = "New session";
 pub const READ_ONLY_APPROVAL_TITLE: &str = "Read-only mode: allow this action?";
 pub const AUTO_MODE_APPROVAL_TITLE: &str = "Auto mode: allow a potentially dangerous action?";
 
+/// What the node asks when an agent wants a folder of its host, and the last
+/// line of the question. Clients show their own words for them.
+pub const ADD_FOLDER_TITLE: &str = "Add this folder to the conversation?";
+pub const ADD_FOLDER_NOTE: &str =
+    "It opens with your next message. You can remove it in the conversation at any time.";
+
 /// WebSocket close code the gateway sends a node whose `x-pirc-node-id` and
 /// bearer token match no entry of its `PIRC_NODE_TOKENS`.
 pub const INVALID_NODE_CREDENTIALS_CLOSE: u16 = 4401;

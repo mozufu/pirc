@@ -502,6 +502,7 @@ async fn invoke(script: Rc<Script>, call: BrokerCall) -> Result<Value, PtcError>
             .as_ref()
             .and_then(|details| details.get("denied"))
             == Some(&Value::Bool(true)))
+        || (name == "sandbox_add_folder" && field("granted") == Some(&Value::Bool(false)))
         || (name == "sandbox_allow_domains"
             && field("granted")
                 .and_then(Value::as_array)

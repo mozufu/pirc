@@ -309,6 +309,8 @@ pub struct Prepared {
     network: Arc<network::Network>,
     /// A read-only command's writable directory ([`Prepared::with_temp_dir`]).
     temp_dir: Option<PathBuf>,
+    /// The conversation's folders it was made with ([`Prepared::with_folders`]).
+    folders: Option<crate::grants::Folders>,
     /// A read-only command's ([`Prepared::with_wrapper_status`]).
     status: Option<Box<dyn WrapperStatus>>,
     processes: Option<Arc<dyn processes::ProcessScope>>,
@@ -335,10 +337,22 @@ impl Prepared {
             policy,
             warnings,
             temp_dir: None,
+            folders: None,
             status: None,
             processes: None,
             cleanup: Mutex::new(Some(Box::new(cleanup))),
         }
+    }
+
+    /// Remember which folders the conversation had. A sandbox made for
+    /// something else has none to compare.
+    #[must_use]
+    pub(crate) fn with_folders(mut self, folders: Option<crate::grants::Folders>) -> Self {
+        self.folders = folders;
+        self
+    }
+    pub(crate) fn folders(&self) -> Option<&crate::grants::Folders> {
+        self.folders.as_ref()
     }
 
     #[must_use]

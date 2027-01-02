@@ -539,6 +539,12 @@ fn applies_the_node_sandbox_policy_it_is_given() {
         &[("PIRC_SANDBOX", "srt"), ("PIRC_SANDBOX_POLICY", &policy)],
     );
     assert!(config.sandboxed && !config.own_folder_only);
+    let folders = r#"[["/home/me/photos","read"]]"#;
+    let given = [("PIRC_SANDBOX", "srt"), ("PIRC_SANDBOX_FOLDERS", folders)];
+    assert_eq!(
+        load(&setup, &setup.workspace, &given).added_folders,
+        [("/home/me/photos".to_owned(), "read".to_owned())]
+    );
     let narrow = [
         ("PIRC_SANDBOX", "srt"),
         ("PIRC_SANDBOX_READS", "own-folder"),

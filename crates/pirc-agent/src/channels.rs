@@ -700,7 +700,7 @@ pub async fn relay_sandbox_request(
             "message": "This team is not running inside a node sandbox" } }));
     };
     let op = match message.get("op").and_then(Value::as_str) {
-        Some(op @ ("network" | "exec")) => op,
+        Some(op @ ("network" | "folder" | "exec")) => op,
         _ => {
             return Ok(json!({ "error": { "code": "invalid_input",
                 "message": "Unknown sandbox operation" } }));

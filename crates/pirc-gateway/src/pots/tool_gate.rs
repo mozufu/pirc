@@ -54,6 +54,8 @@
 //! - `sandbox_allow_domains` from a pot or from work a pot opened is
 //!   refused: their network stays inside the sandbox domain allowlist (P41),
 //!   which no approval widens. The Node refuses it as well.
+//! - `sandbox_add_folder` from either is refused as well: no approval opens
+//!   more of the host to what a pot may have read.
 //! - Arguments too long for the agent channel are left out. Such a call runs
 //!   only where the preset lets it run or a grant covers it, and is never
 //!   made into a card that the user could not review.
@@ -456,6 +458,20 @@ pub fn decide(
                     "network_confined",
                     "Network from a pot and from work a pot opened stays inside the sandbox's \
                      domain allowlist; no approval widens it",
+                ),
+            )?;
+        }
+        if tool == "sandbox_add_folder" {
+            break 'decided refused(
+                conn,
+                owner,
+                pot,
+                session,
+                tool,
+                ApiError::new(
+                    403,
+                    "folder_confined",
+                    "A pot and work a pot opened stay in their own folder; no folder is added",
                 ),
             )?;
         }

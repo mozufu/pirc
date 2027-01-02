@@ -763,11 +763,14 @@ impl Agent {
         // In particular, malformed memory settings must retain their validator's
         // fallback behavior rather than losing the feature wholesale.
         let config = Rc::new(options.config);
-        let guard = Rc::new(PathGuard::new(
-            &config.workspace,
-            &config.path_policy,
-            &config.protected_paths,
-        ));
+        let guard = Rc::new(
+            PathGuard::new(
+                &config.workspace,
+                &config.path_policy,
+                &config.protected_paths,
+            )
+            .own_folder_only(config.own_folder_only),
+        );
         let session_id = options.store.session_id();
         let agent = Rc::new_cyclic(|weak: &Weak<Agent>| {
             let ui: Rc<dyn Ui> = Rc::new(TrackingUi {

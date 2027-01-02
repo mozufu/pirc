@@ -315,6 +315,7 @@ pub struct PathGuard {
     shared_roots: Vec<String>,
     protected_roots: Vec<String>,
     home: String,
+    own_folder_only: bool,
 }
 
 impl PathGuard {
@@ -343,7 +344,16 @@ impl PathGuard {
             shared_roots: resolve(policy.shared_write.as_deref().unwrap_or_default()),
             protected_roots: resolve(protected_paths),
             home: home.to_owned(),
+            own_folder_only: false,
         }
+    }
+
+    /// For a session that sees only its own folder and what was added to it:
+    /// a refused read says so, and how more is asked for.
+    #[must_use]
+    pub fn own_folder_only(mut self, only: bool) -> Self {
+        self.own_folder_only = only;
+        self
     }
 
     /// `allowedRoots`: the roots the file tools may write under.
@@ -387,6 +397,12 @@ impl PathGuard {
         };
         if !write {
             if !read_allowed(&self.policy, &real) {
+                if self.own_folder_only {
+                    return Err(format!(
+                        "Path {shown} is closed to this conversation: it reads its own folder \
+                         and the folders the user added. `sandbox_add_folder` asks for another one"
+                    ));
+                }
                 return Err(format!(
                     "Path {shown} is private (credentials or pirc state) and cannot be read"
                 ));

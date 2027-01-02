@@ -536,6 +536,12 @@ fn the_gates_other_rules() {
     ] {
         assert_eq!(refusal(answer), "network_confined");
     }
+    for answer in [
+        ask_pot(&w, &conn, &request("sandbox_add_folder", json!({}))),
+        ask_work(&conn, "work-1", &request("sandbox_add_folder", json!({}))),
+    ] {
+        assert_eq!(refusal(answer), "folder_confined");
+    }
     // A pot uses only its mode's tools.
     let mut narrow = w.context.mode.clone();
     narrow.tools = Some(vec!["read".into(), "write".into()]);

@@ -526,6 +526,11 @@ pub fn session(
     // C6a: explicit grants join the same policy every backend enforces. A deny
     // closes reads and writes and overrides any overlapping grant.
     for grant in &input.grants {
+        // One that is gone, or on a disk that is not connected, opens
+        // nothing and stops nothing.
+        if grant.access != crate::grants::Access::Deny && !grant.path.is_dir() {
+            continue;
+        }
         let path = text(&grant.path);
         match grant.access {
             crate::grants::Access::Write => {

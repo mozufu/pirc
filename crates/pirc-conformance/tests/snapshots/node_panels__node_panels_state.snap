@@ -457,7 +457,7 @@ expression: p.into_value()
   {
     "observed": {
       "agentRunning": true,
-      "capabilities": "<36 items>",
+      "capabilities": "<37 items>",
       "keys": [
         "agentRunning",
         "snapshot",
@@ -493,17 +493,17 @@ expression: p.into_value()
           "title": "workspace-memory"
         },
         {
-          "estimatedTokens": 225,
+          "estimatedTokens": 251,
           "id": "sandbox",
           "source": "feature:sandbox",
-          "text": "<895 chars>",
+          "text": "<999 chars>",
           "title": "sandbox"
         },
         {
-          "estimatedTokens": 2711,
+          "estimatedTokens": 2770,
           "id": "capabilities",
           "source": "built-in",
-          "text": "<10842 chars>",
+          "text": "<11078 chars>",
           "title": "Capabilities"
         },
         {

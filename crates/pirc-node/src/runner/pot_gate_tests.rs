@@ -215,6 +215,24 @@ async fn a_failed_confinement_is_tried_again() {
     assert!(started.runner.lock().approved_domains.is_empty());
 }
 
+/// Nor is a folder of the host: no card, and nothing recorded.
+#[tokio::test]
+async fn pot_work_cannot_ask_for_a_folder() {
+    let f = Fixture::new().await;
+    let mut started = start(&f, f.mode.clone());
+    started.runner.confine_network().unwrap();
+    let message = json!({ "type": "sandbox_request", "id": "r1", "op": "folder",
+        "args": { "path": "~", "reason": "look around" } });
+    started
+        .runner
+        .handle_sandbox(message.as_object().unwrap())
+        .unwrap();
+    let line = started.lines.recv().await.unwrap().line;
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["error"]["code"], "folder_confined", "{reply}");
+    assert!(started.runner.lock().node_dialogs.is_empty());
+}
+
 /// A request the user is asked about when the session becomes a pot's work
 /// is not applied, even if the user then allows it.
 #[tokio::test]

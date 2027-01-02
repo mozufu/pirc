@@ -86,15 +86,47 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn grants_need_configured_roots_and_stay_inside_them() {
-    let none = Fixture::new(false).await;
-    let (status, refused) = none.grant("grant-root/shared", "write").await;
-    assert_eq!(
-        (status, refused["error"]["code"].clone()),
-        (409, json!("folder_grants_unavailable"))
-    );
-    none.node.close().await;
+async fn without_configured_roots_folders_come_from_the_home_folder() {
+    let f = Fixture::new(false).await;
+    let home = f.root.clone();
+    for path in [".ssh/keys", ".config/other"] {
+        std::fs::create_dir_all(home.join(path)).unwrap();
+    }
+    let (_, listed) = f.call(HttpMethod::Get, "", None).await;
+    assert_eq!(listed["grantsFrom"], "home");
+    for (path, status, code) in [
+        // The home folder itself, and one around pirc's own folders.
+        ("", 403, "folder_too_wide"),
+        // What the chooser never names is answered as if it were not there.
+        ("state", 404, "folder_not_found"),
+        (".ssh/keys", 404, "folder_not_found"),
+        ("absent", 404, "folder_not_found"),
+        ("/usr", 403, "folder_outside_home"),
+    ] {
+        let (got, body) = f.grant(path, "read").await;
+        assert_eq!(
+            (got, &body["error"]["code"]),
+            (status, &json!(code)),
+            "{path}"
+        );
+    }
+    let (status, read) = f.grant("outside", "read").await;
+    assert_eq!(status, 200, "{read}");
+    // "May write" takes the place of "read only" for the same folder.
+    let (_, write) = f.grant("outside", "write").await;
+    let grants = write["effectiveAccess"]["grants"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0]["access"], "write");
+    // A deny may still name a folder of the workspace, and the home folder's.
+    assert_eq!(f.grant("repo/secrets", "deny").await.0, 200);
+    f.node.close().await;
+}
 
+#[tokio::test]
+async fn configured_roots_are_the_only_source_of_folders() {
     let f = Fixture::new(true).await;
     let (status, outside) = f.grant("outside", "write").await;
     assert_eq!(
@@ -125,8 +157,10 @@ async fn deny_overrides_grants_revocation_fences_and_host_execution_is_refused()
     let before = f.epoch();
     let (status, write) = f.grant("grant-root/shared", "write").await;
     assert_eq!(status, 200, "{write}");
-    assert_eq!(f.epoch(), before + 1);
-    assert_eq!(write["fence"]["runnerWasLive"], false);
+    // Nothing is stopped for it: it applies from the next message.
+    assert_eq!(f.epoch(), before);
+    assert_eq!(write["fence"], Value::Null);
+    assert_eq!(write["effectiveAccess"]["appliesNextMessage"], false);
     let (_, read) = f.grant("grant-root/shared/inner", "read").await;
     let inner = read["effectiveAccess"]["grants"]
         .as_array()
@@ -139,6 +173,8 @@ async fn deny_overrides_grants_revocation_fences_and_host_execution_is_refused()
     assert_eq!(inner["effective"], "write");
     assert!(inner["writableVia"].is_string());
     let (_, denied) = f.grant("grant-root/shared", "deny").await;
+    assert_eq!(f.epoch(), before + 1);
+    assert_eq!(denied["fence"]["runnerWasLive"], false);
     let grants = denied["effectiveAccess"]["grants"]
         .as_array()
         .unwrap()
@@ -179,6 +215,19 @@ async fn deny_overrides_grants_revocation_fences_and_host_execution_is_refused()
     assert_eq!(f.epoch(), epoch + 1);
     assert_eq!(revoked["effectiveAccess"]["hostExecutionRefused"], false);
     assert!(require_no_deny(&f.node.db.lock(), &f.session).is_ok());
+    // Taking back a folder that was only given stops nothing.
+    let given = revoked["effectiveAccess"]["grants"][0]["grantId"]
+        .as_str()
+        .unwrap();
+    let (status, gone) = f
+        .call(
+            HttpMethod::Post,
+            &format!("/{given}/revoke"),
+            Some(json!({"clientId":"phone","generation":f.generation})),
+        )
+        .await;
+    assert_eq!((status, &gone["fence"]), (200, &Value::Null));
+    assert_eq!(f.epoch(), epoch + 1);
     let (_, listed) = f.call(HttpMethod::Get, "", None).await;
     assert_eq!(listed["grantsEnabled"], true);
     assert_eq!(
@@ -186,7 +235,7 @@ async fn deny_overrides_grants_revocation_fences_and_host_execution_is_refused()
             .as_array()
             .unwrap()
             .len(),
-        2
+        1
     );
     assert!(
         f.node

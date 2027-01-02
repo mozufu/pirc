@@ -160,6 +160,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "remind_me",
     "history_search",
     "history_read",
+    "sandbox_add_folder",
     "sandbox_allow_domains",
     "schedule",
     "set_autonomy",

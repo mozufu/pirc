@@ -152,6 +152,9 @@ pub struct AgentConfig {
     /// The sandbox opens only the conversation's own folder and what was
     /// added to it (`PIRC_SANDBOX_READS=own-folder`, Work without a project).
     pub own_folder_only: bool,
+    /// Folders the user added to the conversation, as the sandbox opened them
+    /// (`PIRC_SANDBOX_FOLDERS`): each with `read`, `write` or `deny`.
+    pub added_folders: Vec<(String, String)>,
     pub env: Vec<(String, String)>,
     pub hooks: HooksConfig,
     pub limits: Limits,
@@ -769,6 +772,13 @@ pub fn load_agent_config(
         warnings,
         path_policy,
         sandboxed,
+        added_folders: if sandboxed {
+            env("PIRC_SANDBOX_FOLDERS")
+                .and_then(|folders| serde_json::from_str(&folders).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
         own_folder_only: sandboxed && env("PIRC_SANDBOX_READS").as_deref() == Some("own-folder"),
         env: commands_env,
         hooks,

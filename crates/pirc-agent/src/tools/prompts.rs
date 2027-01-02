@@ -70,6 +70,7 @@ prompts!(
     read,
     recall,
     remind_me,
+    sandbox_add_folder,
     sandbox_allow_domains,
     schedule,
     set_autonomy,

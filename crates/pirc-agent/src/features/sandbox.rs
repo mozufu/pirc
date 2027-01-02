@@ -28,10 +28,37 @@ pub fn feature() -> Rc<dyn Feature> {
 
 /// What is read in a conversation with a project, and in one without.
 const READS: &str = "Reads work anywhere except credential stores (~/.ssh, cloud and git credentials, keychains, browser profiles) and pirc's own state.";
-const OWN_FOLDER_READS: &str = "Reads work only in this conversation's own folder, folders the user added to it, the system's programs and libraries, common developer tools and temporary directories. The rest of the home folder is closed. When the task needs a folder there, ask the user to add it to this conversation.";
+const OWN_FOLDER_READS: &str = "Reads work only in this conversation's own folder, folders the user added to it, the system's programs and libraries, common developer tools and temporary directories. The rest of the home folder is closed. When the task needs a folder there, call `sandbox_add_folder`.";
+
+/// The folders the user added, as the sandbox has them now.
+fn added(folders: &[(String, String)]) -> String {
+    if folders.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = folders
+        .iter()
+        .map(|(path, access)| {
+            let what = match access.as_str() {
+                "write" => "read and write",
+                "deny" => "closed",
+                _ => "read only",
+            };
+            format!("{path} ({what})")
+        })
+        .collect();
+    format!(
+        "\n- Folders the user set for this conversation: {}.",
+        list.join(", ")
+    )
+}
 
 /// `sandboxPrompt(shells)`.
-fn sandbox_prompt(shells: &[&str], own_folder_only: bool) -> String {
+fn sandbox_prompt(
+    shells: &[&str],
+    own_folder_only: bool,
+    adds_folders: bool,
+    folders: &[(String, String)],
+) -> String {
     let reads = if own_folder_only {
         OWN_FOLDER_READS
     } else {
@@ -42,16 +69,22 @@ fn sandbox_prompt(shells: &[&str], own_folder_only: bool) -> String {
     } else {
         format!(" ({})", shells.join(", "))
     };
+    let added = added(folders);
+    let folder = if adds_folders {
+        "\n- A folder outside them: call `sandbox_add_folder`. The user decides; it opens with their next message."
+    } else {
+        ""
+    };
     format!(
         "## Sandbox
 
 Your shell commands{shells} run in an OS sandbox on this node:
 - {reads}
 - Writes work only in the workspace, temporary directories and build caches. Git hooks and .git/config are read-only.
-- Network reaches only allowlisted hosts (common code hosts and package registries). A blocked host fails with \"CONNECT tunnel failed, response 403\" or a proxy error.
+- Network reaches only allowlisted hosts (common code hosts and package registries). A blocked host fails with \"CONNECT tunnel failed, response 403\" or a proxy error.{added}
 
 When the sandbox blocks something the task needs:
-- A host: call `sandbox_allow_domains` with the host and why. The user approves it for this session.
+- A host: call `sandbox_allow_domains` with the host and why. The user approves it for this session.{folder}
 - Anything else (a nix build, git over SSH, changing the system): call `unsandboxed_bash`, which runs one command outside the sandbox after the user approves it. Use it only for what the sandbox blocks, never to get around a refusal."
     )
 }
@@ -60,6 +93,12 @@ When the sandbox blocks something the task needs:
 /// team child's parent).
 fn active(agent: &Agent) -> bool {
     agent.config().sandboxed && process_sandbox_requester().is_some()
+}
+
+/// A chat works in no folder of the host, so none is added to it; a pot and
+/// its work are refused by the node.
+fn takes_folders(agent: &Agent) -> bool {
+    agent.config().mode.workdir == pirc_protocol::mode::Workdir::Workspace
 }
 
 struct SandboxFeature;
@@ -73,10 +112,12 @@ impl Feature for SandboxFeature {
         if !active(agent) {
             return Vec::new();
         }
-        vec![
-            Rc::new(AllowDomainsTool::new()),
-            Rc::new(UnsandboxedBashTool::new()),
-        ]
+        let mut tools: Vec<Rc<dyn Tool>> = vec![Rc::new(AllowDomainsTool::new())];
+        if takes_folders(agent) {
+            tools.push(Rc::new(AddFolderTool::new()));
+        }
+        tools.push(Rc::new(UnsandboxedBashTool::new()));
+        tools
     }
 
     fn before_agent_start<'a>(
@@ -92,14 +133,14 @@ impl Feature for SandboxFeature {
                 .iter()
                 .map(|tool| tool.name().to_owned())
                 .collect();
-            let shells: Vec<&str> = SHELL_TOOLS
-                .into_iter()
-                .filter(|name| names.iter().any(|have| have == name))
-                .collect();
+            let has = |name: &str| names.iter().any(|have| have == name);
+            let shells: Vec<&str> = SHELL_TOOLS.into_iter().filter(|name| has(name)).collect();
             Ok(Some(BeforeStart {
                 system_prompt: Some(PromptAddition::Text(sandbox_prompt(
                     &shells,
                     agent.config().own_folder_only,
+                    takes_folders(agent) && has("sandbox_add_folder"),
+                    &agent.config().added_folders,
                 ))),
                 messages: Vec::new(),
             }))
@@ -238,6 +279,84 @@ impl AllowDomainsTool {
 
 spec_tool!(AllowDomainsTool, ptc: false);
 
+/// `sandbox_add_folder`.
+struct AddFolderTool {
+    spec: ToolSpec,
+}
+
+impl AddFolderTool {
+    fn new() -> Self {
+        Self {
+            spec: ToolSpec::new(
+                "sandbox_add_folder",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string",
+                            "description": "The folder: absolute, or with ~ for the home folder" },
+                        "access": { "type": "string", "enum": ["read", "write"],
+                            "description": "\"read\" (default) or \"write\" to change files too" },
+                        "reason": { "type": "string",
+                            "description": "Why the task needs it, shown to the user" },
+                    },
+                    "required": ["path", "reason"],
+                    "additionalProperties": false,
+                }),
+                Some(fields(
+                    vec![
+                        ("granted", bool_(Some("The user gave the folder"))),
+                        (
+                            "open",
+                            bool_(Some("It is open already; false: with the next message")),
+                        ),
+                        ("path", str_(Some("The folder, resolved"))),
+                    ],
+                    &[],
+                )),
+            ),
+        }
+    }
+
+    async fn run(&self, args: Map<String, Value>, ctx: ToolContext) -> Result<ToolResult, String> {
+        let requester = process_sandbox_requester().ok_or_else(unavailable)?;
+        let mut request = Map::new();
+        for key in ["path", "access", "reason"] {
+            copy(&mut request, &args, key);
+        }
+        let wait = (ctx.human_wait)();
+        let result = requester
+            .request(
+                "folder",
+                request,
+                Some(&ctx.signal),
+                Some(&ctx.tool_call_id),
+            )
+            .await;
+        drop(wait);
+        let result = result.map_err(|error| error.message().to_owned())?;
+        let yes = |key: &str| result.get(key) == Some(&Value::Bool(true));
+        let (granted, open) = (yes("granted"), yes("open"));
+        let path = match result.get("path") {
+            Some(Value::String(path)) => path.clone(),
+            _ => js::string_of(args.get("path").unwrap_or(&Value::Null)),
+        };
+        let text = if !granted {
+            format!("The user did not add {path}. Do not try to reach it another way.")
+        } else if open {
+            format!("{path} is open already: use it.")
+        } else {
+            format!(
+                "The user added {path}. It opens with their next message, not before: finish what \
+                 you can without it, then end your turn and say what you will do once they write."
+            )
+        };
+        let data = json!({ "granted": granted, "open": open, "path": path });
+        Ok(typed(text, data, Some(result), !granted))
+    }
+}
+
+spec_tool!(AddFolderTool, ptc: false);
+
 /// `unsandboxed_bash`.
 struct UnsandboxedBashTool {
     spec: ToolSpec,
@@ -359,6 +478,7 @@ spec_tool!(UnsandboxedBashTool, ptc: false);
 #[cfg(test)]
 pub(crate) fn registered_tool_names() -> Vec<String> {
     vec![
+        AddFolderTool::new().name().to_owned(),
         AllowDomainsTool::new().name().to_owned(),
         UnsandboxedBashTool::new().name().to_owned(),
     ]
@@ -371,18 +491,23 @@ mod tests {
     #[test]
     fn names_the_shell_tools_it_has() {
         assert!(
-            sandbox_prompt(&["bash"], false)
+            sandbox_prompt(&["bash"], false, false, &[])
                 .contains("Your shell commands (bash) run in an OS sandbox")
         );
         assert!(
-            sandbox_prompt(&["bash", "background_task"], false)
+            sandbox_prompt(&["bash", "background_task"], false, false, &[])
                 .contains("Your shell commands (bash, background_task) run in an OS sandbox")
         );
-        assert!(sandbox_prompt(&[], false).contains("Your shell commands run in an OS sandbox"));
-        assert!(sandbox_prompt(&[], false).contains("Reads work anywhere except"));
-        let own = sandbox_prompt(&[], true);
+        assert!(
+            sandbox_prompt(&[], false, false, &[])
+                .contains("Your shell commands run in an OS sandbox")
+        );
+        assert!(sandbox_prompt(&[], false, false, &[]).contains("Reads work anywhere except"));
+        let own = sandbox_prompt(&[], true, true, &[("/p".into(), "read".into())]);
         assert!(
             own.contains("only in this conversation's own folder") && !own.contains("anywhere")
         );
+        assert!(own.contains("call `sandbox_add_folder`") && own.contains("/p (read only)"));
+        assert!(!sandbox_prompt(&[], false, false, &[]).contains("sandbox_add_folder"));
     }
 }

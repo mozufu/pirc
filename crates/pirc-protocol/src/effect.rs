@@ -313,6 +313,7 @@ const TOOLS: &[ToolEntry] = &[
     tool("history_search", Read),
     tool("history_read", Read),
     // Widens the sandbox's exits.
+    tool("sandbox_add_folder", IrreversibleOrOutbound),
     tool("sandbox_allow_domains", IrreversibleOrOutbound),
     // A run's result is an agent's answer to whatever it read.
     gateway(external("schedule", IrreversibleOrOutbound)),
@@ -797,6 +798,7 @@ mod tests {
             "bash",
             "unsandboxed_bash",
             "sandbox_allow_domains",
+            "sandbox_add_folder",
         ] {
             assert_eq!(node_gate(name, Caller::Work), Ask, "{name}");
         }

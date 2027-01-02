@@ -32,6 +32,7 @@ pub fn config(workspace: &str, features: Value) -> AgentConfig {
         },
         sandboxed: false,
         own_folder_only: false,
+        added_folders: Vec::new(),
         env: Vec::new(),
         hooks: HooksConfig::default(),
         limits: Limits::default(),

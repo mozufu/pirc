@@ -259,6 +259,34 @@ impl Runner {
         Ok(())
     }
 
+    pub(crate) fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    /// The folders of the conversation this agent was started with.
+    pub(crate) fn folders(&self) -> Option<&crate::grants::Folders> {
+        self.prepared.folders()
+    }
+
+    /// The hosts the user allowed for this session, on the agent that takes
+    /// the place of the one they were allowed on.
+    pub(super) fn approve_again(&self, domains: &[String]) {
+        if domains.is_empty() || self.network_confined() {
+            return;
+        }
+        // Under the lock, as every change of the set.
+        let mut inner = self.lock();
+        if inner.network_confined {
+            return;
+        }
+        inner.approved_domains.extend(domains.iter().cloned());
+        let approved: Vec<String> = inner.approved_domains.iter().cloned().collect();
+        if self.prepared.approve_domains(&approved).is_err() {
+            // The agent asks again when it needs them.
+            inner.approved_domains.clear();
+        }
+    }
+
     /// Once registered: a session that became a pot's work while this
     /// runner started (after its sandbox was prepared, before
     /// [`Runners::confine_network`](super::Runners::confine_network) could
@@ -1541,6 +1569,12 @@ fn spawn_child(
     set("PIRC_SANDBOX", "srt".into());
     if crate::standalone::is(&workspace.id) {
         set("PIRC_SANDBOX_READS", "own-folder".into());
+    }
+    if let Some(folders) = prepared.folders().filter(|folders| !folders.is_empty()) {
+        set(
+            "PIRC_SANDBOX_FOLDERS",
+            serde_json::to_string(folders).unwrap_or_default(),
+        );
     }
     set(
         "PIRC_SANDBOX_POLICY",

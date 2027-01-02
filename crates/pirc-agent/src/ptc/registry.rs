@@ -126,7 +126,7 @@ pub fn capability_meta(name: &str) -> Meta {
             "always-confirm",
             &["approval"],
         ),
-        "sandbox_allow_domains" => meta(
+        "sandbox_add_folder" | "sandbox_allow_domains" => meta(
             "sandbox",
             &["external"],
             "exclusive-write",

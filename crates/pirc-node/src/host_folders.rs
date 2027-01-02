@@ -116,6 +116,18 @@ impl Scope {
                 .any(|item| pirc_policy::is_inside(item, &text))
     }
 
+    /// A folder that a conversation may be given: one in the home folder,
+    /// never that folder itself, nor one that holds something private.
+    pub(crate) fn takes_grant(&self, path: &str) -> ApiResult<PathBuf> {
+        let real = self.folder(path)?;
+        if self.takes_project(&real) {
+            return Ok(real);
+        }
+        Err(too_wide(
+            "This folder holds more than can be given: choose one inside it",
+        ))
+    }
+
     /// The folder in which Work without a project gets its folders, resolved.
     /// Unlike a project, it may lie outside the home folder, on another disk.
     pub(crate) fn takes_work(&self, path: &Path) -> ApiResult<PathBuf> {
@@ -130,9 +142,7 @@ impl Scope {
                 .iter()
                 .any(|item| pirc_policy::is_inside(item, &text))
         {
-            return Err(ApiError::new(
-                403,
-                "folder_too_wide",
+            return Err(too_wide(
                 "This folder holds more than work: choose one inside it",
             ));
         }
@@ -187,6 +197,10 @@ impl Scope {
 
 fn missing() -> ApiError {
     ApiError::new(404, "folder_not_found", "The folder does not exist")
+}
+
+fn too_wide(message: &str) -> ApiError {
+    ApiError::new(403, "folder_too_wide", message)
 }
 
 fn unreadable() -> ApiError {

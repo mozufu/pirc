@@ -259,10 +259,12 @@ mod tests {
         let pot = parse_mode("pot", POT_FILE).unwrap();
         let tools = pot.tools.as_ref().expect("pots list their tools");
         // Every tool a pot session has with the default node configuration:
-        // all but the user-memory proposal (full assistants only) and the
-        // tools of the features the pot mode turns off.
+        // all but the user-memory proposal (full assistants only), asking
+        // for a folder of the host (never a pot's) and the tools of the
+        // features the pot mode turns off.
         let off = [
             "memory_propose_user",
+            "sandbox_add_folder",
             "create_goal",
             "get_goal",
             "update_goal",

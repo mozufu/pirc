@@ -608,7 +608,7 @@ impl RunnerManager {
         // No command reaches the agent while it is looked at and ended.
         let lock = self.command_lock(&runner.session_id);
         let _command = lock.lock().await;
-        if runner.idle_for() < IDLE_LIMIT || !self.unused(&node, &runner).await {
+        if runner.idle_for() < IDLE_LIMIT || !self.unused(&node, &runner, Use::Kept).await {
             return;
         }
         runner.lock().retiring = true;
@@ -617,11 +617,39 @@ impl RunnerManager {
             .await;
     }
 
+    /// The session's agent for a new message, with the folders the
+    /// conversation has now (P90). One that still has those of before is
+    /// started anew, unless something it runs would end with it.
+    async fn ensure_with_folders(&self, node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
+        let mut approved = Vec::new();
+        if let Some(runner) = self.get(session_id).filter(|runner| runner.alive())
+            && crate::grants::waiting(Some(&runner), &node.db.lock())?
+            && self.unused(node, &runner, Use::Running).await
+        {
+            {
+                let mut inner = runner.lock();
+                inner.retiring = true;
+                approved.extend(inner.approved_domains.iter().cloned());
+            }
+            runner
+                .stop(Duration::from_millis(node.config.shutdown_grace_ms))
+                .await;
+        }
+        let runner = self.ensure(session_id).await?;
+        // "For the rest of this session" outlives the process.
+        runner.approve_again(&approved);
+        Ok(runner)
+    }
+
     /// Whether ending the agent loses nothing. Anything unknown counts as use.
-    async fn unused(&self, node: &Node, runner: &Arc<Runner>) -> bool {
+    async fn unused(&self, node: &Node, runner: &Arc<Runner>, what: Use) -> bool {
         let session_id = &runner.session_id;
+        if !runner.alive() {
+            return false;
+        }
+        let external = runner.external().is_some();
         // An installed program's conversation is that program's to keep.
-        if runner.external().is_some() || !runner.alive() {
+        if external && what == Use::Kept {
             return false;
         }
         {
@@ -632,8 +660,9 @@ impl RunnerManager {
                 || !inner.node_dialogs.is_empty()
                 || !inner.sandbox_requests.is_empty()
                 || !inner.browser_requests.is_empty()
-                // Allowed "for this session": the agent's life.
-                || !inner.approved_domains.is_empty()
+                // Allowed "for this session": the agent's life, unless the
+                // next one takes it over.
+                || (what == Use::Kept && !inner.approved_domains.is_empty())
                 || state.partial_message.is_some()
                 || !state.operations.is_empty()
                 || !state.queue.steering.is_empty()
@@ -655,9 +684,14 @@ impl RunnerManager {
             }
         }
         if self.lock().checking.contains_key(session_id)
-            || node.terminals.list(session_id).iter().any(|it| !it.exited)
             || node.host_commands.running_for(session_id)
-            || node.browser.holds_session(session_id)
+        {
+            return false;
+        }
+        // These outlive the process, but show that the session is in use.
+        if what == Use::Kept
+            && (node.terminals.list(session_id).iter().any(|it| !it.exited)
+                || node.browser.holds_session(session_id))
         {
             return false;
         }
@@ -675,6 +709,10 @@ impl RunnerManager {
         };
         if branch_state_busy(&state) {
             return false;
+        }
+        // Between two messages an installed program runs nothing.
+        if external {
+            return true;
         }
         ask("get_at_work")
             .await
@@ -989,7 +1027,26 @@ impl RunnerManager {
                 .filter(|runner| runner.alive())
                 .ok_or_else(|| ApiError::runner_unavailable("No live runner to stop"))?
         } else {
-            self.ensure(session_id).await?
+            if matches!(
+                payload,
+                CommandPayload::Prompt { .. }
+                    | CommandPayload::Steer { .. }
+                    | CommandPayload::FollowUp { .. }
+            ) {
+                let current = self.get(session_id);
+                if crate::grants::waiting(current.as_deref(), &node.db.lock())? {
+                    // A round of checks would keep the agent, and the message
+                    // ends it below anyway.
+                    self.cancel_checks(
+                        session_id,
+                        pirc_protocol::run_checks::Cancelled::Superseded,
+                    )
+                    .await;
+                }
+                self.ensure_with_folders(&node, session_id).await?
+            } else {
+                self.ensure(session_id).await?
+            }
         };
         node.db.lock().require_session_available(session_id)?;
         if matches!(payload, CommandPayload::Stop) {
@@ -1535,7 +1592,7 @@ impl RunnerManager {
         if let Some(program) = External::of_session(&session.private_session_path) {
             return Err(program.refuses("takes no delivered work"));
         }
-        let runner = self.ensure(session_id).await?;
+        let runner = self.ensure_with_folders(&node, session_id).await?;
         node.db.lock().require_session_available(session_id)?;
         // A pot's work keeps no network the session was allowed before.
         if delivery.custom_type == crate::pot_gate::POT_INSTRUCTION {
@@ -1716,6 +1773,15 @@ fn not_sent(
     if changed { Ok(Map::new()) } else { Err(error) }
 }
 
+/// Why an agent would be ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// It did nothing for long: what the user may come back to keeps it.
+    Kept,
+    /// Its message starts the next one at once: only what runs keeps it.
+    Running,
+}
+
 fn branch_state_busy(data: &Value) -> bool {
     // Fail closed if an old agent does not provide the idle-state fields.
     data.get("isStreaming").and_then(Value::as_bool) != Some(false)
@@ -1812,6 +1878,12 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
         };
         // The owner's command domains as this node holds them now.
         let command_domains = node.command_domains.of(session.owner_user.as_deref());
+        // A recovery continuation has the folders of its ticket.
+        let grants = match &recovery {
+            Some(_) => None,
+            None => Some(crate::grants::active(&node.db.lock(), session_id)?),
+        };
+        let folders = grants.as_deref().map(crate::grants::folders);
         let input = if let Some(ticket) = recovery {
             crate::sandbox::PrepareInput {
                 network_scope,
@@ -1825,7 +1897,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
         } else {
             crate::sandbox::PrepareInput {
                 // C6a: the conversation's explicit folder grants and denies.
-                grants: crate::grants::active(&node.db.lock(), session_id)?,
+                grants: grants.unwrap_or_default(),
                 session_id: session_id.to_owned(),
                 workspace_root: root,
                 session_dir: session.private_session_path.clone().into(),
@@ -1864,7 +1936,8 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
                 prepared
             }
             None => node.sandbox.prepare(input).await?,
-        };
+        }
+        .with_folders(folders);
         if node.workspace_mode(&workspace)? != mode {
             prepared.cleanup();
             return Err(ApiError::runner_unavailable(

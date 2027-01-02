@@ -68,6 +68,20 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
+/// What the user is asked when the agent wants a folder; clients show it in
+/// their own words (`pirc_protocol::ADD_FOLDER_TITLE`).
+fn folder_question(access: crate::grants::Access, folder: &str, reason: &str) -> String {
+    let wants = if access == crate::grants::Access::Write {
+        "read and change"
+    } else {
+        "read"
+    };
+    format!(
+        "The agent asks to {wants} the files in {folder}\n\nReason: {reason}\n\n{}",
+        pirc_protocol::ADD_FOLDER_NOTE
+    )
+}
+
 impl Runner {
     pub(crate) fn checkpoint_scope(
         &self,
@@ -1009,6 +1023,7 @@ impl Runner {
                     Ok(())
                 });
             }
+            Some("folder") => self.ask_folder(id, &args, &reason, tool_call_id),
             Some("exec") => {
                 let command = args
                     .get("command")
@@ -1113,6 +1128,120 @@ impl Runner {
             timeout.as_millis()
         ]);
         Ok(format!("{:x}", Sha256::digest(body.to_string().as_bytes())))
+    }
+
+    /// The agent asks for a folder of this host (P90). Only the user gives
+    /// one, and it opens with their next message: what runs now keeps what
+    /// it has.
+    fn ask_folder(
+        self: &Arc<Self>,
+        id: String,
+        args: &Value,
+        reason: &str,
+        tool_call_id: Option<String>,
+    ) {
+        use crate::grants::{Access, Wanted};
+        let Some(node) = self.node() else { return };
+        // A pot's session and a pot's work stay where they are, as with
+        // their network; a chat has no folder of the host.
+        if self.network_confined()
+            || self.mode.workdir != pirc_protocol::mode::Workdir::Workspace
+            || self.folders().is_none()
+        {
+            self.sandbox_fail(
+                &id,
+                "folder_confined",
+                "No folder can be added to this session",
+            );
+            return;
+        }
+        let path = args.get("path").and_then(Value::as_str).unwrap_or_default();
+        let access = match args.get("access").and_then(Value::as_str) {
+            None | Some("read") => Access::Read,
+            Some("write") => Access::Write,
+            Some(_) => {
+                self.sandbox_fail(&id, "invalid_input", "access is read or write");
+                return;
+            }
+        };
+        if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+            self.sandbox_fail(&id, "invalid_input", "Name one folder");
+            return;
+        }
+        let wanted = match Wanted::find(&node, path, access) {
+            Ok(wanted) => wanted,
+            Err(error) => {
+                self.sandbox_fail(&id, &error.code, &error.message);
+                return;
+            }
+        };
+        let real = wanted.path.to_string_lossy().into_owned();
+        let paths = &self.prepared.policy.paths;
+        let open = match access {
+            Access::Write => pirc_policy::write_allowed(paths, &real),
+            _ => pirc_policy::read_allowed(paths, &real),
+        };
+        if open {
+            self.sandbox_ok(&id, json!({ "granted": true, "path": real, "open": true }));
+            return;
+        }
+        // Given already, and waiting for the user's next message.
+        let given = crate::grants::active(&node.db.lock(), &self.session_id)
+            .unwrap_or_default()
+            .iter()
+            .any(|grant| {
+                wanted.path.starts_with(&grant.path)
+                    && (grant.access == Access::Write || grant.access == access)
+            });
+        if given {
+            self.sandbox_ok(&id, json!({ "granted": true, "path": real, "open": false }));
+            return;
+        }
+        let text = folder_question(access, &wanted.display, reason);
+        self.start_sandbox(id, move |runner, side| async move {
+            let confirmed = runner
+                .confirm_from_node(
+                    &side,
+                    pirc_protocol::ADD_FOLDER_TITLE,
+                    &text,
+                    tool_call_id,
+                    None,
+                )
+                .await?;
+            if confirmed.is_none() {
+                runner.sandbox_ok(&side.id, json!({ "granted": false, "path": real }));
+                return Ok(());
+            }
+            let node = runner.node().ok_or("The node is closing")?;
+            // It may have become a pot's work while the user was asked.
+            let confined = runner.network_confined();
+            let given = {
+                let db = node.db.lock();
+                crate::execution_fences::require_open(&db, &runner.session_id)
+                    .and_then(|()| db.get_session(&runner.session_id))
+                    .and_then(|session| {
+                        if confined
+                            || session.runner_epoch != runner.epoch
+                            || session.workspace_id != runner.workspace.id
+                        {
+                            return Err(crate::error::ApiError::conflict(
+                                "The conversation changed while you were asked",
+                            ));
+                        }
+                        wanted.add(&node, &db, &session, "agent")
+                    })
+            };
+            match given {
+                Ok(_) => {
+                    runner.sandbox_ok(
+                        &side.id,
+                        json!({ "granted": true, "path": real, "open": false }),
+                    );
+                }
+                Err(error) => runner.sandbox_fail(&side.id, &error.code, &error.message),
+            }
+            Ok(())
+        });
     }
 
     /// Revalidate the approved origin at the effect boundary. The same DB lock
